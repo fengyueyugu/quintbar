@@ -1,0 +1,26 @@
+# OpenResty / NGINX static download location for QuintBar stable updates (UP-07).
+# Reuse existing TCP 443 server block on dockerun.com; read-only access to public/stable/.
+
+location = /quintbar/releases/stable/appcast.xml {
+    limit_except GET HEAD { deny all; }
+    alias /home/ubuntu/workspace/quintbar/release/public/stable/appcast.xml;
+    default_type application/xml;
+    add_header Cache-Control "no-cache, must-revalidate" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    autoindex off;
+}
+
+location ~ ^/quintbar/releases/stable/QuintBar-[0-9]+\.zip$ {
+    limit_except GET HEAD { deny all; }
+    root /home/ubuntu/workspace/quintbar/release/public;
+    rewrite ^/quintbar/releases/(stable/QuintBar-[0-9]+\.zip)$ /$1 break;
+    default_type application/zip;
+    add_header Cache-Control "public, max-age=31536000, immutable" always;
+    add_header Accept-Ranges "bytes" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    autoindex off;
+}
+
+location /quintbar/releases/ {
+    return 404;
+}

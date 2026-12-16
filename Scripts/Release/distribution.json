@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "minimumMacOS": "14.0",
+  "channels": {
+    "developer": {
+      "bundleID": "com.dockerun.quintbar.dev",
+      "legacyCompatibleBundleID": "local.quintbar.app",
+      "finderExtensionBundleID": "com.dockerun.quintbar.dev.finder",
+      "requireDeveloperID": false,
+      "feedURL": null,
+      "allowAdHocSigning": true
+    },
+    "staging": {
+      "bundleID": "com.dockerun.quintbar.staging",
+      "finderExtensionBundleID": "com.dockerun.quintbar.staging.finder",
+      "requireDeveloperID": true,
+      "teamID": "${QUINTBAR_APPLE_TEAM_ID}",
+      "feedURL": "https://dockerun.com/quintbar/releases/staging/appcast.xml",
+      "archivePattern": "QuintBar-{build}.zip",
+      "allowAdHocSigning": false
+    },
+    "stable": {
+      "bundleID": "com.dockerun.quintbar",
+      "finderExtensionBundleID": "com.dockerun.quintbar.finder",
+      "requireDeveloperID": true,
+      "teamID": "${QUINTBAR_APPLE_TEAM_ID}",
+      "feedURL": "https://dockerun.com/quintbar/releases/stable/appcast.xml",
+      "archivePattern": "QuintBar-{build}.zip",
+      "allowAdHocSigning": false,
+      "sparkle": {
+        "requireSignedFeed": true,
+        "verifyUpdateBeforeExtraction": true,
+        "enableAutomaticChecks": true,
+        "automaticallyUpdate": true,
+        "scheduledCheckInterval": 86400,
+        "signedFeedFailureExpirationInterval": 1728000
+      }
+    }
+  }
+}

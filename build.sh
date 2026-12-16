@@ -1,0 +1,104 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    cat <<'EOF'
+用法：./build.sh [选项]
+
+选项：
+  --min-macos <版本>     设置最低支持 macOS 版本（默认 13.0，支持 13.0+）
+  --with-gestures        强制构建触控板手势识别器（需要 Rust 1.85+）
+  --without-gestures     禁用触控板手势模块（无需安装 Rust 即可构建）
+  --with-fans            启用 SMC 风扇控制模块（默认）
+  --without-fans         禁用 SMC 风扇控制模块
+  --with-finder          启用 Finder 右键扩展模块（默认）
+  --without-finder       禁用 Finder 右键扩展模块
+  --strict               缺少可选工具链时报错退出，不自动降级
+  --help, -h             显示此帮助信息
+
+环境变量：
+  QUINTBAR_MIN_MACOS               同 --min-macos
+  QUINTBAR_SIMULATE_SDK_MAJOR      模拟低版本 SDK 宏用于兼容性测试（13/14/15/26/27）
+EOF
+    exit 0
+fi
+
+QUINTBAR_VERSION=$(Scripts/version.sh)
+QUINTBAR_BUILD_NUMBER=$(Scripts/version.sh --build)
+QUINTBAR_SOURCE=$(Scripts/version.sh --source)
+printf '构建 QuintBar %s（%s），来源 %s\n' "$QUINTBAR_VERSION" "$QUINTBAR_BUILD_NUMBER" "$QUINTBAR_SOURCE"
+
+source Scripts/build-config.sh
+source Scripts/sources.sh
+quintbar_configure_build "$@"
+if (( ${#QUINTBAR_REMAINING_ARGS[@]} > 0 )); then
+    printf '未知参数：%s\n' "${QUINTBAR_REMAINING_ARGS[*]}" >&2
+    exit 2
+fi
+quintbar_print_build_plan
+
+source Scripts/signing-env.sh
+
+mkdir -p build
+stage=$(mktemp -d "$PWD/build/.stage.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+app="$stage/QuintBar.app"
+mkdir -p "$app/Contents/"{MacOS,Helpers,Resources}
+cp App/Info.plist "$app/Contents/Info.plist"
+cp App/Assets/CaptureStudy.jpg "$app/Contents/Resources/CaptureStudy.jpg"
+export QUINTBAR_VERSION QUINTBAR_BUILD_NUMBER
+cp Scripts/SourceUpdate/source_update.py "$app/Contents/Resources/"
+kit="$app/Contents/Resources/PluginKit"
+mkdir -p "$kit/examples/palette" "$kit/examples/class-bell"
+cp docs/plugins/v1/{README.md,qbplugin.py} "$kit/"
+cp docs/plugins/v1/examples/palette/{manifest.json,index.html,app.js,style.css} "$kit/examples/palette/"
+cp docs/plugins/v1/examples/class-bell/{manifest.json,index.html,app.js,style.css} "$kit/examples/class-bell/"
+
+/usr/bin/plutil -insert QuintBarBuildSource -string "$QUINTBAR_SOURCE" "$app/Contents/Info.plist"
+/usr/bin/plutil -insert QuintBarBuildSDK -string "$QUINTBAR_SDK_VERSION" "$app/Contents/Info.plist"
+/usr/bin/plutil -insert QuintBarSourceUpdates -bool YES "$app/Contents/Info.plist"
+/usr/bin/plutil -replace LSMinimumSystemVersion -string "$QUINTBAR_MIN_MACOS" "$app/Contents/Info.plist"
+/usr/bin/plutil -replace CFBundleShortVersionString -string "$QUINTBAR_VERSION" "$app/Contents/Info.plist"
+/usr/bin/plutil -replace CFBundleVersion -string "$QUINTBAR_BUILD_NUMBER" "$app/Contents/Info.plist"
+
+xcrun swiftc -parse-as-library -O Scripts/MakeIcon.swift -o "$stage/MakeIcon"
+"$stage/MakeIcon" "$stage/AppIcon.iconset" App/Assets/QuintBarIcon.png
+iconutil -c icns "$stage/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
+
+if [[ "$QUINTBAR_ENABLE_GESTURES" == "1" ]]; then
+    bash Gestures/build.sh "$app/Contents/Helpers"
+    bash Scripts/sign-code.sh "$app/Contents/Helpers/QuintBarTouch"
+fi
+if [[ "$QUINTBAR_ENABLE_FINDER" == "1" ]]; then
+    bash Finder/build.sh "$app"
+fi
+if [[ "$QUINTBAR_ENABLE_FANS" == "1" ]]; then
+    bash Fans/build.sh "$app"
+fi
+
+quintbar_collect_all_sources
+jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+xcrun swiftc -j "$jobs" -O -swift-version 5 -target "$QUINTBAR_TARGET" \
+    "${QUINTBAR_SWIFT_COMPAT_FLAGS[@]}" \
+    "${QUINTBAR_SOURCES[@]}" \
+    -o "$app/Contents/MacOS/QuintBar"
+
+bash Scripts/sign-code.sh --options runtime "$app"
+codesign --verify --deep --strict "$app"
+
+archive="$PWD/build/QuintBar.zip"
+[[ ! -d "$archive" ]] || { echo "目录占用了构建产物路径 $archive" >&2; exit 1; }
+ditto -c -k --keepParent "$app" "$stage/QuintBar.zip"
+mv -f "$stage/QuintBar.zip" "$archive"
+
+# Retire the unpacked build product used before builds were archived.
+legacy="$PWD/build/QuintBar.app"
+if [[ -d "$legacy" && ! -L "$legacy" ]]; then
+    legacy_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$legacy/Contents/Info.plist" 2>/dev/null || true)
+    case "$legacy_id" in
+      com.dockerun.quintbar|com.dockerun.quintbar.staging|com.dockerun.quintbar.dev|local.quintbar.app)
+        mv "$legacy" "$stage/previous.bundle" ;;
+    esac
+fi
+printf '已构建 %s\n' "$archive"
