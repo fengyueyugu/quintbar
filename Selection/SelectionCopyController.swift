@@ -792,12 +792,12 @@ private enum SelectionReader {
             seen.append(item)
             let rangeObject = attribute(kAXSelectedTextRangeAttribute, of: item)
             let range = textRange(rangeObject)
-            let marker = nonemptyMarker(attribute(kAXSelectedTextMarkerRangeAttribute, of: item))
+            let marker = nonemptyMarker(attribute("AXSelectedTextMarkerRange", of: item))
             if rangeObject != nil && range == nil && marker == nil { continue }
             let text = selectedString(
                 direct: { attribute(kAXSelectedTextAttribute, of: item) as? String },
                 marked: {
-                    marker.flatMap { parameter(kAXStringForTextMarkerRangeParameterizedAttribute, of: item, value: $0) as? String }
+                    marker.flatMap { parameter("AXStringForTextMarkerRange", of: item, value: $0) as? String }
                 },
                 ranged: {
                     guard range != nil, let rangeObject else { return nil }
