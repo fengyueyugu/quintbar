@@ -71,25 +71,21 @@ extension AppDelegate {
         add("打开 QuintBar 工作台", #selector(showPanelFromMenu), symbol: "square.grid.2x2")
         add("快捷操作…", #selector(quickActions), symbol: "command")
 
-        section("屏幕截图")
+        section("截图、录屏与取字")
         add(shots.busy ? "取消截图" : "开始截图", #selector(capture), symbol: "camera.viewfinder")
         if !shots.busy {
             add("滚动长截图", #selector(captureScrollingArea), symbol: "rectangle.expand.vertical")
+            add("框选识别文字", #selector(captureTextArea), symbol: "text.viewfinder")
             if shots.lastRegion != nil { add("重复上次选区", #selector(repeatCapture), symbol: "arrow.counterclockwise") }
             if shots.recent != nil { add("上次截图", #selector(showRecentCapture), symbol: "photo") }
         }
-        if shots.pinnedCount > 0 { add("关闭全部钉图", #selector(closeCapturePins), symbol: "pin.slash") }
-        let shelfCount = shelfPanel.store.items.count
-        add(shelfCount > 0 ? "暂存架（\(shelfCount)）" : "暂存架", #selector(showShelf), symbol: "tray.full")
-
-        section("录制视频")
         if shots.isRecordingOrReviewing || !shots.busy {
             let state = shots.shortRecording.state
             add(state.actionTitle, #selector(startShortRecording), symbol: state.actionIcon).isEnabled = state != .finalizing
         }
-
-        section("屏幕 OCR")
-        if !shots.busy { add("框选识别文字", #selector(captureTextArea), symbol: "text.viewfinder") }
+        if shots.pinnedCount > 0 { add("关闭全部钉图", #selector(closeCapturePins), symbol: "pin.slash") }
+        let shelfCount = shelfPanel.store.items.count
+        add(shelfCount > 0 ? "暂存架（\(shelfCount)）" : "暂存架", #selector(showShelf), symbol: "tray.full")
 
         section("窗口与桌面")
         add("窗口汇聚…", #selector(showWindowGather), symbol: "macwindow.on.rectangle")

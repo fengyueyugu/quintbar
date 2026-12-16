@@ -43,7 +43,6 @@ struct MenuBarExpansionLayout {
     private var localMonitor: Any?
     private var globalMonitor: Any?
     var openWorkbench: ((MenuBarDisplay?) -> Void)?
-    var openSettings: ((MenuBarDisplay?) -> Void)?
     var requestAccessibility: (() -> Void)?
 
     init(preferences: MenuBarPreferences) {
@@ -212,12 +211,6 @@ struct MenuBarExpansionLayout {
                 self.state.scope = scope
                 self.layoutPanel()
                 self.preferences.setScope(scope, for: display.id)
-            },
-            settings: { [weak self] in
-                guard let self else { return }
-                let display = self.placement?.display
-                self.close()
-                self.openSettings?(display)
             },
             requestAccess: { [weak self] in
                 self?.close()
@@ -402,7 +395,6 @@ private struct MenuBarExpansionView: View {
     @Environment(\.colorScheme) private var scheme
     let select: (MenuBarPanelEntry) -> Void
     let changeScope: (MenuBarScope) -> Void
-    let settings: () -> Void
     let requestAccess: () -> Void
     let workbench: () -> Void
 
@@ -421,8 +413,6 @@ private struct MenuBarExpansionView: View {
                         Text("全部").tag(MenuBarScope.all)
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 125)
                 }
-                Button(action: settings) { Image(systemName: "gearshape") }
-                    .workbenchGlassButton().help(MenuBarLabels.options).accessibilityLabel(MenuBarLabels.options)
                 Button(action: workbench) {
                     Label("工作台", systemImage: "arrow.up.right.square")
                 }.workbenchGlassButton().font(.callout)

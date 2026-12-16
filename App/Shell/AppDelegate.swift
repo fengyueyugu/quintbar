@@ -71,9 +71,6 @@ import Combine
         menuBarExpansion.openWorkbench = { [weak self] display in
             self?.presentPanel(on: self?.screen(for: display))
         }
-        menuBarExpansion.openSettings = { [weak self] display in
-            self?.openMenuBarSettings(display: display)
-        }
         model.onTrustChange = { [weak self] in
             self?.menuBarExpansion.preferencesChanged()
             self?.model.windowGather.scheduleProfileSwitch()
