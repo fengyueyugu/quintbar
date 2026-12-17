@@ -242,3 +242,33 @@ struct QuintBarDisabledFeatureView: View {
         .frame(minHeight: 260)
     }
 }
+
+// MARK: - SwiftUI Menu Item Label with Configurable Brand / Monochrome Icon
+
+struct QuintBarMenuLabel: View {
+    let title: String
+    let surface: QuintBarMenuSurface
+    let symbol: String
+    @AppStorage private var rawStyle: String
+
+    init(_ title: String, surface: QuintBarMenuSurface, symbol: String) {
+        self.title = title
+        self.surface = surface
+        self.symbol = symbol
+        _rawStyle = AppStorage(wrappedValue: QuintBarMenuIconChoice.brandColor.rawValue, surface.storageKey)
+    }
+
+    var body: some View {
+        let choice = QuintBarMenuIconChoice(rawValue: rawStyle) ?? .brandColor
+        if choice == .brandColor {
+            Label {
+                Text(title)
+            } icon: {
+                Image(nsImage: QuintBarMenuIcons.brandLogoImage(size: 16))
+                    .renderingMode(.original)
+            }
+        } else {
+            Label(title, systemImage: symbol)
+        }
+    }
+}

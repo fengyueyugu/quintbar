@@ -26,8 +26,11 @@ final class FinderIntegration: NSObject, ObservableObject {
 
     func handle(urls: [URL]) {
         let event = NSAppleEventManager.shared().currentAppleEvent
-        guard urls.count == 1, urls[0].scheme == FinderRequest.scheme,
-              FinderBridge.isInstalledSender(event), let url = FinderBridge.eventURL(event, matching: urls) else { return }
+        guard urls.count == 1, urls[0].scheme == FinderRequest.scheme else { return }
+        guard FinderBridge.isInstalledSender(event), let url = FinderBridge.eventURL(event, matching: urls) else {
+            NSLog("QuintBar Finder request rejected by sender verification.")
+            return
+        }
         do {
             guard let request = try incoming.consume(url) else { return }
             try perform(request.command, urls: request.urls)
@@ -38,15 +41,17 @@ final class FinderIntegration: NSObject, ObservableObject {
 
     private func perform(_ command: FinderCommand, urls: [URL], fromExtension: Bool = true) throws {
         guard let first = urls.first else { throw FinderError("请选择一个文件或文件夹。") }
-        guard FinderMenuPreferences.isEnabled(command) else { throw FinderError("此操作已在 QuintBar 的 Finder 设置中关闭。") }
+        if fromExtension {
+            guard FinderMenuPreferences.isEnabled(command) else { throw FinderError("此操作已在 QuintBar 的 Finder 设置中关闭。") }
+        }
         if command.template != nil {
             let file = try FinderActions.createDocument(command, in: FinderActions.directory(for: first))
             NSWorkspace.shared.activateFileViewerSelecting([file])
             return
         }
         switch command {
-        case .copyNames, .copyURLs:
-            let values = urls.map { command == .copyNames ? $0.lastPathComponent : $0.absoluteString }
+        case .copyNames:
+            let values = urls.map(\.lastPathComponent)
             NSPasteboard.general.clearContents()
             guard NSPasteboard.general.setString(values.joined(separator: "\n"), forType: .string) else {
                 throw FinderError("系统剪贴板暂时不可用。")
@@ -61,9 +66,9 @@ final class FinderIntegration: NSObject, ObservableObject {
         case .copyPaths:
             try FinderActions.copyPaths(urls, to: .general)
         case .cut:
-            let files = try FinderActions.prepareCut(urls, board: .general, finderPaste: fromExtension)
-            cutFiles = fromExtension ? files : []
-            cutChangeCount = fromExtension ? NSPasteboard.general.changeCount : nil
+            let files = try FinderActions.prepareCut(urls, board: .general, finderPaste: true)
+            cutFiles = files
+            cutChangeCount = NSPasteboard.general.changeCount
         case .copyTo, .moveTo:
             try chooseAndTransfer(urls, copy: command == .copyTo)
         case .terminal, .appleTerminal:
@@ -163,21 +168,6 @@ final class FinderIntegration: NSObject, ObservableObject {
         resultsWindow = window
         QuintBarAppKitCompat.activateApp()
         window.makeKeyAndOrderFront(nil)
-    }
-
-    @objc(finderService:userData:error:)
-    func finderService(_ board: NSPasteboard, userData: String?, error outError: AutoreleasingUnsafeMutablePointer<NSString?>) {
-        guard let name = userData, let command = FinderCommand(rawValue: name), [.copyPaths, .cut, .terminal].contains(command) else {
-            outError.pointee = "无效的 Finder 服务。"
-            return
-        }
-        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
-        var urls = board.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []
-        if urls.isEmpty, let legacy = board.propertyList(forType: .init("NSFilenamesPboardType")) as? [String] {
-            urls = legacy.map { URL(fileURLWithPath: $0) }
-        }
-        do { try perform(command, urls: urls, fromExtension: false) }
-        catch { outError.pointee = error.localizedDescription as NSString }
     }
 
     private func present(_ error: Error) {

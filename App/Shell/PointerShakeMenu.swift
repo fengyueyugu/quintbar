@@ -114,8 +114,7 @@ struct PointerShakeGesture {
         func add(_ kind: QuintBarCommandKind, _ title: String, _ symbol: String) {
             let item = menu.addItem(withTitle: title, action: #selector(choose(_:)), keyEquivalent: "")
             item.target = self
-            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            QuintBarAppKitCompat.applyPreferredImageVisibility(to: item)
+            QuintBarMenuIcons.applyIcon(to: item, surface: .pointerShake, symbol: symbol)
             item.representedObject = QuintBarCommand(kind: kind)
         }
         add(.captureArea, "框选截图", "camera.viewfinder")

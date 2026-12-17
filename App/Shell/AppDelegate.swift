@@ -13,6 +13,7 @@ import Combine
     var window: NSWindow?
     private var launched = false
     private var activationObserver: NSObjectProtocol?
+    private var menuIconObserver: NSObjectProtocol?
     var activeStatusMenuScreen: NSScreen?
     var lastExternalApp: (running: ShortcutRunningApp, nsApp: NSRunningApplication)?
     lazy var shelfPanel = ShelfPanel(store: ShelfStore(
@@ -32,8 +33,20 @@ import Combine
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppearanceMode.stored.apply()
         model.plugins.start()
+        model.ensureFinderExtensionSessionIfNeeded()
         DispatchQueue.global(qos: .background).async { TemporaryMedia.afterLaunch() }
         installApplicationMenu()
+        menuIconObserver = NotificationCenter.default.addObserver(
+            forName: QuintBarMenuIcons.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.installApplicationMenu()
+                self.updateRecordingIndicator(self.model.screenshots.shortRecording.state)
+            }
+        }
         statusItem.clicked = { [weak self] in self?.statusItemClicked($0) }
         statusItem.overflowClicked = { [weak self] window, showMenu in
             guard let self else { return }
@@ -212,8 +225,11 @@ import Combine
     weak var recordingItem: NSMenuItem?
 
     private func updateRecordingIndicator(_ state: ShortRecordingState) {
-        recordingItem?.title = state.actionTitle
-        recordingItem?.isEnabled = state != .finalizing
+        if let recordingItem {
+            recordingItem.title = state.actionTitle
+            recordingItem.isEnabled = state != .finalizing
+            QuintBarMenuIcons.applyIcon(to: recordingItem, surface: .appAndDock, symbol: state.actionIcon)
+        }
         let active = state == .recording
         shelfPanel.setCaptureHidden(model.screenshots.busy || active || state == .preparing)
         statusItem.setRecording(active, showIndicator: UserDefaults.standard.object(forKey: "recording.menuIndicator") as? Bool != false)

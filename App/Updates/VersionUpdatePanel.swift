@@ -2,12 +2,22 @@ import SwiftUI
 
 struct VersionUpdatePanel: View {
     private struct Release: Identifiable {
-        let id: String
+        let version: String
         let title: String
         let detail: String
+        var id: String { version + "|" + title }
+
+        init(id: String, title: String, detail: String) {
+            self.version = id
+            self.title = title
+            self.detail = detail
+        }
     }
 
     private static let releases = [
+        Release(id: "0.2.6", title: "Finder 一级右键菜单平铺/合并切换与服务菜单清理", detail: "支持将 Finder 右键操作设为「平铺为一级菜单」或「合并到带彩色图标的 QuintBar 一级菜单」；移除重复无图标的系统服务菜单项，并加固 Finder 扩展升级重连与启动自愈。"),
+        Release(id: "0.2.5", title: "全端菜单图标双样式定制与 Finder 右键菜单精简", detail: "为 QuintBar 创建的全部菜单项补齐左侧图标，支持统一或按菜单/单项在「彩色品牌小图标」与「语义无色图标」之间自由切换；Finder 右键扩展按高频场景精简为 7 类新建文件与 10 项文件操作。"),
+        Release(id: "0.2.4", title: "Finder 与全端右键菜单、签名迁移及热键补齐", detail: "安装与工作台自动启用 Finder 右键扩展，支持将新建文件收纳为二级子菜单、最近项目/搜索/边栏右键及系统服务剪切粘贴；补全隐藏状态栏图标磁贴、钉图浮窗、窗口汇聚切换条及主菜单/Dock 右键菜单；修复在线源码更新签名迁移、主线程证书评估阻塞、全局快捷键冲突校验与配置导出字段。"),
         Release(id: "0.4.1", title: "跨版本系统兼容与架构重构", detail: "最低运行系统下探至 macOS 13.0 (Ventura)，同一套源码支持 macOS 13–27 SDK 无警告编译与平滑降级。低版本系统自动回退为原生毛玻璃、SCStream 截屏与兼容导航；无 Rust 环境可自动禁用触控板手势继续构建。完成 Core/Compatibility 与 App 领域分层重构，通用设置新增「系统兼容与构建能力」面板。"),
         Release(id: "0.3.3", title: "用户插件支持自定义 MP3 铃声", detail: "提醒类插件现可通过宿主安全选择本地 MP3、M4A、WAV、AIFF 或 CAF 音频作为自定义铃声，支持试听、删除和按规则分别绑定。到点由 QuintBar 后台原生播放并弹出悬浮停止面板，不受投屏暂停通知影响；需保持 QuintBar 运行且 Mac 未睡眠。"),
         Release(id: "0.3.2", title: "支持跨主版本在线升级", detail: "更新器可以识别 0.4.0、1.0.0、2.0.0 等正式版本，按主版本、次版本和修订号依次比较。保留原有签名校验和防降级检查。"),
@@ -63,7 +73,7 @@ struct VersionUpdatePanel: View {
     private let identity = PermissionIdentity.current()
 
     private var history: [Release] {
-        Self.releases.filter { $0.id.compare(version, options: .numeric) != .orderedDescending }
+        Self.releases
     }
 
     private var statusIcon: String {
@@ -156,7 +166,7 @@ struct VersionUpdatePanel: View {
                     ForEach(history) { release in
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 9) {
-                                Text("v" + release.id).font(.system(.callout, design: .monospaced).weight(.semibold))
+                                Text("v" + release.version).font(.system(.callout, design: .monospaced).weight(.semibold))
                                 Text(release.title).font(.callout.weight(.semibold))
                             }
                             Text(release.detail).font(.callout).workbenchSecondaryText()

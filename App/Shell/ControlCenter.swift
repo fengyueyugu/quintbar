@@ -27,7 +27,6 @@ struct ControlCenter: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var selectionRail
-    @State private var showingVersionHistory = false
     @AppStorage("plugins.sidebar.collapsed") private var pluginsCollapsed = false
 
     private let groups: [(String, [ToolPage])] = [
@@ -52,7 +51,7 @@ struct ControlCenter: View {
         .environment(\.highlightedShortcut, model.highlightedShortcut)
         .sheet(isPresented: $model.showingPluginManager) { PluginManager(model: model) }
         .sheet(isPresented: $model.showingPermissions) { PermissionPanel(model: model) }
-        .sheet(isPresented: $showingVersionHistory) { VersionUpdatePanel(updater: model.onlineUpdater, version: model.version) }
+        .sheet(isPresented: $model.showingVersionHistory) { VersionUpdatePanel(updater: model.onlineUpdater, version: model.version) }
         .alert("QuintBar", isPresented: Binding(get: { model.feedback != nil }, set: { if !$0 { model.feedback = nil } })) {
             Button("好") { model.feedback = nil }
         } message: { Text(model.feedback ?? "") }
@@ -90,7 +89,7 @@ struct ControlCenter: View {
             HStack(spacing: 2) {
                 nav(.settings)
                 WorkbenchVersionButton(version: model.version, updater: model.onlineUpdater) {
-                    showingVersionHistory = true
+                    model.showingVersionHistory = true
                 }
             }
             HStack(spacing: 8) {
@@ -274,6 +273,10 @@ struct ControlCenter: View {
                     Toggle("晃动鼠标打开快捷菜单", isOn: $model.pointerShakeMenuEnabled)
                         .labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
+                SettingsDivider()
+                ToolCommandHotKeyRow(hotKeys: model.toolCommandHotKeys, title: "打开暂存架",
+                                     caption: "在任意应用中直接呼出或收起暂存架浮窗",
+                                     symbol: "tray.full", command: .openShelf)
             }
             SettingsCard {
                 SettingsRow(title: "登录时启动", caption: model.loginStatus == .requiresApproval ? "等待系统批准" : nil,
@@ -285,6 +288,7 @@ struct ControlCenter: View {
                 }
             }
             PluginSettings(model: model)
+            MenuIconSettingsCard()
             WorkbenchPreferences()
             ConfigurationMigrationView(model: model)
             BuildCompatibilityCard()
@@ -316,9 +320,32 @@ struct ControlCenter: View {
             }
         case .finder:
             if QuintBarCapabilities.isFinderBuilt {
-                HStack {
-                    LabeledContent("Finder 右键菜单", value: model.status(for: .finder))
-                    Button("管理扩展", action: model.openFinderSettings)
+                if !model.finderEnabled {
+                    SettingsCard {
+                        HStack(spacing: 12) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.title3)
+                                .foregroundStyle(.orange)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Finder 右键扩展尚未启用").font(.callout.weight(.semibold))
+                                Text("启用后，下方勾选的新建文件与右键操作才会在 Finder 右键菜单中生效。")
+                                    .font(.caption).workbenchSecondaryText()
+                            }
+                            Spacer()
+                            Button("一键启用扩展", action: model.enableFinderExtension)
+                                .buttonStyle(.borderedProminent)
+                            Button("系统扩展设置…", action: model.openFinderSettings)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 12)
+                    }
+                } else {
+                    HStack {
+                        LabeledContent("Finder 右键菜单", value: model.status(for: .finder))
+                        Button("管理扩展", action: model.openFinderSettings)
+                    }
+                }
+                if let msg = model.finderActivationMessage {
+                    Text(msg).font(.caption).workbenchSecondaryText()
                 }
                 Divider()
                 FinderMenuSettingsView()
@@ -330,8 +357,13 @@ struct ControlCenter: View {
         case .screenshots:
             ScreenshotSettingsView(tool: model.screenshots, inspect: model.query, openShelf: { model.onOpenShelf?() },
                                    extraShortcuts: AnyView(
-                                    ToolCommandHotKeyRow(hotKeys: model.toolCommandHotKeys, title: "重复上次选区",
-                                                         symbol: "arrow.counterclockwise", command: .repeatCapture)))
+                                    VStack(spacing: 0) {
+                                        ToolCommandHotKeyRow(hotKeys: model.toolCommandHotKeys, title: "滚动长截图",
+                                                             symbol: "rectangle.expand.vertical", command: .scrollCapture)
+                                        SettingsDivider()
+                                        ToolCommandHotKeyRow(hotKeys: model.toolCommandHotKeys, title: "重复上次选区",
+                                                             symbol: "arrow.counterclockwise", command: .repeatCapture)
+                                    }))
         case .recording:
             RecordingSettingsView(tool: model.screenshots, inspect: model.query)
         case .ocr:

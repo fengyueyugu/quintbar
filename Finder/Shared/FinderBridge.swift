@@ -26,12 +26,27 @@ enum FinderBridge {
         return delivered[0]
     }
 
-    private static let installedPeer = FinderPeer(host: Bundle.main.bundleURL,
-                                                  extensionName: "QuintBarFinder.appex")
+    private static let peerLock = NSLock()
+    private static var cachedPeer: FinderPeer?
+
+    private static func resolveInstalledPeer() -> FinderPeer? {
+        peerLock.lock()
+        defer { peerLock.unlock() }
+        if let cachedPeer { return cachedPeer }
+        let resolved = FinderPeer(host: Bundle.main.bundleURL, extensionName: "QuintBarFinder.appex")
+        cachedPeer = resolved
+        return resolved
+    }
+
+    static func invalidateCachedPeer() {
+        peerLock.lock()
+        cachedPeer = nil
+        peerLock.unlock()
+    }
 
     static func isInstalledSender(_ event: NSAppleEventDescriptor?) -> Bool {
         guard let token = event?.attributeDescriptor(forKeyword: AEKeyword(keySenderAuditTokenAttr))?.data else { return false }
-        return installedPeer?.accepts(token: token) == true
+        return resolveInstalledPeer()?.accepts(token: token) == true
     }
 }
 

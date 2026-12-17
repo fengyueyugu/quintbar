@@ -330,11 +330,11 @@ struct WindowGatherView: View {
                 ForEach(controller.availableDisplays) { display in
                     Button { controller.selectDisplay(display.id) } label: {
                         let title = display.name + " · " + display.sizeLabel
-                        if display.id == controller.targetDisplay?.id {
-                            Label(title, systemImage: "checkmark")
-                        } else {
-                            Text(title)
-                        }
+                        QuintBarMenuLabel(
+                            title,
+                            surface: .windowGather,
+                            symbol: display.id == controller.targetDisplay?.id ? "checkmark.circle" : "display"
+                        )
                     }
                 }
             } label: {
@@ -569,8 +569,12 @@ struct WindowGatherView: View {
                 Button("编辑分组") { controller.beginEditing(group.id) }
                     .workbenchActionButton().controlSize(.small)
                 Menu {
-                    Button("解散当前分组", role: .destructive) { controller.dissolve(group.id) }
-                    Button("解散所有分组", role: .destructive) { controller.dissolveAll() }
+                    Button(role: .destructive) { controller.dissolve(group.id) } label: {
+                        QuintBarMenuLabel("解散当前分组", surface: .windowGather, symbol: "xmark.circle")
+                    }
+                    Button(role: .destructive) { controller.dissolveAll() } label: {
+                        QuintBarMenuLabel("解散所有分组", surface: .windowGather, symbol: "trash")
+                    }
                 } label: {
                     Image(systemName: "ellipsis")
                 }

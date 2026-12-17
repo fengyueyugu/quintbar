@@ -766,6 +766,39 @@ struct WindowGatherIssue: Identifiable {
         }
     }
 
+    func moveApp(_ pid: pid_t, toRegion region: Int, in groupID: UUID) {
+        guard !isBusy, AXIsProcessTrusted(), var group = group(id: groupID),
+              let item = group.apps.first(where: { $0.pid == pid }),
+              group.layout.preset.regions.indices.contains(region),
+              isVisible(group),
+              let display = display(for: group.location.displayID) else { return }
+        let wasTiled = group.mode == .tiled
+        if wasTiled && group.layout.region(for: pid) == region { return }
+        let regionName = group.layout.preset.regions[region]
+        guard group.layout.assign(pid, to: region) else { return }
+        group.mode = .tiled
+        group.bringToFront(pid)
+        groupStore.submit(group)
+        isBusy = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.isBusy = false }
+            await self.applyMode(.tiled, in: groupID, display: display)
+            if wasTiled, self.statusNotice?.hasSuffix("受窗口尺寸限制。") != true {
+                self.statusNotice = "已将\(item.name)移至\(regionName)。"
+            }
+        }
+    }
+
+    func removeApp(_ pid: pid_t, from groupID: UUID) {
+        guard !isBusy, let group = group(id: groupID),
+              let item = group.apps.first(where: { $0.pid == pid }) else { return }
+        groupStore.removeApp(pid)
+        saveProfile()
+        groupsChanged()
+        statusNotice = "已将\(item.name)移出\(group.name)。"
+    }
+
     private func applyMode(_ mode: WindowGatherMode, in groupID: UUID, display: MenuBarDisplay) async {
         guard var group = group(id: groupID), isVisible(group) else { return }
         group.mode = mode
@@ -1093,6 +1126,11 @@ final class GatherSwitcherWindow: NSPanel {
             } else {
                 super.sendEvent(event)
             }
+
+        case .rightMouseDown:
+            pointerSession = nil
+            orderFrontRegardless()
+            super.sendEvent(event)
 
         default:
             super.sendEvent(event)

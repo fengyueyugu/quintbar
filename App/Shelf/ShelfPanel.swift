@@ -686,15 +686,26 @@ private struct ShelfPanelView: View {
         )
         .contextMenu {
             if ShelfThumbnailCache.isImageItem(item) {
-                Button("钉图") { pin(item.id) }.disabled(item.isInvalid || pinning != nil)
+                Button { pin(item.id) } label: {
+                    QuintBarMenuLabel("钉图", surface: .shelf, symbol: "pin")
+                }
+                .disabled(item.isInvalid || pinning != nil)
             }
-            Button("快速查看") { previewSelected(item.id) }.disabled(item.isInvalid)
-            Button("在 Finder 中显示") {
+            Button { previewSelected(item.id) } label: {
+                QuintBarMenuLabel("快速查看", surface: .shelf, symbol: "eye")
+            }
+            .disabled(item.isInvalid)
+            Button {
                 NSWorkspace.shared.activateFileViewerSelecting([item.fileURL])
-            }.disabled(item.isInvalid || item.superseded)
-            Button("从暂存架移除", role: .destructive) {
+            } label: {
+                QuintBarMenuLabel("在 Finder 中显示", surface: .shelf, symbol: "folder")
+            }
+            .disabled(item.isInvalid || item.superseded)
+            Button(role: .destructive) {
                 store.remove(ids: [item.id])
                 selectedIDs.remove(item.id)
+            } label: {
+                QuintBarMenuLabel("从暂存架移除", surface: .shelf, symbol: "trash")
             }
         }
     }

@@ -17,6 +17,13 @@ import AppKit
     private let copyButton = PinButton()
     private let closeButton = PinButton()
     var requestClose: (() -> Void)?
+    var requestOCR: (() -> Void)?
+    var requestStageToShelf: (() -> Void)?
+    var isOnShelfProvider: (() -> Bool)?
+    var requestSave: (() -> Void)?
+    var requestBackground: (() -> Void)?
+    var requestCloseAll: (() -> Void)?
+    var pinnedCountProvider: (() -> Int)?
     private var pointerTracking: NSTrackingArea?
     private var resize: Resize?
     private var feedback: Task<Void, Never>?
@@ -126,6 +133,10 @@ import AppKit
     }
 
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let menu = self.menu(for: event) {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+            return
+        }
         guard let window else { return }
         let point = convert(event.locationInWindow, from: nil)
         if let corner = resizeCorner(at: point) {
@@ -133,6 +144,44 @@ import AppKit
             corner.cursor.set()
         } else if event.clickCount > 1 { editAction() }
         else { window.performDrag(with: event) }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu(title: "钉图操作")
+        menu.autoenablesItems = false
+        @discardableResult
+        func add(_ title: String, symbol: String, action: Selector, enabled: Bool = true) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.isEnabled = enabled
+            QuintBarMenuIcons.applyIcon(to: item, surface: .capturePin, symbol: symbol)
+            menu.addItem(item)
+            return item
+        }
+        add("复制钉图", symbol: "doc.on.doc", action: #selector(copyMenuAction))
+        add("编辑标注…", symbol: "pencil.tip.crop.circle", action: #selector(editAction))
+        if requestOCR != nil {
+            add("识别图中文字 (OCR)", symbol: "text.viewfinder", action: #selector(ocrMenuAction))
+        }
+        if requestStageToShelf != nil {
+            let alreadyStaged = isOnShelfProvider?() == true
+            add(alreadyStaged ? "已在暂存架" : "放到暂存架",
+                symbol: alreadyStaged ? "checkmark.circle" : "tray.and.arrow.down",
+                action: #selector(stageToShelfMenuAction),
+                enabled: !alreadyStaged)
+        }
+        if requestBackground != nil {
+            add("背景美化…", symbol: "sparkles.rectangle.stack", action: #selector(backgroundMenuAction))
+        }
+        if requestSave != nil {
+            add("另存为…", symbol: "square.and.arrow.down", action: #selector(saveMenuAction))
+        }
+        menu.addItem(.separator())
+        add("关闭钉图", symbol: "xmark.circle", action: #selector(closeAction))
+        if (pinnedCountProvider?() ?? 0) > 1, requestCloseAll != nil {
+            add("关闭全部钉图", symbol: "xmark.circle.fill", action: #selector(closeAllMenuAction))
+        }
+        return menu
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -176,6 +225,12 @@ import AppKit
         if let requestClose { requestClose() } else { window?.close() }
     }
     @objc private func editAction() { editImage() }
+    @objc private func copyMenuAction() { _ = copyAction() }
+    @objc private func ocrMenuAction() { requestOCR?() }
+    @objc private func stageToShelfMenuAction() { requestStageToShelf?() }
+    @objc private func backgroundMenuAction() { requestBackground?() }
+    @objc private func saveMenuAction() { requestSave?() }
+    @objc private func closeAllMenuAction() { requestCloseAll?() }
 
     func updateImage(_ source: CGImage) {
         image = NSImage(cgImage: source, size: CGSize(width: source.width, height: source.height))

@@ -137,7 +137,7 @@ import AppKit
         button.setAccessibilityLabel(recording ? "QuintBar 正在录制视频" : "QuintBar · \(MenuBarLabels.feature)")
         button.target = self
         button.action = #selector(press(_:))
-        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        button.sendAction(on: [.leftMouseUp, .rightMouseDown])
         button.isEnabled = true
         button.needsDisplay = true
         assess()

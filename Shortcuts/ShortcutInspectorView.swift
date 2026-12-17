@@ -312,7 +312,8 @@ extension ShortcutReviewTarget {
         case .repeatCapture: .repeatArea
         case .showFrontAppShortcuts: .frontApp
         case .toggleMenuBar: .menuBar
-        case .captureArea, .scrollCapture: .screenshots
+        case .captureArea: .screenshots
+        case .scrollCapture: .scrollCapture
         case .toggleRecording: .recording
         case .openShelf: .shelf
         case .quickActions: .actions

@@ -12,8 +12,15 @@ struct GatherSwitcherBarView: View {
     var body: some View {
         if let group = controller.group(id: groupID) {
             HStack(spacing: 6) {
-                GatherDragHandle()
-                    .frame(width: 18, height: 36)
+                GatherDragHandle(
+                    groupName: group.name,
+                    isDisabled: controller.isBusy,
+                    onCenter: { controller.resetSwitcherPosition(groupID: groupID) },
+                    onEdit: { controller.beginEditing(groupID, openWorkbench: true) },
+                    onDissolve: { controller.dissolve(groupID) },
+                    onDissolveAll: { controller.dissolveAll() }
+                )
+                .frame(width: 18, height: 36)
 
                 if group.apps.count > 20 {
                     ScrollView(.horizontal) {
@@ -60,8 +67,12 @@ struct GatherSwitcherBarView: View {
                     .accessibilityLabel("打开汇聚设置")
 
                     Menu {
-                        Button("解散当前分组", role: .destructive) { controller.dissolve(groupID) }
-                        Button("解散所有分组", role: .destructive) { controller.dissolveAll() }
+                        Button(role: .destructive) { controller.dissolve(groupID) } label: {
+                            QuintBarMenuLabel("解散当前分组", surface: .windowGather, symbol: "xmark.circle")
+                        }
+                        Button(role: .destructive) { controller.dissolveAll() } label: {
+                            QuintBarMenuLabel("解散所有分组", surface: .windowGather, symbol: "trash")
+                        }
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 14, weight: .medium))
@@ -115,6 +126,42 @@ struct GatherSwitcherBarView: View {
         }
         .buttonStyle(.plain)
         .onHover { over in hoveredPID = over ? item.pid : (hoveredPID == item.pid ? nil : hoveredPID) }
+        .contextMenu {
+            Button { controller.focusApp(item.pid, in: groupID) } label: {
+                QuintBarMenuLabel("切换到 " + item.name, surface: .windowGather, symbol: "macwindow")
+            }
+            let regions = Array(group.layout.preset.regions.enumerated()).filter { idx, _ in
+                group.mode != .tiled || idx != region
+            }
+            if !regions.isEmpty {
+                Divider()
+                ForEach(regions, id: \.offset) { idx, title in
+                    Button { controller.moveApp(item.pid, toRegion: idx, in: groupID) } label: {
+                        QuintBarMenuLabel("移到" + title, surface: .windowGather, symbol: "rectangle.split.2x1")
+                    }
+                }
+            }
+            Divider()
+            Button {
+                controller.setMode(group.mode == .tiled ? .maximized : .tiled, in: groupID)
+            } label: {
+                QuintBarMenuLabel(
+                    group.mode == .tiled ? "切换为全部最大化" : "切换为按布局平铺",
+                    surface: .windowGather,
+                    symbol: group.mode == .tiled ? "rectangle.inset.filled" : "rectangle.split.2x2"
+                )
+            }
+            Button { controller.resetSwitcherPosition(groupID: groupID) } label: {
+                QuintBarMenuLabel("切换条居中", surface: .windowGather, symbol: "align.horizontal.center")
+            }
+            Button { controller.beginEditing(groupID, openWorkbench: true) } label: {
+                QuintBarMenuLabel("编辑" + group.name + "…", surface: .windowGather, symbol: "slider.horizontal.3")
+            }
+            Divider()
+            Button(role: .destructive) { controller.removeApp(item.pid, from: groupID) } label: {
+                QuintBarMenuLabel("从当前分组移除", surface: .windowGather, symbol: "minus.circle")
+            }
+        }
         .help(regionName.map { item.name + " · " + $0 } ?? item.name)
         .accessibilityLabel("切换到 " + item.name)
         .accessibilityValue(regionName ?? (active ? "当前应用" : ""))
@@ -122,23 +169,76 @@ struct GatherSwitcherBarView: View {
 }
 
 private struct GatherDragHandle: NSViewRepresentable {
+    let groupName: String
+    let isDisabled: Bool
+    let onCenter: () -> Void
+    let onEdit: () -> Void
+    let onDissolve: () -> Void
+    let onDissolveAll: () -> Void
+
     func makeNSView(context: Context) -> GatherDragHandleView {
         let view = GatherDragHandleView()
-        view.toolTip = "横向拖动调整位置（整栏均可拖动），双击居中"
+        view.toolTip = "横向拖动调整位置（整栏均可拖动），双击居中，右键更多操作"
         view.setAccessibilityLabel("拖动切换条")
+        updateNSView(view, context: context)
         return view
     }
 
-    func updateNSView(_ view: GatherDragHandleView, context: Context) {}
+    func updateNSView(_ view: GatherDragHandleView, context: Context) {
+        view.groupName = groupName
+        view.isDisabled = isDisabled
+        view.onCenter = onCenter
+        view.onEdit = onEdit
+        view.onDissolve = onDissolve
+        view.onDissolveAll = onDissolveAll
+    }
 }
 
 final class GatherDragHandleView: NSView {
+    var groupName = "当前分组"
+    var isDisabled = false
+    var onCenter: (() -> Void)?
+    var onEdit: (() -> Void)?
+    var onDissolve: (() -> Void)?
+    var onDissolveAll: (() -> Void)?
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .openHand)
     }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let menu = self.menu(for: event) {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard !isDisabled else { return nil }
+        let menu = NSMenu(title: groupName)
+        menu.autoenablesItems = false
+        func add(_ title: String, symbol: String, action: Selector) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            QuintBarMenuIcons.applyIcon(to: item, surface: .windowGather, symbol: symbol)
+            menu.addItem(item)
+        }
+        add("切换条居中", symbol: "align.horizontal.center", action: #selector(centerAction))
+        add("编辑\(groupName)…", symbol: "slider.horizontal.3", action: #selector(editAction))
+        menu.addItem(.separator())
+        add("解散当前分组", symbol: "xmark.circle", action: #selector(dissolveAction))
+        add("解散所有分组", symbol: "trash", action: #selector(dissolveAllAction))
+        return menu
+    }
+
+    @objc private func centerAction() { onCenter?() }
+    @objc private func editAction() { onEdit?() }
+    @objc private func dissolveAction() { onDissolve?() }
+    @objc private func dissolveAllAction() { onDissolveAll?() }
 
     override func draw(_ dirtyRect: NSRect) {
         let dot: CGFloat = 2.6

@@ -79,8 +79,13 @@ struct WorkbenchHome: View {
                             Button("取字并校对") { screenshots.recognizeResult(result) }.disabled(screenshots.busy)
                             Button("查看", action: screenshots.showRecentResult).disabled(screenshots.busy)
                             Menu {
-                                Button("重复上次选区", action: screenshots.repeatArea).disabled(screenshots.lastRegion == nil)
-                                Button("清除上次截图与选区", action: screenshots.clearRecent)
+                                Button(action: screenshots.repeatArea) {
+                                    QuintBarMenuLabel("重复上次选区", surface: .statusBar, symbol: "arrow.counterclockwise")
+                                }
+                                .disabled(screenshots.lastRegion == nil)
+                                Button(action: screenshots.clearRecent) {
+                                    QuintBarMenuLabel("清除上次截图与选区", surface: .statusBar, symbol: "trash")
+                                }
                             } label: { Image(systemName: "ellipsis.circle") }
                                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(screenshots.busy)
                                 .accessibilityLabel("管理最近截图")

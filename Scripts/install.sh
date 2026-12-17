@@ -101,8 +101,17 @@ if [[ "$check_only" == 1 ]]; then exit 0; fi
 mv "$app" "$destination"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$destination" || echo "应用注册待系统刷新" >&2
 if [[ -d "$destination/Contents/PlugIns/QuintBarFinder.appex" ]]; then
+    finder_bid=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$destination/Contents/PlugIns/QuintBarFinder.appex/Contents/Info.plist" 2>/dev/null || true)
+    if [[ -n "$finder_bid" ]]; then
+        pluginkit -e ignore -i "$finder_bid" 2>/dev/null || true
+        sleep 0.25
+    fi
     pluginkit -a "$destination/Contents/PlugIns/QuintBarFinder.appex" || echo "Finder 扩展注册待系统刷新" >&2
+    if [[ -n "$finder_bid" ]]; then
+        pluginkit -e use -i "$finder_bid" 2>/dev/null || true
+    fi
 fi
+/System/Library/CoreServices/pbs -flush 2>/dev/null || true
 /System/Library/CoreServices/pbs -update || echo "系统服务待刷新" >&2
 if ! open "$destination"; then
     if [[ -d "$stage/previous.bundle" ]]; then

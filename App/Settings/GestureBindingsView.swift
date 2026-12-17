@@ -64,8 +64,12 @@ struct GestureBindingsView: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel("编辑" + rule.trigger.label + "，" + rule.action.label)
                             Menu {
-                                Button("编辑绑定…") { editing = BindingDraft(rule: rule) }
-                                Button("删除绑定…", role: .destructive) { deleting = rule }
+                                Button { editing = BindingDraft(rule: rule) } label: {
+                                    QuintBarMenuLabel("编辑绑定…", surface: .statusBar, symbol: "pencil")
+                                }
+                                Button(role: .destructive) { deleting = rule } label: {
+                                    QuintBarMenuLabel("删除绑定…", surface: .statusBar, symbol: "trash")
+                                }
                             } label: { Image(systemName: "ellipsis.circle") }
                             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                             .accessibilityLabel("管理" + rule.trigger.label)

@@ -19,8 +19,8 @@ struct FinderDocumentTemplate {
 }
 
 enum FinderCommand: String, Codable, CaseIterable, Identifiable {
-    case newText, newMarkdown, newRTF, newWord, newExcel, newSlides, newCSV, newJSON, newHTML, newXML, newYAML, newPython, newJavaScript, newSwift
-    case copyPaths, copyNames, copyURLs, cut, paste, copyTo, moveTo, terminal, appleTerminal, openInCode, stageForShelf
+    case newText, newMarkdown, newWord, newExcel, newSlides, newCSV, newJSON
+    case copyPaths, copyNames, cut, paste, copyTo, moveTo, terminal, appleTerminal, openInCode, stageForShelf
 
     var id: String { rawValue }
 
@@ -28,27 +28,36 @@ enum FinderCommand: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .newText: return .init("纯文本", "txt", "")
         case .newMarkdown: return .init("Markdown", "md", "")
-        case .newRTF: return .init("富文本", "rtf", #"{\rtf1\ansi }"#)
         case .newWord: return .init("Word 文档", "docx")
         case .newExcel: return .init("Excel 工作簿", "xlsx")
         case .newSlides: return .init("PowerPoint 演示", "pptx")
         case .newCSV: return .init("CSV 表格", "csv", "")
         case .newJSON: return .init("JSON", "json", "{}\n")
-        case .newHTML: return .init("HTML 网页", "html", "<!doctype html>\n<html lang=\"zh-CN\">\n<head><meta charset=\"utf-8\"><title>未命名</title></head>\n<body></body>\n</html>\n")
-        case .newXML: return .init("XML", "xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<root/>\n")
-        case .newYAML: return .init("YAML", "yaml", "---\n{}\n")
-        case .newPython: return .init("Python", "py", "")
-        case .newJavaScript: return .init("JavaScript", "js", "")
-        case .newSwift: return .init("Swift", "swift", "")
         default: return nil
         }
     }
 
-    var defaultVisible: Bool {
+    var defaultVisible: Bool { true }
+
+    var semanticSymbol: String {
         switch self {
-        case .newXML, .newJSON, .newHTML, .newYAML, .newPython, .newJavaScript, .newSwift,
-             .copyNames, .copyURLs, .openInCode: return false
-        default: return true
+        case .newText: return "doc.plaintext"
+        case .newMarkdown: return "doc.richtext"
+        case .newWord: return "doc.text"
+        case .newExcel: return "tablecells"
+        case .newSlides: return "rectangle.on.rectangle"
+        case .newCSV: return "list.bullet.rectangle"
+        case .newJSON: return "curlybraces"
+        case .copyPaths: return "doc.on.clipboard"
+        case .copyNames: return "textformat"
+        case .cut: return "scissors"
+        case .paste: return "arrow.down.doc"
+        case .copyTo: return "doc.on.doc"
+        case .moveTo: return "arrow.right.square"
+        case .terminal: return "apple.terminal"
+        case .appleTerminal: return "terminal"
+        case .openInCode: return "chevron.left.forwardslash.chevron.right"
+        case .stageForShelf: return "tray.and.arrow.down"
         }
     }
 
@@ -56,7 +65,6 @@ enum FinderCommand: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .copyPaths: return "复制路径"
         case .copyNames: return "复制文件名"
-        case .copyURLs: return "复制文件 URL"
         case .cut: return "剪切"
         case .paste: return "粘贴并移动到此处"
         case .terminal: return "在此打开 iTerm"

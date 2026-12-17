@@ -88,11 +88,30 @@ struct ConfigurationMigrationView: View {
         ConfigurationAdapters(
             applyCaptureHotKey: { chord in
                 model.screenshots.setHotKey(chord)
+                if chord != nil, !model.screenshots.hotKeyError.isEmpty {
+                    throw ConfigurationAdapterError.hotKeyApplyFailed(model.screenshots.hotKeyError)
+                }
+            },
+            applyRecordingHotKey: { chord in
+                model.screenshots.setRecordingHotKey(chord)
+                if chord != nil, !model.screenshots.recordingHotKeyError.isEmpty {
+                    throw ConfigurationAdapterError.hotKeyApplyFailed(model.screenshots.recordingHotKeyError)
+                }
+            },
+            applyQuickActionsHotKey: { chord in
+                model.setActionsKey(chord)
+                if chord != nil, let err = model.actionKeyError, !err.isEmpty {
+                    throw ConfigurationAdapterError.hotKeyApplyFailed(err)
+                }
             },
             applyToolHotKeys: { bindings in
                 try model.toolCommandHotKeys.replace(bindings)
             },
             onDidApply: {
+                if let shake = UserDefaults.standard.object(forKey: "actions.shakeMenu") as? Bool,
+                   model.pointerShakeMenuEnabled != shake {
+                    model.pointerShakeMenuEnabled = shake
+                }
                 model.windowGather.reloadWorkspaceTemplates()
                 model.refresh()
             }

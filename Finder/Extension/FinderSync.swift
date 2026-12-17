@@ -20,66 +20,107 @@ final class QuintBarFinderSync: FIFinderSync {
     }
 
     override func menu(for kind: FIMenuKind) -> NSMenu? {
-        guard kind != .toolbarItemMenu, let target = finder.targetedURL(), target.isFileURL else { return nil }
+        guard kind != .toolbarItemMenu else { return nil }
+        let target = finder.targetedURL().flatMap { $0.isFileURL ? $0 : nil }
+        let selected = (finder.selectedItemURLs() ?? []).filter(\.isFileURL)
+        guard target != nil || !selected.isEmpty else { return nil }
+        let hasContainer = target != nil || kind == .contextualMenuForSidebar
         return Self.commandMenu(background: kind == .contextualMenuForContainer,
-                                hidden: FinderMenuPreferences.refresh(), receiver: self)
+                                hidden: FinderMenuPreferences.refresh(),
+                                receiver: self,
+                                layout: FinderMenuPreferences.refreshLayout(),
+                                hasContainer: hasContainer,
+                                defaultIconStyle: FinderMenuPreferences.refreshDefaultIconStyle(),
+                                iconStyles: FinderMenuPreferences.refreshCommandIconStyles())
     }
 
-    static func commandMenu(background: Bool, hidden: Set<String>, receiver: AnyObject) -> NSMenu? {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
+    private static func applyMenuImageVisibility(_ item: NSMenuItem) {
+        #if QUINTBAR_SDK_MACOS_27 || (!QUINTBAR_SDK_EXPLICIT && compiler(>=6.4))
+        if #available(macOS 27.0, *) {
+            item.preferredImageVisibility = .visible
+        }
+        #endif
+    }
+
+    static func commandMenu(
+        background: Bool,
+        hidden: Set<String>,
+        receiver: AnyObject,
+        layout: FinderMenuLayout = .tiled,
+        hasContainer: Bool = true,
+        defaultIconStyle: FinderMenuIconStyle = .brandColor,
+        iconStyles: [String: FinderMenuIconStyle] = [:]
+    ) -> NSMenu? {
+        let contentMenu = NSMenu(title: "QuintBar")
+        contentMenu.autoenablesItems = false
         func add(_ command: FinderCommand, _ selector: Selector) {
             guard !hidden.contains(command.rawValue) else { return }
             let title = command.template == nil ? command.title : "新建" + command.title
             let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
             item.target = receiver
-            menu.addItem(item)
+            let style = iconStyles[command.rawValue] ?? defaultIconStyle
+            item.image = FinderMenuIcons.finderMenuImage(symbol: command.semanticSymbol, style: style)
+            applyMenuImageVisibility(item)
+            contentMenu.addItem(item)
         }
         let formats: [(FinderCommand, Selector, Selector)] = [
             (.newText, #selector(createText(_:)), #selector(createTextHere(_:))),
             (.newMarkdown, #selector(createMarkdown(_:)), #selector(createMarkdownHere(_:))),
-            (.newRTF, #selector(createRTF(_:)), #selector(createRTFHere(_:))),
             (.newWord, #selector(createWord(_:)), #selector(createWordHere(_:))),
             (.newExcel, #selector(createExcel(_:)), #selector(createExcelHere(_:))),
             (.newSlides, #selector(createSlides(_:)), #selector(createSlidesHere(_:))),
             (.newCSV, #selector(createCSV(_:)), #selector(createCSVHere(_:))),
-            (.newJSON, #selector(createJSON(_:)), #selector(createJSONHere(_:))),
-            (.newHTML, #selector(createHTML(_:)), #selector(createHTMLHere(_:))),
-            (.newXML, #selector(createXML(_:)), #selector(createXMLHere(_:))),
-            (.newYAML, #selector(createYAML(_:)), #selector(createYAMLHere(_:))),
-            (.newPython, #selector(createPython(_:)), #selector(createPythonHere(_:))),
-            (.newJavaScript, #selector(createJavaScript(_:)), #selector(createJavaScriptHere(_:))),
-            (.newSwift, #selector(createSwift(_:)), #selector(createSwiftHere(_:)))
+            (.newJSON, #selector(createJSON(_:)), #selector(createJSONHere(_:)))
         ]
-        for (command, selected, container) in formats {
-            add(command, background ? container : selected)
+        if hasContainer {
+            for (command, selected, container) in formats {
+                add(command, background ? container : selected)
+            }
         }
-        let startOfActions = menu.numberOfItems
+        let startOfActions = contentMenu.numberOfItems
         add(.copyPaths, background ? #selector(copyContainer(_:)) : #selector(copyItems(_:)))
         add(.copyNames, background ? #selector(copyContainerName(_:)) : #selector(copyNames(_:)))
-        add(.copyURLs, background ? #selector(copyContainerURL(_:)) : #selector(copyURLs(_:)))
         if !background {
             add(.cut, #selector(cutItems(_:)))
             add(.copyTo, #selector(copyToFolder(_:)))
             add(.moveTo, #selector(moveToFolder(_:)))
             add(.stageForShelf, #selector(stageForShelfItems(_:)))
         }
-        add(.paste, background ? #selector(pasteInContainer(_:)) : #selector(pasteInItem(_:)))
-        if startOfActions > 0 && menu.numberOfItems > startOfActions { menu.insertItem(.separator(), at: startOfActions) }
-        let startOfOpen = menu.numberOfItems
+        if hasContainer {
+            add(.paste, background ? #selector(pasteInContainer(_:)) : #selector(pasteInItem(_:)))
+        }
+        if startOfActions > 0 && contentMenu.numberOfItems > startOfActions {
+            contentMenu.insertItem(.separator(), at: startOfActions)
+        }
+        let startOfOpen = contentMenu.numberOfItems
         add(.terminal, background ? #selector(terminalInContainer(_:)) : #selector(terminalInItem(_:)))
         add(.appleTerminal, background ? #selector(systemTerminalInContainer(_:)) : #selector(systemTerminalInItem(_:)))
         add(.openInCode, background ? #selector(codeInContainer(_:)) : #selector(codeInItem(_:)))
-        if startOfOpen > 0 && menu.numberOfItems > startOfOpen { menu.insertItem(.separator(), at: startOfOpen) }
-        return menu.items.isEmpty ? nil : menu
+        if startOfOpen > 0 && contentMenu.numberOfItems > startOfOpen {
+            contentMenu.insertItem(.separator(), at: startOfOpen)
+        }
+        guard !contentMenu.items.isEmpty else { return nil }
+
+        switch layout {
+        case .tiled:
+            return contentMenu
+        case .merged:
+            let outer = NSMenu(title: "QuintBar")
+            outer.autoenablesItems = false
+            let root = NSMenuItem(title: "QuintBar", action: nil, keyEquivalent: "")
+            // Always show QuintBar's colorful brand icon in front of the merged "QuintBar" primary menu item.
+            root.image = FinderMenuIcons.brandLogoImage(size: 16)
+            applyMenuImageVisibility(root)
+            root.submenu = contentMenu
+            outer.addItem(root)
+            return outer
+        }
     }
 
     @objc private func createText(_ sender: Any?) { run(.newText) }
     @objc private func createMarkdown(_ sender: Any?) { run(.newMarkdown) }
-    @objc private func createRTF(_ sender: Any?) { run(.newRTF) }
     @objc private func createTextHere(_ sender: Any?) { run(.newText, container: true) }
     @objc private func createMarkdownHere(_ sender: Any?) { run(.newMarkdown, container: true) }
-    @objc private func createRTFHere(_ sender: Any?) { run(.newRTF, container: true) }
     @objc private func createWord(_ sender: Any?) { run(.newWord) }
     @objc private func createWordHere(_ sender: Any?) { run(.newWord, container: true) }
     @objc private func createExcel(_ sender: Any?) { run(.newExcel) }
@@ -90,22 +131,8 @@ final class QuintBarFinderSync: FIFinderSync {
     @objc private func createCSVHere(_ sender: Any?) { run(.newCSV, container: true) }
     @objc private func createJSON(_ sender: Any?) { run(.newJSON) }
     @objc private func createJSONHere(_ sender: Any?) { run(.newJSON, container: true) }
-    @objc private func createHTML(_ sender: Any?) { run(.newHTML) }
-    @objc private func createHTMLHere(_ sender: Any?) { run(.newHTML, container: true) }
-    @objc private func createXML(_ sender: Any?) { run(.newXML) }
-    @objc private func createXMLHere(_ sender: Any?) { run(.newXML, container: true) }
-    @objc private func createYAML(_ sender: Any?) { run(.newYAML) }
-    @objc private func createYAMLHere(_ sender: Any?) { run(.newYAML, container: true) }
-    @objc private func createPython(_ sender: Any?) { run(.newPython) }
-    @objc private func createPythonHere(_ sender: Any?) { run(.newPython, container: true) }
-    @objc private func createJavaScript(_ sender: Any?) { run(.newJavaScript) }
-    @objc private func createJavaScriptHere(_ sender: Any?) { run(.newJavaScript, container: true) }
-    @objc private func createSwift(_ sender: Any?) { run(.newSwift) }
-    @objc private func createSwiftHere(_ sender: Any?) { run(.newSwift, container: true) }
     @objc private func copyNames(_ sender: Any?) { run(.copyNames) }
     @objc private func copyContainerName(_ sender: Any?) { run(.copyNames, container: true) }
-    @objc private func copyURLs(_ sender: Any?) { run(.copyURLs) }
-    @objc private func copyContainerURL(_ sender: Any?) { run(.copyURLs, container: true) }
     @objc private func codeInItem(_ sender: Any?) { run(.openInCode) }
     @objc private func codeInContainer(_ sender: Any?) { run(.openInCode, container: true) }
     @objc private func copyToFolder(_ sender: Any?) { run(.copyTo) }
@@ -126,8 +153,9 @@ final class QuintBarFinderSync: FIFinderSync {
     @objc private func terminalInContainer(_ sender: Any?) { run(.terminal, container: true) }
 
     private func run(_ command: FinderCommand, container: Bool = false) {
-        let selected = container ? [] : (finder.selectedItemURLs() ?? [])
-        let urls = selected.isEmpty ? finder.targetedURL().map { [$0] } ?? [] : selected
+        let selected = container ? [] : (finder.selectedItemURLs() ?? []).filter(\.isFileURL)
+        let target = finder.targetedURL().flatMap { $0.isFileURL ? $0 : nil }
+        let urls = selected.isEmpty ? (target.map { [$0] } ?? []) : selected
         guard !urls.isEmpty else {
             NSLog("QuintBar Finder has no active selection for %@", command.rawValue)
             return

@@ -145,9 +145,11 @@ final class SelectionPanel: NSPanel {
         let menu = NSMenu()
         let pause = menu.addItem(withTitle: "在 " + appName + " 暂停 1 小时", action: #selector(pauseHere), keyEquivalent: "")
         pause.target = self
+        QuintBarMenuIcons.applyIcon(to: pause, surface: .selection, symbol: "pause.circle")
         let option = menu.addItem(withTitle: "在此应用仅按住 ⌥ 时显示", action: #selector(toggleOption), keyEquivalent: "")
         option.target = self
         option.state = SelectionRules.shared.optionApps.contains(ruleBundle) ? .on : .off
+        QuintBarMenuIcons.applyIcon(to: option, surface: .selection, symbol: "option")
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: button)
     }
 

@@ -297,6 +297,40 @@ import SwiftUI
             }
         }
         view.requestClose = { [weak self] in self?.requestClose(id: id) }
+        if recognizeText != nil {
+            view.requestOCR = { [weak self] in
+                guard let self, let pin = self.pins.first(where: { $0.result.id == id }) else { return }
+                self.recognizeText?(pin.result)
+            }
+        }
+        if stageToShelf != nil {
+            view.isOnShelfProvider = { [weak self] in
+                guard let self, let pin = self.pins.first(where: { $0.result.id == id }) else { return false }
+                return self.isOnShelf?(pin.result) == true
+            }
+            view.requestStageToShelf = { [weak self] in
+                guard let self, let stage = self.stageToShelf,
+                      let pin = self.pins.first(where: { $0.result.id == id }) else { return }
+                Task { @MainActor [weak self] in
+                    do { try await stage(pin.result) }
+                    catch { self?.reportError(error.localizedDescription) }
+                }
+            }
+        }
+        view.requestBackground = { [weak self] in
+            guard let self, let pin = self.pins.first(where: { $0.result.id == id }) else { return }
+            self.background(pin.result)
+        }
+        view.requestSave = { [weak self] in
+            guard let self, let pin = self.pins.first(where: { $0.result.id == id }) else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                do { try await self.save(pin.result) }
+                catch { self.reportError(error.localizedDescription) }
+            }
+        }
+        view.pinnedCountProvider = { [weak self] in self?.pins.count ?? 0 }
+        view.requestCloseAll = { [weak self] in self?.closePins(asking: true) }
         window.contentView = view
         let offset = CGFloat(pins.count) * 26
         window.setFrameTopLeftPoint(CGPoint(x: visible.maxX - window.frame.width - 20 - offset, y: visible.maxY - 26 - offset))

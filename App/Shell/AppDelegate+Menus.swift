@@ -10,21 +10,33 @@ extension AppDelegate {
         main.addItem(appItem)
         let commands = NSMenu(title: "QuintBar")
         appItem.submenu = commands
-        commands.addItem(withTitle: "打开 QuintBar 工具面板", action: #selector(showPanel), keyEquivalent: ",").target = self
-        commands.addItem(withTitle: MenuBarLabels.feature, action: #selector(toggleMenuBar), keyEquivalent: "").target = self
-        commands.addItem(withTitle: MenuBarLabels.options + "…", action: #selector(showMenuBarSettings), keyEquivalent: "").target = self
-        commands.addItem(withTitle: "当前应用快捷键…", action: #selector(showFrontAppShortcuts), keyEquivalent: "").target = self
-        commands.addItem(withTitle: "暂存架…", action: #selector(showShelf), keyEquivalent: "").target = self
-        commands.addItem(withTitle: "屏幕 OCR…", action: #selector(captureTextArea), keyEquivalent: "").target = self
-        let record = commands.addItem(withTitle: "开始录制", action: #selector(startShortRecording), keyEquivalent: "")
-        record.target = self
-        recordingItem = record
+        @discardableResult
+        func addMain(_ title: String, _ selector: Selector, symbol: String, key: String = "", target: AnyObject? = self) -> NSMenuItem {
+            let item = commands.addItem(withTitle: title, action: selector, keyEquivalent: key)
+            item.target = target
+            QuintBarMenuIcons.applyIcon(to: item, surface: .appAndDock, symbol: symbol)
+            return item
+        }
+        addMain("打开 QuintBar 工具面板", #selector(showPanel), symbol: "square.grid.2x2", key: ",")
+        addMain("快捷操作…", #selector(quickActions), symbol: "command", key: "k")
+        addMain("检查更新…", #selector(showUpdatesFromMenu), symbol: "arrow.triangle.2.circlepath")
+        commands.addItem(.separator())
+        addMain("开始截图", #selector(capture), symbol: "camera.viewfinder")
+        addMain("滚动长截图", #selector(captureScrollingArea), symbol: "rectangle.expand.vertical")
+        addMain("屏幕 OCR…", #selector(captureTextArea), symbol: "text.viewfinder")
+        recordingItem = addMain("开始录制", #selector(startShortRecording), symbol: "record.circle")
+        addMain("暂存架…", #selector(showShelf), symbol: "tray.full")
+        commands.addItem(.separator())
+        addMain("窗口汇聚…", #selector(showWindowGather), symbol: "macwindow.on.rectangle")
+        addMain(MenuBarLabels.feature, #selector(toggleMenuBar), symbol: "menubar.rectangle")
+        addMain(MenuBarLabels.options + "…", #selector(showMenuBarSettings), symbol: "slider.horizontal.3")
+        addMain("当前应用快捷键…", #selector(showFrontAppShortcuts), symbol: "command.square")
         if QuintBarCapabilities.isGesturesBuilt {
-            commands.addItem(withTitle: "测试手势…", action: #selector(showTest), keyEquivalent: "").target = self
+            addMain("测试手势…", #selector(showTest), symbol: "hand.tap")
         }
         commands.addItem(.separator())
-        commands.addItem(withTitle: "隐藏 QuintBar", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        commands.addItem(withTitle: "退出 QuintBar", action: #selector(quit), keyEquivalent: "q").target = self
+        addMain("隐藏 QuintBar", #selector(NSApplication.hide(_:)), symbol: "eye.slash", key: "h", target: nil)
+        addMain("退出 QuintBar", #selector(quit), symbol: "power", key: "q")
         let editItem = NSMenuItem()
         main.addItem(editItem)
         let edit = NSMenu(title: "编辑")
@@ -46,8 +58,32 @@ extension AppDelegate {
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
-        menu.addItem(withTitle: MenuBarLabels.feature, action: #selector(toggleMenuBar), keyEquivalent: "").target = self
-        menu.addItem(withTitle: MenuBarLabels.options + "…", action: #selector(showMenuBarSettings), keyEquivalent: "").target = self
+        @discardableResult
+        func add(_ title: String, _ selector: Selector, symbol: String) -> NSMenuItem {
+            let item = menu.addItem(withTitle: title, action: selector, keyEquivalent: "")
+            item.target = self
+            QuintBarMenuIcons.applyIcon(to: item, surface: .appAndDock, symbol: symbol)
+            return item
+        }
+        let shots = model.screenshots
+        add("打开 QuintBar 工作台", #selector(showPanelFromMenu), symbol: "square.grid.2x2")
+        add("快捷操作…", #selector(quickActions), symbol: "command")
+        menu.addItem(.separator())
+        add(shots.busy ? "取消截图" : "开始截图", #selector(capture), symbol: "camera.viewfinder")
+        if !shots.busy {
+            add("滚动长截图", #selector(captureScrollingArea), symbol: "rectangle.expand.vertical")
+            add("框选识别文字", #selector(captureTextArea), symbol: "text.viewfinder")
+        }
+        if shots.isRecordingOrReviewing || !shots.busy {
+            let state = shots.shortRecording.state
+            add(state.actionTitle, #selector(startShortRecording), symbol: state.actionIcon).isEnabled = state != .finalizing
+        }
+        let shelfCount = shelfPanel.store.items.count
+        add(shelfCount > 0 ? "暂存架（\(shelfCount)）" : "暂存架", #selector(showShelf), symbol: "tray.full")
+        menu.addItem(.separator())
+        add("窗口汇聚…", #selector(showWindowGather), symbol: "macwindow.on.rectangle")
+        add(MenuBarLabels.feature, #selector(toggleMenuBar), symbol: "menubar.rectangle")
+        add(MenuBarLabels.options + "…", #selector(showMenuBarSettings), symbol: "slider.horizontal.3")
         return menu
     }
 
@@ -55,11 +91,11 @@ extension AppDelegate {
         model.refresh()
         menu.removeAllItems()
         @discardableResult
-        func add(_ title: String, _ selector: Selector, symbol: String? = nil, key: String = "",
+        func add(_ title: String, _ selector: Selector, symbol: String, key: String = "",
                  into target: NSMenu? = nil) -> NSMenuItem {
             let item = (target ?? menu).addItem(withTitle: title, action: selector, keyEquivalent: key)
             item.target = self
-            if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+            QuintBarMenuIcons.applyIcon(to: item, surface: .statusBar, symbol: symbol)
             return item
         }
         func section(_ title: String) {
@@ -92,14 +128,24 @@ extension AppDelegate {
         if !model.windowGather.workspaceTemplates.isEmpty {
             let wsMenu = NSMenu(title: "恢复工作区")
             for template in model.windowGather.workspaceTemplates {
-                add(template.name, #selector(previewWorkspaceFromMenu(_:)), into: wsMenu).representedObject = template.id
+                add(template.name, #selector(previewWorkspaceFromMenu(_:)), symbol: "macwindow", into: wsMenu).representedObject = template.id
             }
             let wsRoot = NSMenuItem(title: "恢复工作区", action: nil, keyEquivalent: "")
-            wsRoot.image = NSImage(systemSymbolName: "rectangle.3.group", accessibilityDescription: nil)
+            QuintBarMenuIcons.applyIcon(to: wsRoot, surface: .statusBar, symbol: "rectangle.3.group")
             wsRoot.submenu = wsMenu
             menu.addItem(wsRoot)
         }
         add(MenuBarLabels.feature, #selector(toggleMenuBar), symbol: "menubar.rectangle")
+
+        if !model.plugins.enabled.isEmpty {
+            section("用户自定义")
+            for plugin in model.plugins.enabled.prefix(6) {
+                add(plugin.manifest.name, #selector(openPluginFromMenu(_:)), symbol: plugin.symbol).representedObject = plugin.id
+            }
+            if model.plugins.enabled.count > 6 {
+                add("管理全部插件…", #selector(showPluginManagerFromMenu), symbol: "ellipsis.circle")
+            }
+        }
 
         section("输入")
         add(model.wantsGestures && !model.trusted ? "触控板手势（等待授权）" : "触控板手势", #selector(toggleGestures),
@@ -116,16 +162,18 @@ extension AppDelegate {
 
         menu.addItem(.separator())
         add("权限与签名…", #selector(showPermissions), symbol: "lock.shield")
+        add(model.onlineUpdater.phase.hasNewVersion ? "版本与更新（有新版本）…" : "版本与更新…",
+            #selector(showUpdatesFromMenu), symbol: "arrow.triangle.2.circlepath")
         if !model.trusted && (model.wantsGestures || model.wantsSelection) {
-            add("打开辅助功能设置…", #selector(openPermissions))
+            add("打开辅助功能设置…", #selector(openPermissions), symbol: "hand.raised")
         }
-        add("退出 QuintBar", #selector(quit), key: "q")
+        add("退出 QuintBar", #selector(quit), symbol: "power", key: "q")
     }
 
 
     @objc func statusItemClicked(_ button: NSStatusBarButton) {
         let event = NSApp.currentEvent
-        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+        if event?.type == .rightMouseDown || event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
             popUpToolMenu(on: screenAtPoint(NSEvent.mouseLocation) ?? button.window?.screen)
         } else {
             activeStatusMenuScreen = nil
@@ -166,6 +214,20 @@ extension AppDelegate {
     @objc func showTest() { model.showTest() }
     @objc func openPermissions() { model.openAccessibilitySettings() }
     @objc func showPermissions() { showPanel(); model.showingPermissions = true }
+    @objc func showUpdatesFromMenu() {
+        showPanel()
+        model.showingVersionHistory = true
+        model.onlineUpdater.checkNow()
+    }
+    @objc func openPluginFromMenu(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        model.navigate(.plugin(id))
+        showPanel()
+    }
+    @objc func showPluginManagerFromMenu() {
+        showPanel()
+        model.showingPluginManager = true
+    }
     @objc func showShortcuts() { model.query(nil); showPanel() }
     var externalApp: NSRunningApplication? {
         if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() { return app }

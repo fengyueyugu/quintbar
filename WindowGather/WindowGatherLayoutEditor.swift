@@ -154,7 +154,9 @@ struct WindowGatherLayoutEditor: View {
                 let names = controller.draftLayout.preset.regions
                 ForEach(names.indices, id: \.self) { target in
                     if target != index {
-                        Button("移到" + names[target]) { controller.assignRegion(target, to: app.pid) }
+                        Button { controller.assignRegion(target, to: app.pid) } label: {
+                            QuintBarMenuLabel("移到" + names[target], surface: .windowGather, symbol: "rectangle.split.2x1")
+                        }
                     }
                 }
             }

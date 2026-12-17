@@ -205,7 +205,8 @@ struct MenuBarExpansionLayout {
         window.level = .statusBar
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         window.contentView = NSHostingView(rootView: MenuBarExpansionView(state: state,
-            select: { [weak self] in self?.select($0) },
+            select: { [weak self] in self?.select($0, secondary: false) },
+            secondarySelect: { [weak self] in self?.select($0, secondary: true) },
             changeScope: { [weak self] scope in
                 guard let self, let display = self.placement?.display else { return }
                 self.state.scope = scope
@@ -265,7 +266,7 @@ struct MenuBarExpansionLayout {
         }
     }
 
-    private func select(_ entry: MenuBarPanelEntry) {
+    private func select(_ entry: MenuBarPanelEntry, secondary: Bool = false) {
         guard let panel, let placement else { return }
         let cursor = NSEvent.mouseLocation
         let point = panel.frame.contains(cursor) ? cursor : CGPoint(x: panel.frame.midX, y: panel.frame.midY)
@@ -278,13 +279,15 @@ struct MenuBarExpansionLayout {
             guard let active = MenuBarItems.resolve(item, on: display, agent: agent), !Task.isCancelled else {
                 return Selection.activated(false)
             }
-            let commands = MenuBarItems.commandsForHiddenItem(active, on: display.statusArea)
+            let commands = secondary
+                ? MenuBarItems.commandsForItem(active)
+                : MenuBarItems.commandsForHiddenItem(active, on: display.statusArea)
             if commands.contains(where: { $0.title != nil }) { return Selection.mirrored(commands) }
             let revealed = await MenuBarItems.revealHidden(active, on: display, agent: agent)
             guard !Task.isCancelled else { return Selection.activated(false) }
             guard let current = revealed ?? MenuBarItems.resolve(active, on: display, agent: agent),
                   !Task.isCancelled else { return Selection.activated(false) }
-            return Selection.activated(current.activate())
+            return Selection.activated(secondary ? current.activateSecondary(on: display.statusArea) : current.activate())
         }
         activating = selection
         Task { [weak self] in
@@ -394,6 +397,7 @@ private struct MenuBarExpansionView: View {
     @ObservedObject var state: MenuBarPanelState
     @Environment(\.colorScheme) private var scheme
     let select: (MenuBarPanelEntry) -> Void
+    let secondarySelect: (MenuBarPanelEntry) -> Void
     let changeScope: (MenuBarScope) -> Void
     let requestAccess: () -> Void
     let workbench: () -> Void
@@ -443,7 +447,11 @@ private struct MenuBarExpansionView: View {
                     ScrollView {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: state.columns), spacing: 5) {
                             ForEach(items) { item in
-                                MenuBarExpansionTile(entry: item) { select(item) }
+                                MenuBarExpansionTile(
+                                    entry: item,
+                                    action: { select(item) },
+                                    secondaryAction: { secondarySelect(item) }
+                                )
                             }
                         }.padding(9)
                     }
@@ -460,20 +468,94 @@ private struct MenuBarExpansionView: View {
 private struct MenuBarExpansionTile: View {
     let entry: MenuBarPanelEntry
     let action: () -> Void
+    let secondaryAction: () -> Void
     @State private var hovered = false
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(nsImage: entry.icon).resizable().scaledToFit().frame(width: 25, height: 25)
-                    .accessibilityHidden(true)
-                Text(entry.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
-            }.frame(maxWidth: .infinity).frame(height: 59)
-                .background(.primary.opacity(hovered ? 0.12 : 0.055), in: RoundedRectangle(cornerRadius: 8))
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain)
-            .onHover { hovered = $0 }
-            .help(entry.help)
-            .accessibilityLabel(entry.help)
+        VStack(spacing: 4) {
+            Image(nsImage: entry.icon).resizable().scaledToFit().frame(width: 25, height: 25)
+                .accessibilityHidden(true)
+            Text(entry.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity).frame(height: 59)
+        .background(.primary.opacity(hovered ? 0.12 : 0.055), in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .overlay {
+            MenuBarTileClickOverlay(
+                onPrimary: action,
+                onSecondary: secondaryAction,
+                onHover: { hovered = $0 },
+                toolTip: entry.help + "（左键打开 · 右键菜单）"
+            )
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(entry.help)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { action() }
+    }
+}
+
+private struct MenuBarTileClickOverlay: NSViewRepresentable {
+    let onPrimary: () -> Void
+    let onSecondary: () -> Void
+    let onHover: (Bool) -> Void
+    let toolTip: String
+
+    func makeNSView(context: Context) -> MenuBarTileClickNSView {
+        let view = MenuBarTileClickNSView()
+        view.onPrimary = onPrimary
+        view.onSecondary = onSecondary
+        view.onHover = onHover
+        view.toolTip = toolTip
+        return view
+    }
+
+    func updateNSView(_ nsView: MenuBarTileClickNSView, context: Context) {
+        nsView.onPrimary = onPrimary
+        nsView.onSecondary = onSecondary
+        nsView.onHover = onHover
+        nsView.toolTip = toolTip
+    }
+}
+
+private final class MenuBarTileClickNSView: NSView {
+    var onPrimary: (() -> Void)?
+    var onSecondary: (() -> Void)?
+    var onHover: ((Bool) -> Void)?
+    private var tracking: NSTrackingArea?
+    private var pressedLeft = false
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let next = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        tracking = next
+        addTrackingArea(next)
+    }
+
+    override func mouseEntered(with event: NSEvent) { onHover?(true) }
+    override func mouseExited(with event: NSEvent) { onHover?(false) }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) {
+            pressedLeft = false
+            onSecondary?()
+            return
+        }
+        pressedLeft = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { pressedLeft = false }
+        guard pressedLeft, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        onPrimary?()
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        pressedLeft = false
+        onSecondary?()
     }
 }

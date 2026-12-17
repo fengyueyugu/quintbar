@@ -4,6 +4,7 @@ import Combine
 import FinderSync
 import Security
 import ServiceManagement
+import UserNotifications
 
 enum ToolPage: String, CaseIterable, Identifiable {
     case overview, settings, windowGather, menuBar, gestures, shortcuts, finder, selection, screenshots, recording, ocr, fans, power
@@ -107,12 +108,12 @@ enum WorkbenchRoute: Equatable {
     static func destination(_ target: ShortcutReviewTarget) -> ToolPage {
         switch target {
         case .gesture: return .gestures
-        case .screenshots: return .screenshots
+        case .screenshots, .scrollCapture: return .screenshots
         case .recording: return .recording
         case .actions: return .settings
         case .frontApp: return .shortcuts
         case .menuBar: return .menuBar
-        case .shelf: return .overview
+        case .shelf: return .settings
         case .recognition: return .ocr
         case .repeatArea: return .screenshots
         case .workspace: return .windowGather
@@ -130,6 +131,20 @@ enum WorkbenchRoute: Equatable {
     }
 
     func setActionsKey(_ key: ShortcutChord?) {
+        if let key {
+            if key == screenshots.hotKey {
+                actionKeyError = "组合键 \(key.displayName) 已分配给全局截图，请更换其他组合键。"
+                return
+            }
+            if key == screenshots.recordingHotKey {
+                actionKeyError = "组合键 \(key.displayName) 已分配给录制视频，请更换其他组合键。"
+                return
+            }
+            if let hit = toolCommandHotKeys.bindings.first(where: { $0.chord == key }) {
+                actionKeyError = "组合键 \(key.displayName) 已分配给「\(hit.command.label)」，请更换其他组合键。"
+                return
+            }
+        }
         do {
             try quickActionKey.replace(with: key)
             if let key { settings.set(try JSONEncoder().encode(key), forKey: "actions.shortcut") }
@@ -184,7 +199,14 @@ enum WorkbenchRoute: Equatable {
         source: GitHubSourceUpdate.bundled
     )
     lazy var toolCommandHotKeys = ToolCommandHotKeys(
-        captureHotKeyProvider: { [weak self] in self?.screenshots.hotKey }
+        captureHotKeyProvider: { [weak self] in self?.screenshots.hotKey },
+        reservedHotKeysProvider: { [weak self] in
+            guard let self else { return [] }
+            var list: [(String, ShortcutChord)] = []
+            if let rec = self.screenshots.recordingHotKey { list.append(("录制视频", rec)) }
+            if let act = self.actionsKey { list.append(("快捷操作", act)) }
+            return list
+        }
     )
     var onShowFrontAppShortcuts: (() -> Void)?
     var onOpenShelf: (() -> Void)?
@@ -199,10 +221,15 @@ enum WorkbenchRoute: Equatable {
     @Published private(set) var trusted = false
     @Published private(set) var finderEnabled = false
     @Published private(set) var screenAllowed = false
+    @Published private(set) var notificationAuthorized = false
+    @Published private(set) var notificationStatusText = "按需申请"
     @Published private(set) var accessPromptIssued = false
     let identity = PermissionIdentity.current()
     private let permissions: PermissionProbe
     private var permissionRefresh: Task<Void, Never>?
+    private var signingTrustTask: Task<Void, Never>?
+    private var lastSigningTrustCheck: TimeInterval = 0
+    private var notificationRefreshTask: Task<Void, Never>?
     var onTrustChange: (() -> Void)?
     var permissionStatus: PermissionStatus { PermissionStatus(trusted: trusted, screenAllowed: screenAllowed) }
     @Published private(set) var gestureDetail = ""
@@ -212,6 +239,7 @@ enum WorkbenchRoute: Equatable {
     @Published var feedback: String?
     @Published var showingPermissions = false
     @Published var showingPluginManager = false
+    @Published var showingVersionHistory = false
 
     private let gestureController = GestureController()
     private let selectionController = SelectionCopyController()
@@ -329,6 +357,14 @@ enum WorkbenchRoute: Equatable {
             _ = self.dispatch(command, source: .hotkey)
         }
         screenshots.canUseDirectHotKey = { [weak self] in self?.shortcutsSuspended == false }
+        screenshots.externalHotKeyConflict = { [weak self] chord in
+            guard let self else { return nil }
+            if self.actionsKey == chord { return "快捷操作" }
+            if let hit = self.toolCommandHotKeys.bindings.first(where: { $0.chord == chord }) {
+                return "「\(hit.command.label)」"
+            }
+            return nil
+        }
         toolCommandHotKeys.loadPersisted()
         quickActionKey.pressed = { [weak self] in
             guard let self, !self.shortcutsSuspended else { return }
@@ -370,6 +406,7 @@ enum WorkbenchRoute: Equatable {
         let login = SMAppService.mainApp.status
         if loginStatus != login { loginStatus = login }
         refreshSigningCertificateTrust()
+        refreshNotificationStatus()
     }
 
     func refreshOnActivation() {
@@ -432,7 +469,7 @@ enum WorkbenchRoute: Equatable {
             return windowGather.isActive ? "\(windowGather.groups.count) 个分组 · \(windowGather.assignedAppCount) 个应用" : "桌面分组与平铺"
         case .finder:
             guard QuintBarCapabilities.isFinderBuilt else { return "当前构建未包含" }
-            return finderEnabled ? "已启用扩展" : "Finder 服务可用"
+            return finderEnabled ? "已启用扩展" : "扩展未启用（右键菜单暂未生效）"
         case .selection:
             return wantsSelection ? (trusted ? "已开启" : "等待授权") : "已关闭"
         case .gestures:
@@ -505,20 +542,40 @@ enum WorkbenchRoute: Equatable {
         Bundle.main.url(forResource: "QuintBarSigning", withExtension: "cer") != nil
     }
 
-    func refreshSigningCertificateTrust() {
-        guard let url = Bundle.main.url(forResource: "QuintBarSigning", withExtension: "cer"),
-              let data = try? Data(contentsOf: url),
+    private nonisolated static func evaluateBundledCertificateTrust(_ url: URL) -> Bool {
+        guard let data = try? Data(contentsOf: url),
               let cert = SecCertificateCreateWithData(nil, data as CFData) else {
-            signingCertificateTrusted = true
-            return
+            return true
         }
         var trust: SecTrust?
         let status = SecTrustCreateWithCertificates(cert, SecPolicyCreateBasicX509(), &trust)
-        if status == errSecSuccess, let trust {
-            var error: CFError?
-            signingCertificateTrusted = SecTrustEvaluateWithError(trust, &error)
-        } else {
-            signingCertificateTrusted = false
+        guard status == errSecSuccess, let trust else { return false }
+        var error: CFError?
+        return SecTrustEvaluateWithError(trust, &error)
+    }
+
+    func refreshSigningCertificateTrust(force: Bool = false) {
+        guard let url = Bundle.main.url(forResource: "QuintBarSigning", withExtension: "cer") else {
+            if !signingCertificateTrusted { signingCertificateTrusted = true }
+            return
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        if !force {
+            if signingTrustTask != nil { return }
+            if lastSigningTrustCheck > 0, now - lastSigningTrustCheck < 15 { return }
+        }
+        signingTrustTask?.cancel()
+        lastSigningTrustCheck = now
+        signingTrustTask = Task.detached(priority: .utility) { [url] in
+            let isTrusted = Self.evaluateBundledCertificateTrust(url)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.signingTrustTask = nil
+                if self.signingCertificateTrusted != isTrusted {
+                    self.signingCertificateTrusted = isTrusted
+                }
+            }
         }
     }
 
@@ -543,10 +600,15 @@ enum WorkbenchRoute: Equatable {
                 succeeded = false
             }
             let didSucceed = succeeded
+            let isTrustedNow = Self.evaluateBundledCertificateTrust(certURL)
             await MainActor.run { [weak self] in
                 guard let self else { return }
-                self.refreshSigningCertificateTrust()
-                if didSucceed && self.signingCertificateTrusted {
+                self.lastSigningTrustCheck = ProcessInfo.processInfo.systemUptime
+                self.signingCertificateTrusted = isTrustedNow
+                #if !QUINTBAR_DISABLE_FINDER
+                FinderBridge.invalidateCachedPeer()
+                #endif
+                if didSucceed && isTrustedNow {
                     self.permissionResetMessage = "已信任开发者证书，后续版本更新将自动保留授权。"
                 } else if didSucceed {
                     self.permissionResetMessage = "证书已导入，请重新检查确认信任状态。"
@@ -554,6 +616,47 @@ enum WorkbenchRoute: Equatable {
                     self.permissionResetMessage = "证书信任已取消或失败，可稍后重试。"
                 }
             }
+        }
+    }
+
+    func refreshNotificationStatus() {
+        guard Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil else { return }
+        notificationRefreshTask?.cancel()
+        notificationRefreshTask = Task { [weak self] in
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            guard !Task.isCancelled, let self else { return }
+            let authorized: Bool
+            let label: String
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral:
+                authorized = true
+                label = "已授权"
+            case .denied:
+                authorized = false
+                label = "已关闭"
+            case .notDetermined:
+                authorized = false
+                label = "按需申请"
+            @unknown default:
+                authorized = false
+                label = "按需申请"
+            }
+            if self.notificationAuthorized != authorized { self.notificationAuthorized = authorized }
+            if self.notificationStatusText != label { self.notificationStatusText = label }
+        }
+    }
+
+    func requestNotifications() {
+        guard Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil else { return }
+        Task { [weak self] in
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            self?.refreshNotificationStatus()
+        }
+    }
+
+    func openNotificationSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+            NSWorkspace.shared.open(url)
         }
     }
 
@@ -571,6 +674,84 @@ enum WorkbenchRoute: Equatable {
         FIFinderSyncController.showExtensionManagementInterface()
     }
 
+    @Published var finderActivationMessage: String?
+
+    func enableFinderExtension() {
+        guard QuintBarCapabilities.isFinderBuilt else {
+            feedback = QuintBarCapabilities.disabledReason(for: .finder)
+            return
+        }
+        finderActivationMessage = "正在启用 Finder 右键扩展…"
+        let appexURL = Bundle.main.bundleURL.appendingPathComponent("Contents/PlugIns/QuintBarFinder.appex")
+        let fallbackExtID = (Bundle.main.bundleIdentifier ?? "local.quintbar.app") + ".finder"
+        let extID = (Bundle(url: appexURL)?.bundleIdentifier).flatMap { $0.isEmpty ? nil : $0 } ?? fallbackExtID
+        Task.detached {
+            let ignore = Process()
+            ignore.executableURL = URL(fileURLWithPath: "/usr/bin/pluginkit")
+            ignore.arguments = ["-e", "ignore", "-i", extID]
+            try? ignore.run()
+            ignore.waitUntilExit()
+            try? await Task.sleep(for: .milliseconds(200))
+
+            if FileManager.default.fileExists(atPath: appexURL.path) {
+                let add = Process()
+                add.executableURL = URL(fileURLWithPath: "/usr/bin/pluginkit")
+                add.arguments = ["-a", appexURL.path]
+                try? add.run()
+                add.waitUntilExit()
+            }
+            let use = Process()
+            use.executableURL = URL(fileURLWithPath: "/usr/bin/pluginkit")
+            use.arguments = ["-e", "use", "-i", extID]
+            var exitOK = false
+            do {
+                try use.run()
+                use.waitUntilExit()
+                exitOK = (use.terminationStatus == 0)
+            } catch {
+                exitOK = false
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+            let ok = exitOK
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                #if !QUINTBAR_DISABLE_FINDER
+                FinderBridge.invalidateCachedPeer()
+                #endif
+                self.refresh()
+                if self.finderEnabled {
+                    self.finderActivationMessage = "已启用 Finder 右键扩展，现在可在 Finder 中直接右键使用。"
+                } else {
+                    self.finderActivationMessage = ok
+                        ? "已请求启用扩展，请在弹出的系统扩展设置中确认勾选「QuintBar」。"
+                        : "请在系统扩展设置中手动勾选「QuintBar Finder」。"
+                    FIFinderSyncController.showExtensionManagementInterface()
+                }
+            }
+        }
+    }
+
+    func ensureFinderExtensionSessionIfNeeded() {
+        guard QuintBarCapabilities.isFinderBuilt,
+              Bundle.main.bundleURL.pathExtension == "app",
+              FIFinderSyncController.isExtensionEnabled else { return }
+        let appexURL = Bundle.main.bundleURL.appendingPathComponent("Contents/PlugIns/QuintBarFinder.appex")
+        guard FileManager.default.fileExists(atPath: appexURL.path) else { return }
+        let fallbackExtID = (Bundle.main.bundleIdentifier ?? "local.quintbar.app") + ".finder"
+        let extID = (Bundle(url: appexURL)?.bundleIdentifier).flatMap { $0.isEmpty ? nil : $0 } ?? fallbackExtID
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: extID).isEmpty else { return }
+        Task.detached(priority: .utility) {
+            for args in [["-e", "ignore", "-i", extID], ["-a", appexURL.path], ["-e", "use", "-i", extID]] {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/pluginkit")
+                p.arguments = args
+                try? p.run()
+                p.waitUntilExit()
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
     func changeLogin(_ enable: Bool) {
         do {
             if enable { try SMAppService.mainApp.register() }
@@ -585,6 +766,8 @@ enum WorkbenchRoute: Equatable {
     func stop() {
         plugins.stop()
         permissionRefresh?.cancel()
+        signingTrustTask?.cancel()
+        notificationRefreshTask?.cancel()
         windowGather.stop()
         powerSleep.shutdown()
         screenshots.cancel()

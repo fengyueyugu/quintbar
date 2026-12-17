@@ -28,6 +28,27 @@ struct MenuBarItem {
         let menu = AXUIElementPerformAction(element, kAXShowMenuAction as CFString)
         return menu == .success || menu == .cannotComplete
     }
+
+    func activateSecondary(on statusArea: CGRect) -> Bool {
+        guard AXIsProcessTrusted() else { return false }
+        for target in [element, alternate].compactMap({ $0 }) {
+            _ = AXUIElementSetMessagingTimeout(target, 0.5)
+            let shown = AXUIElementPerformAction(target, kAXShowMenuAction as CFString)
+            if shown == .success || shown == .cannotComplete { return true }
+        }
+        if MenuBarItems.isItemVisibleOnMenuBar(self, on: statusArea),
+           let box = MenuBarItems.elementFrame(element) ?? frame,
+           box.width > 1, box.height > 1 {
+            let center = CGPoint(x: box.midX, y: box.midY)
+            if let down = CGEvent(mouseEventSource: nil, mouseType: .rightMouseDown, mouseCursorPosition: center, mouseButton: .right),
+               let up = CGEvent(mouseEventSource: nil, mouseType: .rightMouseUp, mouseCursorPosition: center, mouseButton: .right) {
+                down.post(tap: .cghidEventTap)
+                up.post(tap: .cghidEventTap)
+                return true
+            }
+        }
+        return activate()
+    }
 }
 
 struct MenuBarCommand {
@@ -105,12 +126,30 @@ enum MenuBarItems {
         return matched ? .missing : .unknown
     }
 
+    static func commandsForItem(_ item: MenuBarItem) -> [MenuBarCommand] {
+        guard AXIsProcessTrusted() else { return [] }
+        let candidates = [item.element, item.alternate].compactMap { $0 }
+        for candidate in candidates {
+            if let menu = children(of: candidate).first(where: { string($0, kAXRoleAttribute) == kAXMenuRole }) {
+                var remaining = 250
+                let list = commands(in: menu, depth: 4, remaining: &remaining)
+                if !list.isEmpty { return list }
+            }
+        }
+        return []
+    }
+
     static func commandsForHiddenItem(_ item: MenuBarItem, on screen: CGRect) -> [MenuBarCommand] {
         guard AXIsProcessTrusted(), !isOnMenuBar(item, on: screen) else { return [] }
-        let menu = children(of: item.element).first { string($0, kAXRoleAttribute) == kAXMenuRole }
-        guard let menu else { return [] }
-        var remaining = 250
-        return commands(in: menu, depth: 4, remaining: &remaining)
+        return commandsForItem(item)
+    }
+
+    static func isItemVisibleOnMenuBar(_ item: MenuBarItem, on screen: CGRect) -> Bool {
+        isOnMenuBar(item, on: screen)
+    }
+
+    static func elementFrame(_ element: AXUIElement) -> CGRect? {
+        frame(element)
     }
 
     static func read(processes: [pid_t], agent: pid_t?, excluding ownPID: pid_t,
