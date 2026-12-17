@@ -193,6 +193,11 @@ struct QuintBarCommand: Hashable, Codable, Sendable {
     static let repeatCapture = QuintBarCommand(kind: .repeatCapture)
     static let showFrontAppShortcuts = QuintBarCommand(kind: .showFrontAppShortcuts)
     static let toggleMenuBar = QuintBarCommand(kind: .toggleMenuBar)
+    static let captureArea = QuintBarCommand(kind: .captureArea)
+    static let scrollCapture = QuintBarCommand(kind: .scrollCapture)
+    static let toggleRecording = QuintBarCommand(kind: .toggleRecording)
+    static let openShelf = QuintBarCommand(kind: .openShelf)
+    static let quickActions = QuintBarCommand(kind: .quickActions)
     static func restoreWorkspace(_ id: UUID) -> QuintBarCommand {
         QuintBarCommand(kind: .restoreWorkspace, workspaceID: id)
     }

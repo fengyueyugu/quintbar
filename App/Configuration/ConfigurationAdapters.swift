@@ -18,6 +18,9 @@ struct ConfigurationBackupSnapshot: Codable, Equatable, Sendable {
     var gesturesEnabled: StoredPreferenceBox?
     var gesturesBindings: StoredPreferenceBox?
     var captureHotKey: StoredPreferenceBox?
+    var recordingHotKey: StoredPreferenceBox?
+    var quickActionsHotKey: StoredPreferenceBox?
+    var pointerShakeMenu: StoredPreferenceBox?
     var toolCommandHotKeys: StoredPreferenceBox?
     var captureMode: StoredPreferenceBox?
     var captureFormat: StoredPreferenceBox?
@@ -52,6 +55,8 @@ final class ConfigurationAdapters {
     let workspaceStore: WorkspaceTemplateStore
     let finderSuite: String
     let applyCaptureHotKey: (ShortcutChord?) throws -> Void
+    let applyRecordingHotKey: (ShortcutChord?) throws -> Void
+    let applyQuickActionsHotKey: (ShortcutChord?) throws -> Void
     let applyToolHotKeys: ([ToolCommandHotKeyBinding]) throws -> Void
     let finderSaver: (Set<String>?, String) -> Bool
     let onDidApply: (() -> Void)?
@@ -61,6 +66,8 @@ final class ConfigurationAdapters {
         workspaceStore: WorkspaceTemplateStore = WorkspaceTemplateStore(),
         finderSuite: String = FinderMenuPreferences.suite,
         applyCaptureHotKey: @escaping (ShortcutChord?) throws -> Void = { _ in },
+        applyRecordingHotKey: @escaping (ShortcutChord?) throws -> Void = { _ in },
+        applyQuickActionsHotKey: @escaping (ShortcutChord?) throws -> Void = { _ in },
         applyToolHotKeys: @escaping ([ToolCommandHotKeyBinding]) throws -> Void = { _ in },
         finderSaver: @escaping (Set<String>?, String) -> Bool = { disabled, suite in
             if let disabled {
@@ -76,6 +83,8 @@ final class ConfigurationAdapters {
         self.workspaceStore = workspaceStore
         self.finderSuite = finderSuite
         self.applyCaptureHotKey = applyCaptureHotKey
+        self.applyRecordingHotKey = applyRecordingHotKey
+        self.applyQuickActionsHotKey = applyQuickActionsHotKey
         self.applyToolHotKeys = applyToolHotKeys
         self.finderSaver = finderSaver
         self.onDidApply = onDidApply
@@ -87,6 +96,11 @@ final class ConfigurationAdapters {
         let gesturesEnabled = defaults.bool(forKey: "gestures.enabled")
         let captureChord: ShortcutChord? = defaults.data(forKey: "capture.shortcut")
             .flatMap { try? JSONDecoder().decode(ShortcutChord.self, from: $0) }
+        let recordingChord: ShortcutChord? = defaults.data(forKey: "recording.shortcut")
+            .flatMap { try? JSONDecoder().decode(ShortcutChord.self, from: $0) }
+        let quickActionsChord: ShortcutChord? = defaults.data(forKey: "actions.shortcut")
+            .flatMap { try? JSONDecoder().decode(ShortcutChord.self, from: $0) }
+        let shakeMenu = defaults.object(forKey: "actions.shakeMenu") as? Bool
         let toolCommands: [ToolCommandHotKeyBinding] = defaults.data(forKey: ToolCommandHotKeys.preferenceKey)
             .flatMap { try? JSONDecoder().decode([ToolCommandHotKeyBinding].self, from: $0) } ?? []
 
@@ -105,7 +119,13 @@ final class ConfigurationAdapters {
         return PortableConfiguration(
             workspaces: workspaces,
             gestures: PortableGesturesConfig(enabled: gesturesEnabled, bindings: gestureStore.bindings),
-            hotkeys: PortableHotKeysConfig(capture: captureChord, commands: toolCommands),
+            hotkeys: PortableHotKeysConfig(
+                capture: captureChord,
+                commands: toolCommands,
+                recording: recordingChord,
+                quickActions: quickActionsChord,
+                pointerShakeMenu: shakeMenu
+            ),
             capture: capture,
             finder: PortableFinderConfig(disabledCommands: finderDisabled)
         )
@@ -122,6 +142,9 @@ final class ConfigurationAdapters {
         }
         if modules.contains(.hotkeys) {
             backup.captureHotKey = readDataBox("capture.shortcut")
+            backup.recordingHotKey = readDataBox("recording.shortcut")
+            backup.quickActionsHotKey = readDataBox("actions.shortcut")
+            backup.pointerShakeMenu = readBoolBox("actions.shakeMenu")
             backup.toolCommandHotKeys = readDataBox(ToolCommandHotKeys.preferenceKey)
         }
         if modules.contains(.capture) {
@@ -185,31 +208,56 @@ final class ConfigurationAdapters {
 
             if modules.contains(.hotkeys), let hk = config.hotkeys {
                 let oldCapture: ShortcutChord? = backup.captureHotKey?.data.flatMap { try? JSONDecoder().decode(ShortcutChord.self, from: $0) }
+                let oldRecording: ShortcutChord? = backup.recordingHotKey?.data.flatMap { try? JSONDecoder().decode(ShortcutChord.self, from: $0) }
+                let oldQuickActions: ShortcutChord? = backup.quickActionsHotKey?.data.flatMap { try? JSONDecoder().decode(ShortcutChord.self, from: $0) }
                 let oldCommands: [ToolCommandHotKeyBinding] = backup.toolCommandHotKeys?.data.flatMap { try? JSONDecoder().decode([ToolCommandHotKeyBinding].self, from: $0) } ?? []
 
-                // Coordinate cross-registry swap: if incoming capture chord is currently held by toolCommands (or vice versa), release first
+                // Release existing slots whenever chords swap across registries so self-collisions never reject valid swaps.
+                let oldSingles = Set([oldCapture, oldRecording, oldQuickActions].compactMap { $0 })
+                let newSingles = Set([hk.capture, hk.recording, hk.quickActions].compactMap { $0 })
                 let oldToolChords = Set(oldCommands.map(\.chord))
                 let newToolChords = Set(hk.commands.map(\.chord))
-                let swappedCapture = hk.capture.map { oldToolChords.contains($0) } ?? false
-                let swappedTool = oldCapture.map { newToolChords.contains($0) } ?? false
+                let needsReleaseFirst = !newSingles.isDisjoint(with: oldToolChords)
+                    || !oldSingles.isDisjoint(with: newToolChords)
+                    || (hk.capture != nil && hk.capture != oldCapture && oldSingles.contains(hk.capture!))
+                    || (hk.recording != nil && hk.recording != oldRecording && oldSingles.contains(hk.recording!))
+                    || (hk.quickActions != nil && hk.quickActions != oldQuickActions && oldSingles.contains(hk.quickActions!))
 
                 do {
-                    if swappedCapture { try applyToolHotKeys([]) }
-                    if swappedTool { try applyCaptureHotKey(nil) }
+                    if needsReleaseFirst {
+                        try applyToolHotKeys([])
+                        try applyCaptureHotKey(nil)
+                        try applyRecordingHotKey(nil)
+                        try applyQuickActionsHotKey(nil)
+                    }
                     try applyCaptureHotKey(hk.capture)
+                    try applyRecordingHotKey(hk.recording)
+                    try applyQuickActionsHotKey(hk.quickActions)
                     try applyToolHotKeys(hk.commands)
                 } catch {
-                    // Best-effort restore both registries
                     try? applyToolHotKeys([])
+                    try? applyCaptureHotKey(nil)
+                    try? applyRecordingHotKey(nil)
+                    try? applyQuickActionsHotKey(nil)
                     try? applyCaptureHotKey(oldCapture)
+                    try? applyRecordingHotKey(oldRecording)
+                    try? applyQuickActionsHotKey(oldQuickActions)
                     try? applyToolHotKeys(oldCommands)
                     throw ConfigurationAdapterError.hotKeyApplyFailed(error.localizedDescription)
                 }
 
-                if let cap = hk.capture, let data = try? JSONEncoder().encode(cap) {
-                    defaults.set(data, forKey: "capture.shortcut")
-                } else {
-                    defaults.removeObject(forKey: "capture.shortcut")
+                func writeChord(_ chord: ShortcutChord?, key: String) {
+                    if let chord, let data = try? JSONEncoder().encode(chord) {
+                        defaults.set(data, forKey: key)
+                    } else {
+                        defaults.removeObject(forKey: key)
+                    }
+                }
+                writeChord(hk.capture, key: "capture.shortcut")
+                writeChord(hk.recording, key: "recording.shortcut")
+                writeChord(hk.quickActions, key: "actions.shortcut")
+                if let shake = hk.pointerShakeMenu {
+                    defaults.set(shake, forKey: "actions.shakeMenu")
                 }
                 if hk.commands.isEmpty {
                     defaults.removeObject(forKey: ToolCommandHotKeys.preferenceKey)
@@ -261,15 +309,30 @@ final class ConfigurationAdapters {
         }
         if let box = backup.gesturesEnabled { restoreBoolBox(box, key: "gestures.enabled") }
         if let box = backup.gesturesBindings { restoreDataBox(box, key: GestureBindingStore.preferenceKey) }
-        if backup.captureHotKey != nil || backup.toolCommandHotKeys != nil {
-            // Release both registries first so swapped chords can be restored cleanly without self-collision
+        if backup.captureHotKey != nil || backup.recordingHotKey != nil || backup.quickActionsHotKey != nil || backup.toolCommandHotKeys != nil {
+            // Release all registries first so swapped chords can be restored cleanly without self-collision
             try? applyToolHotKeys([])
             try? applyCaptureHotKey(nil)
+            try? applyRecordingHotKey(nil)
+            try? applyQuickActionsHotKey(nil)
         }
         if let box = backup.captureHotKey {
             restoreDataBox(box, key: "capture.shortcut")
             let chord = box.data.flatMap { try? JSONDecoder().decode(ShortcutChord.self, from: $0) }
             try? applyCaptureHotKey(chord)
+        }
+        if let box = backup.recordingHotKey {
+            restoreDataBox(box, key: "recording.shortcut")
+            let chord = box.data.flatMap { try? JSONDecoder().decode(ShortcutChord.self, from: $0) }
+            try? applyRecordingHotKey(chord)
+        }
+        if let box = backup.quickActionsHotKey {
+            restoreDataBox(box, key: "actions.shortcut")
+            let chord = box.data.flatMap { try? JSONDecoder().decode(ShortcutChord.self, from: $0) }
+            try? applyQuickActionsHotKey(chord)
+        }
+        if let box = backup.pointerShakeMenu {
+            restoreBoolBox(box, key: "actions.shakeMenu")
         }
         if let box = backup.toolCommandHotKeys {
             restoreDataBox(box, key: ToolCommandHotKeys.preferenceKey)

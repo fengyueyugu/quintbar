@@ -1,7 +1,7 @@
 import AppKit
 
 struct PluginPrompt {
-    static let revision = "v0.3.3"
+    static let revision = "main"
     static let repository = "https://github.com/fengyueyugu/quintbar"
     static let guide = "\(repository)/blob/\(revision)/docs/plugins/v1/README.md"
     static let examples = "\(repository)/tree/\(revision)/docs/plugins/v1/examples"

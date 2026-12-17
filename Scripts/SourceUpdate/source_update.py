@@ -215,6 +215,15 @@ def prepare(version, work):
     if (source / "SOURCE_VERSION").read_text().strip() != version or (source / "SOURCE_REVISION").read_text().strip() != commit:
         raise ValueError("源码版本与目标版本不符")
     env = environment()
+    local_sign_script = source / "Scripts/local-signing.py"
+    local_sign_cfg = HOME / "Library/Application Support/QuintBar/Signing/identity.json"
+    if local_sign_script.is_file() and not local_sign_cfg.is_file():
+        identities = subprocess.run(["/usr/bin/security", "find-identity", "-v", "-p", "codesigning"],
+                                    capture_output=True, text=True, env=env, timeout=15, check=False).stdout
+        if '"QuintBar Signing"' not in identities:
+            subprocess.run([sys.executable, "-I", "-B", str(local_sign_script), "setup"],
+                           cwd=source, env=env, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45, check=False)
     stage("正在本机编译（1/4 编译手势核心）…")
     log_path = work / "build.log"
     with log_path.open("wb") as log:

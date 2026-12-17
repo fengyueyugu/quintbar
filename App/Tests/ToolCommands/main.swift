@@ -144,6 +144,18 @@ func runHK03() {
     let bCap = ToolCommandHotKeyBinding(command: .repeatCapture, chord: chordCapture)
     expectThrows("capture conflict") { try hotKeys.replace([bA, bCap]) }
 
+    // 3b. Conflict with reserved recording / quickActions hotkey rejected
+    let chordRecording = ShortcutChord(keyCode: 15, modifiers: [.control, .option])
+    let hotKeysWithReserved = ToolCommandHotKeys(
+        defaults: defaults,
+        registrar: MockHotKeyRegistrar(),
+        captureHotKeyProvider: { chordCapture },
+        reservedHotKeysProvider: { [("录制视频", chordRecording)] }
+    )
+    expectThrows("reserved recording conflict") {
+        try hotKeysWithReserved.replace([ToolCommandHotKeyBinding(command: .openShelf, chord: chordRecording)])
+    }
+
     // 4. Mid-batch external occupation rolls back newly acquired chordB and preserves chordA
     let bB = ToolCommandHotKeyBinding(command: .repeatCapture, chord: chordB)
     let bOcc = ToolCommandHotKeyBinding(command: .showFrontAppShortcuts, chord: chordOccupied)

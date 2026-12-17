@@ -12,6 +12,7 @@ enum ToolCommandHotKeyError: LocalizedError, Equatable {
     case invalidChord
     case duplicateChordInBatch(ShortcutChord)
     case conflictsWithCaptureHotKey(ShortcutChord)
+    case conflictsWithReservedHotKey(ShortcutChord, String)
     case registrationFailed(chord: ShortcutChord, status: OSStatus)
 
     var errorDescription: String? {
@@ -24,6 +25,8 @@ enum ToolCommandHotKeyError: LocalizedError, Equatable {
             return "组合键 \(chord.displayName) 在多个动作中重复。"
         case .conflictsWithCaptureHotKey(let chord):
             return "组合键 \(chord.displayName) 与截图快捷键冲突。"
+        case .conflictsWithReservedHotKey(let chord, let label):
+            return "组合键 \(chord.displayName) 与\(label)快捷键冲突。"
         case .registrationFailed(let chord, let status):
             if status == eventHotKeyExistsErr {
                 return "组合键 \(chord.displayName) 已被其他应用占用。"
@@ -125,6 +128,7 @@ final class ToolCommandHotKeys: ObservableObject {
     private let defaults: UserDefaults
     private let registrar: HotKeySlotRegistrar
     private let captureHotKeyProvider: () -> ShortcutChord?
+    private let reservedHotKeysProvider: () -> [(label: String, chord: ShortcutChord)]
     private let routeRecording: (ShortcutChord, Bool, TimeInterval) -> Bool
     private let secureInputProvider: () -> Bool
 
@@ -139,6 +143,7 @@ final class ToolCommandHotKeys: ObservableObject {
         defaults: UserDefaults = .standard,
         registrar: HotKeySlotRegistrar? = nil,
         captureHotKeyProvider: @escaping () -> ShortcutChord? = { nil },
+        reservedHotKeysProvider: @escaping () -> [(label: String, chord: ShortcutChord)] = { [] },
         routeRecording: @escaping (ShortcutChord, Bool, TimeInterval) -> Bool = {
             ShortcutRecorder.handleRegisteredHotKey($0, isDown: $1, timestamp: $2)
         },
@@ -148,6 +153,7 @@ final class ToolCommandHotKeys: ObservableObject {
         let actualRegistrar = registrar ?? CarbonToolCommandRegistrar()
         self.registrar = actualRegistrar
         self.captureHotKeyProvider = captureHotKeyProvider
+        self.reservedHotKeysProvider = reservedHotKeysProvider
         self.routeRecording = routeRecording
         self.secureInputProvider = secureInputProvider
 
@@ -176,6 +182,7 @@ final class ToolCommandHotKeys: ObservableObject {
         // 1. Validate batch
         var seenChords = Set<ShortcutChord>()
         let captureChord = captureHotKeyProvider()
+        let reservedChords = reservedHotKeysProvider()
         for item in next {
             guard item.command.isValid else { throw ToolCommandHotKeyError.invalidCommand }
             guard item.chord.isUsable,
@@ -187,6 +194,9 @@ final class ToolCommandHotKeys: ObservableObject {
             }
             if let captureChord, captureChord == item.chord {
                 throw ToolCommandHotKeyError.conflictsWithCaptureHotKey(item.chord)
+            }
+            if let hit = reservedChords.first(where: { $0.chord == item.chord }) {
+                throw ToolCommandHotKeyError.conflictsWithReservedHotKey(item.chord, hit.label)
             }
         }
 

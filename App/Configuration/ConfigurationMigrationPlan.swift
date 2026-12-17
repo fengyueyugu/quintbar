@@ -111,17 +111,25 @@ enum ConfigurationMigrationPlanner {
         if let nextHK = incoming.hotkeys {
             let curHK = current.hotkeys
             var ownCurrentChords = Set<ShortcutChord>()
-            if let cap = curHK?.capture { ownCurrentChords.insert(cap) }
+            for existing in [curHK?.capture, curHK?.recording, curHK?.quickActions].compactMap({ $0 }) {
+                ownCurrentChords.insert(existing)
+            }
             for item in curHK?.commands ?? [] { ownCurrentChords.insert(item.chord) }
 
-            if let cap = nextHK.capture, !ownCurrentChords.contains(cap) {
-                let slot = probeExternalSlot(cap)
-                if slot == .occupied {
-                    conflicts.append(HotKeyConflictItem(
-                        targetLabel: "启动截图",
-                        incomingChord: cap,
-                        reason: "系统槽位已被外部应用占用（归属未知）"
-                    ))
+            for (label, chordOpt) in [
+                ("启动截图", nextHK.capture),
+                ("录制视频", nextHK.recording),
+                ("快捷操作", nextHK.quickActions),
+            ] {
+                if let chord = chordOpt, !ownCurrentChords.contains(chord) {
+                    let slot = probeExternalSlot(chord)
+                    if slot == .occupied {
+                        conflicts.append(HotKeyConflictItem(
+                            targetLabel: label,
+                            incomingChord: chord,
+                            reason: "系统槽位已被外部应用占用（归属未知）"
+                        ))
+                    }
                 }
             }
             for item in nextHK.commands {
@@ -139,10 +147,17 @@ enum ConfigurationMigrationPlanner {
                     }
                 }
             }
+            func summaryText(_ hk: PortableHotKeysConfig?) -> String {
+                var parts = ["截图 \(hk?.capture?.displayName ?? "未设")"]
+                if let rec = hk?.recording { parts.append("录制 \(rec.displayName)") }
+                if let qa = hk?.quickActions { parts.append("快捷 \(qa.displayName)") }
+                parts.append("动作 \(hk?.commands.count ?? 0) 项")
+                return parts.joined(separator: " · ")
+            }
             diffs.append(ModuleDiffSummary(
                 module: .hotkeys,
-                oldSummary: "截图 \(curHK?.capture?.displayName ?? "未设") · 动作 \(curHK?.commands.count ?? 0) 项",
-                newSummary: "截图 \(nextHK.capture?.displayName ?? "未设") · 动作 \(nextHK.commands.count) 项",
+                oldSummary: summaryText(curHK),
+                newSummary: summaryText(nextHK),
                 selected: true
             ))
         }

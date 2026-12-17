@@ -155,6 +155,7 @@ enum CaptureOutput {
     @Published private(set) var rejectedRecordingShortcut: ShortcutChord?
     @Published private(set) var recordingHotKeyIsActive = false
     private let recordingHotKeyRegistration = CaptureHotKey(purpose: .recording)
+    var externalHotKeyConflict: ((ShortcutChord) -> String?)?
     private let prefs: UserDefaults
     private let pasteboard: () -> NSPasteboard
     private let snapshot: (CGRect) async throws -> CGImage
@@ -250,6 +251,11 @@ enum CaptureOutput {
             rejectedShortcut = chord
             return
         }
+        if let chord, let conflictLabel = externalHotKeyConflict?(chord) {
+            hotKeyError = "该快捷键已分配给\(conflictLabel)，请更换其他组合键。"
+            rejectedShortcut = chord
+            return
+        }
         do {
             try hotKeyRegistration.replace(with: chord)
             hotKey = chord
@@ -269,6 +275,11 @@ enum CaptureOutput {
         }
         if let chord, chord == hotKey {
             recordingHotKeyError = "该快捷键已分配给全局截图，请更换其他组合键。"
+            rejectedRecordingShortcut = chord
+            return
+        }
+        if let chord, let conflictLabel = externalHotKeyConflict?(chord) {
+            recordingHotKeyError = "该快捷键已分配给\(conflictLabel)，请更换其他组合键。"
             rejectedRecordingShortcut = chord
             return
         }

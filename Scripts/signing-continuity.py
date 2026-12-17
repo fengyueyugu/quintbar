@@ -20,7 +20,20 @@ def requirement(bundle):
     return match.group(1)
 
 
+def identifier(bundle):
+    result = code("-d", "-vv", bundle)
+    match = re.search(r"^Identifier=(.+)$", result.stdout + result.stderr, re.M)
+    return match.group(1).strip() if match else ""
+
+
+def is_non_devid_req(req):
+    return "apple generic" not in req and "subject.OU" not in req
+
+
 def compare(old, new, migration=False):
+    local_migration_allowed = (migration
+                               and identifier(old) == "local.quintbar.app"
+                               and identifier(new) == "local.quintbar.app")
     components = ["", "Contents/PlugIns/QuintBarFinder.appex", "Contents/Helpers/QuintBarTouch",
                   "Contents/Helpers/QuintBarFan", "Contents/Helpers/QuintBarFanService"]
     for relative in components:
@@ -28,10 +41,16 @@ def compare(old, new, migration=False):
         if relative and not a.exists(): continue
         req=requirement(a)
         if not b.exists(): raise ValueError("候选包缺少组件 " + relative)
-        requirement(b)
+        new_req=requirement(b)
         if code("--verify", "--strict", "-R", "="+req, b, check=False).returncode:
-            if migration and req.startswith("cdhash "):
+            if migration and req.startswith("cdhash ") and identifier(a) == identifier(b):
                 print((relative or "QuintBar") + "：旧版本为按构建绑定的临时签名，此次需要迁移。")
+                continue
+            if (local_migration_allowed
+                    and identifier(a) == identifier(b)
+                    and is_non_devid_req(req)
+                    and is_non_devid_req(new_req)):
+                print((relative or "QuintBar") + "：本地源码签名证书已变更（本机重编译迁移），升级后若权限未继承请重新确认。")
                 continue
             raise ValueError("候选包未满足旧版身份要求 " + (relative or "QuintBar"))
         print((relative or "QuintBar") + "：系统签名要求匹配")

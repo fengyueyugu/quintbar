@@ -61,7 +61,13 @@ struct FanSigningIdentity {
 
 @MainActor final class FanAuthorization: FanAuthorizing {
     private static let plist = URL(fileURLWithPath: "/Library/LaunchDaemons/\(fanServiceLabel).plist")
-    private lazy var identity = FanSigningIdentity.current()
+    private var cachedIdentity: FanSigningIdentity?
+    private var identity: FanSigningIdentity? {
+        if let cachedIdentity { return cachedIdentity }
+        let resolved = FanSigningIdentity.current()
+        cachedIdentity = resolved
+        return resolved
+    }
     private var authentication: LAContext?
 
     private static func hasTouchID() -> Bool {

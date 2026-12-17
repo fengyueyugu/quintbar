@@ -28,7 +28,7 @@ func sampleConfig(
     wsName: String = "开发",
     captureChord: ShortcutChord? = ShortcutChord(keyCode: 1, modifiers: [.command, .shift]),
     cmdChord: ShortcutChord = ShortcutChord(keyCode: 15, modifiers: [.command, .option]),
-    disabledFinder: [String] = [FinderCommand.newXML.rawValue, FinderCommand.stageForShelf.rawValue]
+    disabledFinder: [String] = [FinderCommand.newJSON.rawValue, FinderCommand.stageForShelf.rawValue]
 ) -> PortableConfiguration {
     let tpl = WorkspaceTemplate(
         id: wsID,
@@ -77,6 +77,11 @@ func runCF01() {
     let dupCfg = sampleConfig(captureChord: dupChord, cmdChord: dupChord)
     expectThrows("duplicate chord across capture and commands") {
         _ = try PortableConfigurationCodec.encode(dupCfg)
+    }
+    var dupRecordingCfg = sampleConfig(captureChord: dupChord)
+    dupRecordingCfg.hotkeys?.recording = dupChord
+    expectThrows("duplicate chord across capture and recording") {
+        _ = try PortableConfigurationCodec.encode(dupRecordingCfg)
     }
 
     print("CF-01 passed: 5-module whitelist, no display UUID/paths, unknown Finder warning+ignore, strict schema/dup/size checks.")
@@ -259,18 +264,27 @@ func runCF05() {
     let adaptersA = ConfigurationAdapters(defaults: defA, workspaceStore: WorkspaceTemplateStore(directory: dirA), finderSuite: finderA)
     let adaptersB = ConfigurationAdapters(defaults: defB, workspaceStore: WorkspaceTemplateStore(directory: dirB), finderSuite: finderB)
 
-    // Populate machine A, export, selectively import ONLY workspaces + finder to machine B
-    let cfgA = sampleConfig()
+    // Populate machine A (including recording, quickActions, pointerShakeMenu), export, selectively import ONLY workspaces + finder to machine B
+    let recChord = ShortcutChord(keyCode: 15, modifiers: [.control, .option])
+    let qaChord = ShortcutChord(keyCode: 40, modifiers: [.control, .option])
+    var cfgA = sampleConfig()
+    cfgA.hotkeys?.recording = recChord
+    cfgA.hotkeys?.quickActions = qaChord
+    cfgA.hotkeys?.pointerShakeMenu = false
     try! ConfigurationMigrationTransaction(directory: dirA, adapters: adaptersA).apply(cfgA, modules: Set(MigrationModule.allCases))
+    expect(adaptersA.snapshot().hotkeys?.recording == recChord, "recording hotkey persisted & snapshotted")
+    expect(adaptersA.snapshot().hotkeys?.quickActions == qaChord, "quickActions hotkey persisted & snapshotted")
+    expect(adaptersA.snapshot().hotkeys?.pointerShakeMenu == false, "pointerShakeMenu persisted & snapshotted")
     let exported = try! PortableConfigurationCodec.encode(adaptersA.snapshot())
 
     // Machine B has custom capture format "jpg" which must remain untouched when .capture is unselected
     defB.set("jpg", forKey: "capture.format")
     let decoded = try! PortableConfigurationCodec.decode(exported)
-    try! ConfigurationMigrationTransaction(directory: dirB, adapters: adaptersB).apply(decoded.configuration, modules: [.workspaces, .finder])
+    try! ConfigurationMigrationTransaction(directory: dirB, adapters: adaptersB).apply(decoded.configuration, modules: [.workspaces, .finder, .hotkeys])
 
     expect(adaptersB.snapshot().workspaces == cfgA.workspaces, "selected workspaces imported to machine B")
     expect(adaptersB.snapshot().finder == cfgA.finder, "selected finder (incl. stageForShelf) imported to machine B")
+    expect(adaptersB.snapshot().hotkeys == cfgA.hotkeys, "recording, quickActions, shakeMenu & tool hotkeys imported to machine B")
     expect(defB.string(forKey: "capture.format") == "jpg", "unselected capture module preserved on machine B")
 
     print("CF-05 passed: cross-machine isolated round-trip & selective import preserves unselected modules.")

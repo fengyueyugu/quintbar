@@ -43,6 +43,23 @@ struct PortableGesturesConfig: Codable, Equatable, Sendable {
 struct PortableHotKeysConfig: Codable, Equatable, Sendable {
     let capture: ShortcutChord?
     let commands: [ToolCommandHotKeyBinding]
+    var recording: ShortcutChord? = nil
+    var quickActions: ShortcutChord? = nil
+    var pointerShakeMenu: Bool? = nil
+
+    init(
+        capture: ShortcutChord?,
+        commands: [ToolCommandHotKeyBinding],
+        recording: ShortcutChord? = nil,
+        quickActions: ShortcutChord? = nil,
+        pointerShakeMenu: Bool? = nil
+    ) {
+        self.capture = capture
+        self.commands = commands
+        self.recording = recording
+        self.quickActions = quickActions
+        self.pointerShakeMenu = pointerShakeMenu
+    }
 }
 
 struct PortableCaptureConfig: Codable, Equatable, Sendable {
@@ -225,11 +242,13 @@ enum PortableConfigurationCodec {
 
         if let hotkeys = config.hotkeys {
             var seen = Set<ShortcutChord>()
-            if let cap = hotkeys.capture {
-                guard cap.isUsable, !cap.modifiers.intersection([.control, .option, .command]).isEmpty else {
+            for single in [hotkeys.capture, hotkeys.recording, hotkeys.quickActions].compactMap({ $0 }) {
+                guard single.isUsable, !single.modifiers.intersection([.control, .option, .command]).isEmpty else {
                     throw PortableConfigurationError.invalidHotKeyCommand
                 }
-                seen.insert(cap)
+                guard seen.insert(single).inserted else {
+                    throw PortableConfigurationError.duplicateHotKeyChord(single)
+                }
             }
             for item in hotkeys.commands {
                 guard item.command.isValid, item.chord.isUsable,
