@@ -12,32 +12,48 @@ struct GatherSwitcherBarView: View {
     var body: some View {
         if let group = controller.group(id: groupID) {
             HStack(spacing: 6) {
-                GatherDragHandle(
-                    onDrag: { x, finished in controller.dragSwitcher(groupID: groupID, originX: x, finished: finished) },
-                    onReset: { controller.resetSwitcherPosition(groupID: groupID) }
-                )
-                .frame(width: 14, height: 32)
+                GatherDragHandle()
+                    .frame(width: 18, height: 36)
 
-                ScrollView(.horizontal) {
+                if group.apps.count > 20 {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 4) {
+                            ForEach(group.apps) { item in appButton(item, in: group) }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                } else {
                     HStack(spacing: 4) {
                         ForEach(group.apps) { item in appButton(item, in: group) }
                     }
                 }
-                .scrollIndicators(.hidden)
 
                 Divider().frame(height: 22).padding(.horizontal, 2)
 
                 HStack(spacing: 4) {
-                    GatherModeControl(mode: group.mode, enabled: !controller.isBusy,
-                                      tint: group.mode == .tiled ? NSColor(accent) : .labelColor) {
+                    Button {
                         controller.setMode(group.mode == .tiled ? .maximized : .tiled, in: groupID)
+                    } label: {
+                        Image(systemName: group.mode.symbol)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(group.mode == .tiled ? accent : .primary)
+                            .frame(width: 28, height: 28)
+                            .background {
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill((group.mode == .tiled ? accent : .primary).opacity(group.mode == .tiled ? 0.18 : 0.08))
+                            }
+                            .contentShape(Rectangle())
                     }
-                    .frame(width: 28, height: 28)
+                    .buttonStyle(WorkbenchPress())
+                    .help(group.mode.rawValue + " · 点击切换平铺模式")
+                    .accessibilityLabel("切换平铺模式")
+                    .accessibilityValue(group.mode.rawValue)
 
                     Button { controller.beginEditing(groupID, openWorkbench: true) } label: {
                         Image(systemName: "slider.horizontal.3")
                             .font(.system(size: 13, weight: .medium))
                             .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(WorkbenchPress())
                     .help("编辑" + group.name)
@@ -62,7 +78,7 @@ struct GatherSwitcherBarView: View {
             }
             .disabled(controller.isBusy)
             .padding(.horizontal, 12)
-            .frame(height: 48)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .modifier(WorkbenchSurface(radius: 22, tint: accent.opacity(0.05), prominence: .floating))
             .clipShape(RoundedRectangle(cornerRadius: 22))
             .tint(WorkbenchColors.controlTint(for: scheme))
@@ -105,79 +121,23 @@ struct GatherSwitcherBarView: View {
     }
 }
 
-private struct GatherModeControl: NSViewRepresentable {
-    let mode: WindowGatherMode
-    let enabled: Bool
-    let tint: NSColor
-    let activate: () -> Void
-
-    func makeNSView(context: Context) -> GatherModeButton {
-        let button = GatherModeButton()
-        button.target = button
-        button.action = #selector(GatherModeButton.performSwitch)
-        button.isBordered = false
-        button.setButtonType(.momentaryPushIn)
-        button.imagePosition = .imageOnly
-        button.imageScaling = .scaleNone
-        button.refusesFirstResponder = true
-        button.wantsLayer = true
-        button.layer?.cornerRadius = 6
-        button.setAccessibilityLabel("切换平铺模式")
-        return button
-    }
-
-    func updateNSView(_ button: GatherModeButton, context: Context) {
-        button.activate = activate
-        button.isEnabled = enabled
-        button.image = NSImage(systemSymbolName: mode.symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
-        button.contentTintColor = tint
-        // A transparent image alone can leave gaps in a floating panel's click area.
-        button.layer?.backgroundColor = tint.withAlphaComponent(mode == .tiled ? 0.18 : 0.08).cgColor
-        button.toolTip = mode.rawValue + " · 点击切换平铺模式"
-        button.setAccessibilityValue(mode.rawValue)
-    }
-}
-
-private final class GatherModeButton: NSButton {
-    var activate: (() -> Void)?
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override var mouseDownCanMoveWindow: Bool { false }
-
-    @objc func performSwitch() {
-        activate?()
-    }
-}
-
 private struct GatherDragHandle: NSViewRepresentable {
-    let onDrag: (CGFloat, Bool) -> Void
-    let onReset: () -> Void
-
     func makeNSView(context: Context) -> GatherDragHandleView {
         let view = GatherDragHandleView()
-        view.toolTip = "横向拖动调整位置，双击居中"
+        view.toolTip = "横向拖动调整位置（整栏均可拖动），双击居中"
         view.setAccessibilityLabel("拖动切换条")
         return view
     }
 
-    func updateNSView(_ view: GatherDragHandleView, context: Context) {
-        view.onDrag = onDrag
-        view.onReset = onReset
-    }
+    func updateNSView(_ view: GatherDragHandleView, context: Context) {}
 }
 
-private final class GatherDragHandleView: NSView {
-    var onDrag: ((CGFloat, Bool) -> Void)?
-    var onReset: (() -> Void)?
-    private var grab: (mouseX: CGFloat, originX: CGFloat)?
-    private var dragging = false
-
+final class GatherDragHandleView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: dragging ? .closedHand : .openHand)
+        addCursorRect(bounds, cursor: .openHand)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -186,7 +146,7 @@ private final class GatherDragHandleView: NSView {
         let rowGap: CGFloat = 5.4
         let startX = (bounds.width - (dot + colGap)) / 2
         let startY = (bounds.height - (dot + rowGap * 2)) / 2
-        NSColor.secondaryLabelColor.withAlphaComponent(dragging ? 0.85 : 0.52).setFill()
+        NSColor.secondaryLabelColor.withAlphaComponent(0.56).setFill()
         for col in 0..<2 {
             for row in 0..<3 {
                 let rect = NSRect(x: startX + CGFloat(col) * colGap,
@@ -195,43 +155,5 @@ private final class GatherDragHandleView: NSView {
                 NSBezierPath(ovalIn: rect).fill()
             }
         }
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        guard let window else { return }
-        if event.clickCount == 2 {
-            grab = nil
-            dragging = false
-            onReset?()
-            return
-        }
-        grab = (NSEvent.mouseLocation.x, window.frame.minX)
-        dragging = false
-        window.invalidateCursorRects(for: self)
-        needsDisplay = true
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let grab else { return }
-        let delta = NSEvent.mouseLocation.x - grab.mouseX
-        guard dragging || abs(delta) >= 3 else { return }
-        if !dragging {
-            dragging = true
-            NSCursor.closedHand.push()
-            needsDisplay = true
-        }
-        onDrag?(grab.originX + delta, false)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard let grab else { return }
-        self.grab = nil
-        if dragging {
-            dragging = false
-            NSCursor.pop()
-            needsDisplay = true
-            onDrag?(grab.originX + NSEvent.mouseLocation.x - grab.mouseX, true)
-        }
-        window?.invalidateCursorRects(for: self)
     }
 }

@@ -65,6 +65,9 @@ cp docs/plugins/v1/examples/class-bell/{manifest.json,index.html,app.js,style.cs
 xcrun swiftc -parse-as-library -O Scripts/MakeIcon.swift -o "$stage/MakeIcon"
 "$stage/MakeIcon" "$stage/AppIcon.iconset" App/Assets/QuintBarIcon.png
 iconutil -c icns "$stage/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
+if [[ -f "Deploy/QuintBarSigning.cer" ]]; then
+    cp "Deploy/QuintBarSigning.cer" "$app/Contents/Resources/QuintBarSigning.cer"
+fi
 
 if [[ "$QUINTBAR_ENABLE_GESTURES" == "1" ]]; then
     bash Gestures/build.sh "$app/Contents/Helpers"

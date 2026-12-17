@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Combine
 import FinderSync
+import Security
 import ServiceManagement
 
 enum ToolPage: String, CaseIterable, Identifiable {
@@ -368,6 +369,7 @@ enum WorkbenchRoute: Equatable {
         if finderEnabled != finder { finderEnabled = finder }
         let login = SMAppService.mainApp.status
         if loginStatus != login { loginStatus = login }
+        refreshSigningCertificateTrust()
     }
 
     func refreshOnActivation() {
@@ -456,6 +458,103 @@ enum WorkbenchRoute: Equatable {
         accessPromptIssued = true
         permissions.prompt()
         refreshOnActivation()
+    }
+
+    @Published var permissionResetMessage: String?
+
+    func resetPermissions() {
+        guard let bundleID = Bundle.main.bundleIdentifier, !bundleID.isEmpty else {
+            permissionResetMessage = "无法获取应用 Bundle ID，请手动在系统设置中移除旧副本。"
+            return
+        }
+        permissionResetMessage = "正在清除授权记录…"
+        Task.detached {
+            let services = ["Accessibility", "ScreenCapture"]
+            var failed: [String] = []
+            for service in services {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+                process.arguments = ["reset", service, bundleID]
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    if process.terminationStatus != 0 {
+                        failed.append(service)
+                    }
+                } catch {
+                    failed.append(service)
+                }
+            }
+            let failedServices = failed
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.accessPromptIssued = false
+                self.screenshots.resetScreenPermissionPromptState()
+                self.refresh()
+                if failedServices.isEmpty {
+                    self.permissionResetMessage = "已清除旧授权记录，请点击上方「申请」重新授权。"
+                } else {
+                    self.permissionResetMessage = "部分记录清除失败（\(failedServices.joined(separator: ", "))），请尝试在系统设置中手动移除。"
+                }
+            }
+        }
+    }
+
+    @Published var signingCertificateTrusted = true
+    var hasBundledSigningCertificate: Bool {
+        Bundle.main.url(forResource: "QuintBarSigning", withExtension: "cer") != nil
+    }
+
+    func refreshSigningCertificateTrust() {
+        guard let url = Bundle.main.url(forResource: "QuintBarSigning", withExtension: "cer"),
+              let data = try? Data(contentsOf: url),
+              let cert = SecCertificateCreateWithData(nil, data as CFData) else {
+            signingCertificateTrusted = true
+            return
+        }
+        var trust: SecTrust?
+        let status = SecTrustCreateWithCertificates(cert, SecPolicyCreateBasicX509(), &trust)
+        if status == errSecSuccess, let trust {
+            var error: CFError?
+            signingCertificateTrusted = SecTrustEvaluateWithError(trust, &error)
+        } else {
+            signingCertificateTrusted = false
+        }
+    }
+
+    func trustBundledSigningCertificate() {
+        guard let certURL = Bundle.main.url(forResource: "QuintBarSigning", withExtension: "cer") else {
+            permissionResetMessage = "未找到内置签名证书。"
+            return
+        }
+        permissionResetMessage = "请在系统弹窗中验证密码或触控 ID 以信任开发者证书…"
+        let keychainPath = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Keychains/login.keychain-db").path
+        Task.detached {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+            process.arguments = ["add-trusted-cert", "-d", "-r", "trustRoot", "-k", keychainPath, certURL.path]
+            var succeeded = false
+            do {
+                try process.run()
+                process.waitUntilExit()
+                succeeded = (process.terminationStatus == 0)
+            } catch {
+                succeeded = false
+            }
+            let didSucceed = succeeded
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.refreshSigningCertificateTrust()
+                if didSucceed && self.signingCertificateTrusted {
+                    self.permissionResetMessage = "已信任开发者证书，后续版本更新将自动保留授权。"
+                } else if didSucceed {
+                    self.permissionResetMessage = "证书已导入，请重新检查确认信任状态。"
+                } else {
+                    self.permissionResetMessage = "证书信任已取消或失败，可稍后重试。"
+                }
+            }
+        }
     }
 
     func openAccessibilitySettings() {

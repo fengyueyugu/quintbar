@@ -354,6 +354,11 @@ enum CaptureOutput {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
     }
 
+    func resetScreenPermissionPromptState() {
+        requestedScreenAccess = false
+        needsPermission = !CGPreflightScreenCaptureAccess()
+    }
+
     func showRecentResult() {
         guard !busy, let recent else { return }
         presentation.showCard(for: recent)

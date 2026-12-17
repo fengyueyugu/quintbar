@@ -69,7 +69,9 @@ enum StatusOverflowLayout {
         hasShadow = true
         hidesOnDeactivate = false
         animationBehavior = .none
-        level = .floating
+        level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue - 1)
+        isMovable = false
+        isMovableByWindowBackground = false
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .transient]
         button.isBordered = false
         button.imagePosition = .imageOnly
@@ -121,28 +123,35 @@ private final class OverflowButton: NSButton {
     override func mouseDown(with event: NSEvent) {
         guard let window else { return }
         if event.modifierFlags.contains(.control) { onMenu?(); return }
-        grab = (NSEvent.mouseLocation.x, window.frame.minX)
+        window.orderFrontRegardless()
+        let startMouseX = NSEvent.mouseLocation.x
+        let startOriginX = window.frame.minX
+        grab = (startMouseX, startOriginX)
         dragging = false
         highlight(true)
-    }
 
-    override func mouseDragged(with event: NSEvent) {
-        guard let grab else { return }
-        let delta = NSEvent.mouseLocation.x - grab.mouse
-        guard dragging || abs(delta) >= 4 else { return }
-        dragging = true
-        onDrag?(grab.origin + delta, false)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard let grab else { return }
-        self.grab = nil
-        highlight(false)
-        if dragging {
-            dragging = false
-            onDrag?(grab.origin + NSEvent.mouseLocation.x - grab.mouse, true)
-        } else if bounds.contains(convert(event.locationInWindow, from: nil)) {
-            _ = sendAction(action, to: target)
+        window.trackEvents(matching: [.leftMouseDragged, .leftMouseUp], timeout: .infinity, mode: .eventTracking) { [weak self] tracked, stop in
+            guard let self, let tracked else { stop.pointee = true; return }
+            switch tracked.type {
+            case .leftMouseDragged:
+                let delta = NSEvent.mouseLocation.x - startMouseX
+                if self.dragging || abs(delta) >= 4 {
+                    self.dragging = true
+                    self.onDrag?(startOriginX + delta, false)
+                }
+            case .leftMouseUp:
+                stop.pointee = true
+                self.grab = nil
+                self.highlight(false)
+                if self.dragging {
+                    self.dragging = false
+                    self.onDrag?(startOriginX + NSEvent.mouseLocation.x - startMouseX, true)
+                } else if self.bounds.contains(self.convert(tracked.locationInWindow, from: nil)) {
+                    _ = self.sendAction(self.action, to: self.target)
+                }
+            default:
+                break
+            }
         }
     }
 

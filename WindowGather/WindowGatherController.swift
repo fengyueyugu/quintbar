@@ -747,6 +747,9 @@ struct WindowGatherIssue: Identifiable {
     func recordActivation(_ pid: pid_t) {
         scheduleDockFit()
         if relaunches[pid] != nil { scheduleReturn(pid) }
+        for panel in switchers.values where panel.isVisible {
+            panel.orderFrontRegardless()
+        }
         guard !isBusy, var group = owner(of: pid), group.activePID != pid, isVisible(group) else { return }
         group.bringToFront(pid)
         groupStore.submit(group)
@@ -882,15 +885,16 @@ struct WindowGatherIssue: Identifiable {
                 continue
             }
             let count = CGFloat(group.apps.count)
-            let size = CGSize(width: count * 42 + 112 + 42, height: 48)
+            let size = CGSize(width: count * 42 + 153, height: 48)
             let row = rows[display.id, default: 0]
             let fraction = switcherPosition(for: display.id)
             let frame = WindowGatherGeometry.switcherBarFrame(visibleAppKitFrame: display.visibleFrame, barSize: size,
                                                               topMargin: 8 + CGFloat(row) * 54,
                                                               horizontalFraction: fraction)
             let panel = switchers[group.id] ?? makeSwitcher(for: group.id, frame: frame)
+            if panel.level != GatherSwitcherWindow.topmostLevel { panel.level = GatherSwitcherWindow.topmostLevel }
             if panel.frame != frame && !panel.isDragging { panel.setFrame(frame, display: true) }
-            if !panel.isVisible { panel.orderFrontRegardless() }
+            if !panel.isDragging { panel.orderFrontRegardless() }
             rows[display.id] = row + 1
         }
     }
@@ -938,13 +942,22 @@ struct WindowGatherIssue: Identifiable {
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
+        panel.isMovable = false
+        panel.isMovableByWindowBackground = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.isReleasedWhenClosed = false
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        panel.contentView = FirstMouseHostingView(rootView: GatherSwitcherBarView(controller: self, groupID: id))
+        panel.level = GatherSwitcherWindow.topmostLevel
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.onHorizontalDrag = { [weak self] originX, finished in
+            self?.dragSwitcher(groupID: id, originX: originX, finished: finished)
+        }
+        panel.onResetPosition = { [weak self] in
+            self?.resetSwitcherPosition(groupID: id)
+        }
+        let hosting = FirstMouseHostingView(rootView: GatherSwitcherBarView(controller: self, groupID: id))
+        panel.contentView = GatherSwitcherContainerView(frame: NSRect(origin: .zero, size: frame.size), hostingView: hosting)
         switchers[id] = panel
         return panel
     }
@@ -955,10 +968,136 @@ private final class FirstMouseHostingView<Content: View>: NSHostingView<Content>
     override var mouseDownCanMoveWindow: Bool { false }
 }
 
+final class GatherSwitcherContainerView: NSView {
+    private let cornerRadius: CGFloat = 22
+
+    init(frame: NSRect, hostingView: NSView) {
+        super.init(frame: frame)
+        hostingView.frame = bounds
+        hostingView.autoresizingMask = [.width, .height]
+        addSubview(hostingView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Guarantee a real AppKit backing-store alpha (> 0.05 WindowServer threshold)
+        // across the entire capsule so clicks/drags never pass through to titlebars behind.
+        let path = NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius)
+        NSColor.windowBackgroundColor.withAlphaComponent(0.12).setFill()
+        path.fill()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        guard bounds.contains(local) else { return nil }
+        return super.hitTest(point) ?? self
+    }
+}
+
 final class GatherSwitcherWindow: NSPanel {
+    static let topmostLevel = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue - 1)
+    static let dragThreshold: CGFloat = 4
+    /// Allow the trailing destructive Menu button to open its NSMenu immediately on mouseDown.
+    static let trailingMenuPassthroughWidth: CGFloat = 42
+
+    private struct PointerSession {
+        let startMouseX: CGFloat
+        let startOriginX: CGFloat
+        var dragging = false
+    }
+
+    private var pointerSession: PointerSession?
     var isDragging = false
+    var onHorizontalDrag: ((CGFloat, Bool) -> Void)?
+    var onResetPosition: (() -> Void)?
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            orderFrontRegardless()
+            let localPoint = event.locationInWindow
+            if event.modifierFlags.contains(.control) || localPoint.x >= frame.width - Self.trailingMenuPassthroughWidth {
+                pointerSession = nil
+                super.sendEvent(event)
+                return
+            }
+
+            let hitView = contentView?.hitTest(localPoint)
+            let isBackgroundOrHandle = hitView == nil || hitView is GatherSwitcherContainerView || hitView is GatherDragHandleView || localPoint.x <= 32
+            if isBackgroundOrHandle && event.clickCount == 2 {
+                pointerSession = nil
+                isDragging = false
+                onResetPosition?()
+                return
+            }
+
+            pointerSession = PointerSession(
+                startMouseX: NSEvent.mouseLocation.x,
+                startOriginX: frame.minX
+            )
+            if let hitView, !hitView.acceptsFirstMouse(for: event), !isKeyWindow {
+                makeKey()
+            }
+            super.sendEvent(event)
+
+        case .leftMouseDragged:
+            guard var session = pointerSession else {
+                super.sendEvent(event)
+                return
+            }
+            let deltaX = NSEvent.mouseLocation.x - session.startMouseX
+            if session.dragging || abs(deltaX) >= Self.dragThreshold {
+                if !session.dragging {
+                    session.dragging = true
+                    pointerSession = session
+                    isDragging = true
+                    NSCursor.closedHand.push()
+                    if let cancelUp = NSEvent.mouseEvent(
+                        with: .leftMouseUp,
+                        location: NSPoint(x: -200, y: -200),
+                        modifierFlags: event.modifierFlags,
+                        timestamp: event.timestamp,
+                        windowNumber: windowNumber,
+                        context: nil,
+                        eventNumber: event.eventNumber,
+                        clickCount: 0,
+                        pressure: 0
+                    ) {
+                        super.sendEvent(cancelUp)
+                    }
+                }
+                onHorizontalDrag?(session.startOriginX + deltaX, false)
+            } else {
+                super.sendEvent(event)
+            }
+
+        case .leftMouseUp:
+            guard let session = pointerSession else {
+                super.sendEvent(event)
+                return
+            }
+            pointerSession = nil
+            if session.dragging {
+                NSCursor.pop()
+                isDragging = false
+                let finalDeltaX = NSEvent.mouseLocation.x - session.startMouseX
+                onHorizontalDrag?(session.startOriginX + finalDeltaX, true)
+            } else {
+                super.sendEvent(event)
+            }
+
+        default:
+            super.sendEvent(event)
+        }
+    }
 }
 
 private final class GatherStagePreviewWindow: NSWindow, NSWindowDelegate {
