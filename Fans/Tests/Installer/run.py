@@ -98,6 +98,7 @@ esac
 
     for kwargs in [dict(mode='remembered; exit 0'),dict(actor='0'),dict(actor='0501'),dict(actor='499'),
                    dict(client_hash='A'*40),dict(client_hash='a'*39+'\n'),
+                   dict(client_hash='cert-'+'A'*40),dict(client_hash='cert-123'),
                    dict(pins=['f'*64,old[1]]),dict(pins=[old[0],'f'*64])]:
         invoke(ok=False, **kwargs)
     assert not loaded.exists() and not target.exists() and not plist.exists()
@@ -127,6 +128,8 @@ esac
         invoke('administrator',ok=False)
     check('touchID')
     invoke('remembered',actor=str(int(uid)+1),ok=False)
+    invoke('touchID',client_hash='cert-'+'d'*40)
+    check('touchID', 'cert-'+'d'*40)
     invoke('remembered',client_hash='e'*40)
     check('remembered', 'e'*40)
     failure.touch()

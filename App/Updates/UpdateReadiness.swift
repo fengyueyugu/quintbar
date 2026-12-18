@@ -11,6 +11,7 @@ struct UpdateActivityState: Equatable, Sendable {
     var finderTransferActive: Bool = false
     var fanAuthorizationActive: Bool = false
     var powerSessionActive: Bool = false
+    var pluginSessionActive: Bool = false
     var configMigrationActive: Bool = false
     var workbenchFocused: Bool = false
 
@@ -26,6 +27,7 @@ struct UpdateActivityState: Equatable, Sendable {
         if finderTransferActive { reasons.append("Finder 文件传输正在进行") }
         if fanAuthorizationActive { reasons.append("风扇控制会话正在运行") }
         if powerSessionActive { reasons.append("请先恢复屏幕亮度，关闭合盖常驻并切回出行休眠") }
+        if pluginSessionActive { reasons.append("用户插件正在运行或播放提醒铃声") }
         if configMigrationActive { reasons.append("配置迁移事务正在进行") }
         if workbenchFocused { reasons.append("工作台窗口处于前台焦点") }
         return reasons

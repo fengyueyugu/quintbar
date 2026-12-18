@@ -89,17 +89,14 @@ def sha256(path):
     return h.hexdigest()
 
 def verifier(work):
-    # Use the locally installed GitHub CLI if it supports all policy checks.
-    for name in ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"]:
-        if not os.access(name, os.X_OK):
-            continue
-        help_text = subprocess.run([name, "attestation", "verify", "--help"], capture_output=True,
-                                   timeout=10, check=False).stdout
-        if all(flag in help_text for flag in [b"--source-ref", b"--source-digest", b"--deny-self-hosted-runners"]):
-            return name
+    # Never execute unverified `gh` binaries from user-writable directories (/opt/homebrew/bin, /usr/local/bin).
+    # Always extract a fresh private binary from the SHA-256-pinned official GitHub CLI release archive.
     arch = "arm64" if platform.machine() == "arm64" else "amd64"
     name = "gh_" + GH_VERSION + "_macOS_" + arch
+    CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
     archive = CACHE / (name + ".zip")
+    if archive.is_symlink():
+        raise ValueError("GitHub 验签工具缓存路径异常")
     if not archive.is_file() or sha256(archive) != CLI[arch]:
         local = work / "verifier.zip"
         fetch("https://github.com/cli/cli/releases/download/v" + GH_VERSION + "/" + name + ".zip",

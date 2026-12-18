@@ -22,6 +22,7 @@ enum RecentTests {
         check(!SleepBlockerScanner.matchesAgent(plist, label: "test.app", executable: "/tmp/other"), "mismatched executable")
         check(!SleepBlockerScanner.matchesAgent(["Label": "test.app"], label: "test.app"), "unverified service cannot be paused")
         check(!UpdateActivityState(powerSessionActive: true).isIdleForAutoInstall, "online updates must wait for power sessions")
+        check(!UpdateActivityState(pluginSessionActive: true).isIdleForAutoInstall, "online updates must wait for active user plugins or custom bells")
         let suite = "quintbar.recent.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }

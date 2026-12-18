@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import io
 from pathlib import Path
@@ -64,6 +65,31 @@ class SourceTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     u.unpack(payload, wd)
             self.assertFalse((wd / "other").exists())
+
+    def test_verifier_uses_only_pinned_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            cache = base / "cache"
+            work = base / "work"
+            cache.mkdir()
+            work.mkdir()
+            arch = "arm64" if u.platform.machine() == "arm64" else "amd64"
+            name = "gh_" + u.GH_VERSION + "_macOS_" + arch
+            fake_zip = cache / (name + ".zip")
+            with zipfile.ZipFile(fake_zip, "w") as z:
+                z.writestr(name + "/bin/gh", "#!/bin/sh\necho verified\n")
+            digest = hashlib.sha256(fake_zip.read_bytes()).hexdigest()
+            with patch.object(u, "CACHE", cache), patch.dict(u.CLI, {arch: digest}):
+                cli = Path(u.verifier(work))
+                self.assertEqual(cli.parent, work)
+                self.assertEqual(cli.stat().st_mode & 0o777, 0o700)
+            fake_zip.unlink()
+            target = base / "target.zip"
+            target.write_bytes(b"bad")
+            fake_zip.symlink_to(target)
+            with patch.object(u, "CACHE", cache):
+                with self.assertRaises(ValueError):
+                    u.verifier(work)
 
 if __name__ == "__main__":
     unittest.main()

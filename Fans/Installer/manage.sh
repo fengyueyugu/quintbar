@@ -21,6 +21,12 @@ valid_hex() {
     case "$1" in *[!a-f0-9]*) return 1 ;; esac
     [ "${#1}" -eq "$2" ]
 }
+valid_client() {
+    case "$1" in
+        cert-*) valid_hex "${1#cert-}" 40 ;;
+        *) valid_hex "$1" 40 ;;
+    esac
+}
 valid_mode() { [ "$1" = touchID ] || [ "$1" = remembered ]; }
 [ "$(/usr/bin/id -u)" = "$root_uid" ] || fail '安装风扇服务需要管理员授权。'
 [ "$#" = 6 ] || fail '安装参数数量不正确。'
@@ -28,7 +34,7 @@ mode=$1 owner=$2 client=$3 source_dir=$4 worker_sha=$5 service_sha=$6
 case "$owner" in ''|0*|*[!0-9]*) fail '用户编号无效。' ;; esac
 [ "${#owner}" -le 10 ] && [ "$owner" -ge 500 ] && [ "$owner" -le 2147483647 ] || fail '用户编号无效。'
 if [ "$mode" != administrator ]; then
-    valid_mode "$mode" && valid_hex "$client" 40 &&
+    valid_mode "$mode" && valid_client "$client" &&
         valid_hex "$worker_sha" 64 && valid_hex "$service_sha" 64 || fail '风扇服务安装参数无效。'
     case "$source_dir" in /*) ;; *) fail '风扇组件路径无效。' ;; esac
 fi
@@ -103,7 +109,7 @@ verify_existing() {
     [ -z "$extra" ] || return 1
     old_client=$(/usr/bin/plutil -extract ProgramArguments.2 raw -o - "$plist") || return 1
     old_mode=$(/usr/bin/plutil -extract ProgramArguments.3 raw -o - "$plist") || return 1
-    valid_hex "$old_client" 40 && valid_mode "$old_mode" || return 1
+    valid_client "$old_client" && valid_mode "$old_mode" || return 1
     old_worker=$(digest "$install/QuintBarFan") || return 1
     old_service=$(digest "$install/QuintBarFanService") || return 1
     manifest "$old_worker" "$old_service" "$old_client" "$old_mode" | /usr/bin/cmp -s - "$plist"

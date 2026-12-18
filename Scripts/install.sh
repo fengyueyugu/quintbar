@@ -24,7 +24,7 @@ fi
 [[ -d "$source_path" || ( -f "$source_path" && "$source_path" == *.zip ) ]] ||
     { echo "找不到构建产物，请先运行 ./build.sh" >&2; exit 1; }
 
-install_root="$HOME/Applications"
+install_root="${QUINTBAR_INSTALL_ROOT:-$HOME/Applications}"
 destination="$install_root/QuintBar.app"
 mkdir -p "$install_root"
 exec 9>>"$install_root/.quintbar-install.lock"

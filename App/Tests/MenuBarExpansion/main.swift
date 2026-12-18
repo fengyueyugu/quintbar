@@ -136,9 +136,6 @@ precondition(merged.compactMap(\.identifier) == ["first", "second", "third"])
 precondition(merged[1].alternate != nil && merged[0].alternate == nil)
 print("Menu host union and one-to-one deduplication passed")
 
-// Regression: lazy.compactMap(...).first could evaluate its transform twice.
-// Live AX reads can legitimately differ between those two calls, which used
-// to trap in MenuBarItems.statusElement. The explicit helper must read once.
 var transformCalls = 0
 let first = MenuBarItems.firstNonNil(in: [1]) { _ -> Int? in
     transformCalls += 1
@@ -148,3 +145,14 @@ precondition(first == 42 && transformCalls == 1)
 precondition(MenuBarItems.firstNonNil(in: [1, 2, 3]) { $0 == 2 ? "two" : nil } == "two")
 precondition(MenuBarItems.firstNonNil(in: [1, 2, 3]) { _ -> Int? in nil } == nil)
 print("Menu bar single-evaluation AX lookup regression passed")
+
+// Regression: CGEventTap hit check uses pure in-memory cached geometry without synchronous AX IPC.
+let arrowRect = CGRect(x: 2830, y: 1081, width: 18, height: 30)
+let cachedMap = [builtIn.id: arrowRect]
+precondition(MenuBarOverflowMonitor.cachedOverflowHit(
+    at: CGPoint(x: 2839, y: 1095), on: builtIn, cachedButtons: cachedMap) == arrowRect)
+precondition(MenuBarOverflowMonitor.cachedOverflowHit(
+    at: CGPoint(x: 3100, y: 1095), on: builtIn, cachedButtons: cachedMap) == nil)
+precondition(MenuBarOverflowMonitor.cachedOverflowHit(
+    at: CGPoint(x: 2839, y: 1095), on: external, cachedButtons: cachedMap) == nil)
+print("Menu bar overflow pure-memory CGEventTap hit check passed")

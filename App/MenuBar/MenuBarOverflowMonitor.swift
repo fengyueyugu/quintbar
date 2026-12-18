@@ -21,11 +21,29 @@ import ApplicationServices
     private var source: CFRunLoopSource?
     private var observers: [NSObjectProtocol] = []
     private var retryTask: Task<Void, Never>?
+    private var cacheRefreshTask: Task<Void, Never>?
+    private var cacheTimer: Timer?
+    private var cachedOverflowButtons: [String: CGRect] = [:]
     private var press: Press?
     private var generation = 0
     var onClick: ((MenuBarDisplay, CGRect) -> Void)?
 
     init(preferences: MenuBarPreferences) { self.preferences = preferences }
+
+    /// Pure in-memory geometry hit test for the synchronous `CGEventTap` callback (zero AX IPC).
+    nonisolated static func cachedOverflowHit(
+        at point: CGPoint,
+        on display: MenuBarDisplay,
+        cachedButtons: [String: CGRect]
+    ) -> CGRect? {
+        guard display.statusArea.contains(point),
+              let rect = cachedButtons[display.id],
+              rect.width > 1, rect.height > 1,
+              rect.insetBy(dx: -3, dy: -3).contains(point) else {
+            return nil
+        }
+        return rect
+    }
 
     func update() {
         retryTask?.cancel()
@@ -36,6 +54,8 @@ import ApplicationServices
             return
         }
         installObserversIfNeeded()
+        scheduleOverflowCacheRefresh(delayMilliseconds: 0)
+        ensureCacheTimer()
         if let tap, CFMachPortIsValid(tap) {
             if !CGEvent.tapIsEnabled(tap: tap) {
                 CGEvent.tapEnable(tap: tap, enable: true)
@@ -77,6 +97,11 @@ import ApplicationServices
     func stop() {
         retryTask?.cancel()
         retryTask = nil
+        cacheRefreshTask?.cancel()
+        cacheRefreshTask = nil
+        cacheTimer?.invalidate()
+        cacheTimer = nil
+        cachedOverflowButtons.removeAll()
         for token in observers { NSWorkspace.shared.notificationCenter.removeObserver(token) }
         observers.removeAll()
         teardownTap()
@@ -95,17 +120,68 @@ import ApplicationServices
         preferences.updateSystemOverflowInput(active: false)
     }
 
+    private func ensureCacheTimer() {
+        guard cacheTimer == nil else { return }
+        let timer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            Task { @MainActor in
+                self.scheduleOverflowCacheRefresh(delayMilliseconds: 0)
+            }
+        }
+        timer.tolerance = 1.0
+        cacheTimer = timer
+    }
+
+    private func scheduleOverflowCacheRefresh(delayMilliseconds: Int) {
+        cacheRefreshTask?.cancel()
+        let activeDisplays = preferences.displays.filter { preferences.settings(for: $0.id).replacesSystemOverflow }
+        guard !activeDisplays.isEmpty, AXIsProcessTrusted() else {
+            cachedOverflowButtons.removeAll()
+            return
+        }
+        let agentPID = NSRunningApplication.runningApplications(withBundleIdentifier: MenuBarItems.agentBundleID)
+            .first?.processIdentifier
+        guard let agentPID else {
+            cachedOverflowButtons.removeAll()
+            return
+        }
+        cacheRefreshTask = Task { [weak self] in
+            if delayMilliseconds > 0 {
+                do { try await Task.sleep(for: .milliseconds(delayMilliseconds)) } catch { return }
+            }
+            guard !Task.isCancelled else { return }
+            let next = await Task.detached(priority: .utility) {
+                MenuBarItems.overflowButtonFrames(on: activeDisplays, agent: agentPID)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.cachedOverflowButtons = next
+        }
+    }
+
     private func installObserversIfNeeded() {
         guard observers.isEmpty else { return }
         let center = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification,
-                     NSWorkspace.didLaunchApplicationNotification] {
+        for name in [
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification,
+            NSWorkspace.activeSpaceDidChangeNotification,
+            NSWorkspace.didLaunchApplicationNotification,
+            NSWorkspace.didTerminateApplicationNotification,
+        ] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-                if note.name == NSWorkspace.didLaunchApplicationNotification {
-                    guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                          let id = app.bundleIdentifier, MenuBarItems.systemHosts.contains(id) else { return }
+                Task { @MainActor in
+                    guard let self else { return }
+                    if note.name == NSWorkspace.didLaunchApplicationNotification,
+                       let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                       let id = app.bundleIdentifier, MenuBarItems.systemHosts.contains(id) {
+                        self.update()
+                    } else if note.name == NSWorkspace.didWakeNotification
+                                || note.name == NSWorkspace.sessionDidBecomeActiveNotification {
+                        self.update()
+                    } else {
+                        self.scheduleOverflowCacheRefresh(delayMilliseconds: 200)
+                    }
                 }
-                Task { @MainActor in self?.update() }
             })
         }
     }
@@ -124,11 +200,14 @@ import ApplicationServices
             generation &+= 1
             press = nil
             let point = event.location
+            guard let display = preferences.displays.first(where: { $0.statusArea.contains(point) }),
+                  preferences.settings(for: display.id).replacesSystemOverflow else { return false }
             guard event.flags.intersection(Self.modifiers).isEmpty,
-                  let display = preferences.displays.first(where: { $0.statusArea.contains(point) }),
-                  preferences.settings(for: display.id).replacesSystemOverflow,
-                  let agent = NSRunningApplication.runningApplications(withBundleIdentifier: MenuBarItems.agentBundleID).first,
-                  let rect = MenuBarItems.overflowHit(at: point, on: display, agent: agent.processIdentifier) else { return false }
+                  let rect = Self.cachedOverflowHit(at: point, on: display, cachedButtons: cachedOverflowButtons) else {
+                // Any click in the menu bar may add/remove or expand items; refresh geometry asynchronously.
+                scheduleOverflowCacheRefresh(delayMilliseconds: 180)
+                return false
+            }
             press = Press(display: display, point: point, button: rect, timestamp: event.timestamp)
             // The system can expand on mouse-down. Consume this event before
             // MenuBarAgent sees it and pair it with the corresponding release.
@@ -140,6 +219,7 @@ import ApplicationServices
         case .leftMouseUp:
             guard let current = press else { return false }
             press = nil
+            scheduleOverflowCacheRefresh(delayMilliseconds: 220)
             if !current.dragged, current.staysNear(event.location),
                event.flags.intersection(Self.modifiers).isEmpty,
                event.timestamp >= current.timestamp, event.timestamp - current.timestamp < 1_250_000_000 {

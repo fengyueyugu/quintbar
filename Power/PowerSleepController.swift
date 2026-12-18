@@ -50,7 +50,7 @@ final class PowerSleepController: ObservableObject {
         }
     }
 
-    let blackout = DisplayBlackoutController()
+    let blackout: DisplayBlackoutController
     let clamshell: ClamshellLeaseController
 
     private let defaults: UserDefaults
@@ -61,6 +61,7 @@ final class PowerSleepController: ObservableObject {
     private var pendingForceCheckTasks: [Int32: Task<Void, Never>] = [:]
     private var detailsTask: Task<Void, Never>?
     private static let suspendedKey = "power.suspendedAgents"
+    private static let clamshellOwnedKey = "power.clamshellOwnedByQuintBar"
     private var leaseTask: Task<Void, Never>?
     private var lastAC: Bool?
     private var pageVisible = false
@@ -70,10 +71,20 @@ final class PowerSleepController: ObservableObject {
         mode == .serverAwake || blackout.needsRestore || leaseTask != nil || clamshell.hasSession
     }
 
+    /// True when system-wide `SleepDisabled = 1` persists with no live QuintBar clamshell watchdog.
+    var needsSystemSleepRecovery: Bool {
+        !clamshell.hasSession && powerSnapshot.sleepDisabled == true
+    }
+
+    var strandedClamshellFromCrash: Bool {
+        needsSystemSleepRecovery && defaults.bool(forKey: Self.clamshellOwnedKey)
+    }
+
     var sleepIssue: String? {
         if clamshell.restoreDelayed { return "系统未能恢复休眠，正在重试。请先保持开盖。" }
         if clamshell.hasSession { return "合盖设置尚未恢复" }
-        if powerSnapshot.sleepDisabled == true { return "系统已禁用休眠，请检查电源设置" }
+        if strandedClamshellFromCrash { return "检测到上次异常关机遗留的合盖不休眠设置，请点击「恢复系统休眠」" }
+        if powerSnapshot.sleepDisabled == true { return "系统已禁用休眠，可点击「恢复系统休眠」还原" }
         if powerSnapshot.sleepDisabled == nil { return "暂时无法确认系统休眠开关" }
         if !scanSucceeded { return "无法读取休眠阻止项，请重新扫描" }
         return nil
@@ -94,9 +105,14 @@ final class PowerSleepController: ObservableObject {
         }
     }
 
-    init(defaults: UserDefaults = .standard, clamshell: ClamshellLeaseController? = nil) {
+    init(
+        defaults: UserDefaults = .standard,
+        clamshell: ClamshellLeaseController? = nil,
+        blackout: DisplayBlackoutController? = nil
+    ) {
         self.defaults = defaults
         self.clamshell = clamshell ?? ClamshellLeaseController()
+        self.blackout = blackout ?? DisplayBlackoutController()
         if let data = defaults.data(forKey: Self.suspendedKey),
            let saved = try? JSONDecoder().decode([SuspendedLaunchAgent].self, from: data) {
             suspendedAgents = saved
@@ -108,15 +124,30 @@ final class PowerSleepController: ObservableObject {
         let savedThreshold = defaults.integer(forKey: "power.lowBatteryThreshold")
         self.lowBatteryThreshold = savedThreshold >= 15 && savedThreshold <= 40 ? savedThreshold : 25
 
-        blackout.wakeMode = wakeMode
-        blackout.onRestoredByLocalKey = { [weak self] in
+        self.blackout.wakeMode = wakeMode
+        self.blackout.onRestoredByLocalKey = { [weak self] in
             self?.statusBanner = "检测到本地物理键盘唤醒，屏幕已恢复亮屏。"
             self?.statusIsWarning = false
         }
+        self.blackout.onFailure = { [weak self] message in self?.warn(message) }
 
-        blackout.onFailure = { [weak self] message in self?.warn(message) }
+        if let notice = self.blackout.lastNotice {
+            statusBanner = notice
+            statusIsWarning = self.blackout.needsRestore
+        }
+        reconcileClamshellReceipt()
         installPowerSourceObserver()
         scanBlockers()
+    }
+
+    private func reconcileClamshellReceipt() {
+        if powerSnapshot.sleepDisabled == false && !clamshell.hasSession {
+            if defaults.bool(forKey: Self.clamshellOwnedKey) {
+                defaults.removeObject(forKey: Self.clamshellOwnedKey)
+            }
+        } else if strandedClamshellFromCrash {
+            warn("检测到上次异常关机遗留的合盖不休眠设置（SleepDisabled=1），请点击「恢复系统休眠」避免装包发热。")
+        }
     }
 
     private func warn(_ message: String) {
@@ -146,6 +177,7 @@ final class PowerSleepController: ObservableObject {
             lastAC = nil
             let restored = blackout.restore()
             powerSnapshot = .current()
+            reconcileClamshellReceipt()
             if restored {
                 if clamshell.isActive { warn(clamshell.lastError ?? "合盖设置尚未恢复。") }
                 else { statusBanner = "已切回出行休眠，已释放 QuintBar 的常驻请求。" }
@@ -387,6 +419,25 @@ final class PowerSleepController: ObservableObject {
         clamshell.disable()
     }
 
+    func recoverStrandedSystemSleep() {
+        guard !stopped, !clamshell.hasSession else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let ok = await self.clamshell.restoreStrandedSystemSleep()
+            self.powerSnapshot = .current()
+            if ok && self.powerSnapshot.sleepDisabled != true {
+                self.defaults.removeObject(forKey: Self.clamshellOwnedKey)
+                self.statusIsWarning = false
+                self.statusBanner = "已恢复系统正常休眠设置（SleepDisabled = 0）。"
+            } else {
+                self.warn(self.clamshell.lastError ?? "未能恢复系统休眠开关，请重试。")
+            }
+            if self.mode == .travelSleep {
+                self.scanBlockers()
+            }
+        }
+    }
+
     func setClamshellKeepAwake(_ enabled: Bool) {
         if !enabled {
             cancelLease()
@@ -399,7 +450,7 @@ final class PowerSleepController: ObservableObject {
         refreshPowerSnapshot()
         guard !stopped, mode == .serverAwake, leaseTask == nil, !clamshell.hasSession else { return }
         guard powerSnapshot.sleepDisabled == false else {
-            warn("系统已禁用休眠或无法读取原设置，未更改合盖行为。")
+            warn("系统已禁用休眠或无法读取原设置，未更改合盖行为。可先切回出行休眠点击「恢复系统休眠」。")
             return
         }
         guard powerSnapshot.sourceKnown, powerSnapshot.hasBattery,
@@ -419,6 +470,7 @@ final class PowerSleepController: ObservableObject {
                 self.warn(self.clamshell.lastError ?? "未能确认合盖设置，已撤销请求。")
                 return
             }
+            self.defaults.set(true, forKey: Self.clamshellOwnedKey)
             self.statusBanner = "已启用合盖不休眠，守护进程正在运行。"
             self.statusIsWarning = false
         }
@@ -472,6 +524,7 @@ final class PowerSleepController: ObservableObject {
 
     func refreshPowerSnapshot() {
         powerSnapshot = PowerSourceSnapshot.current()
+        reconcileClamshellReceipt()
         evaluateSafetyFallback()
     }
 

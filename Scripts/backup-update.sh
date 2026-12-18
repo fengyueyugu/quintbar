@@ -19,7 +19,13 @@ if [[ ! -f "$zip" ]]; then
 fi
 ditto -x -k "$source_zip" "$temp/check"
 restored="$temp/check/$(basename "$old")"
-codesign --verify --deep --strict "$restored"
+if ! verify_err=$(codesign --verify --deep --strict "$restored" 2>&1); then
+    old_bid=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$restored/Contents/Info.plist" 2>/dev/null || true)
+    if [[ "$old_bid" != "local.quintbar.app" || "$verify_err" != *"CSSMERR_TP_NOT_TRUSTED"* ]]; then
+        printf '%s\n' "$verify_err" >&2
+        exit 1
+    fi
+fi
 [[ "$(hash_of "$restored")" == "$previous_hash" ]] || { echo '备份签名与安装版不一致，停止替换。' >&2; exit 1; }
 if [[ "$source_zip" != "$zip" ]]; then mv "$source_zip" "$zip"; fi
 printf '已核验旧版签名备份 %s\n' "$zip"

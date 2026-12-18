@@ -195,6 +195,7 @@ enum WorkbenchRoute: Equatable {
                 finderTransferActive: FinderIntegration.shared.activeID != nil,
                 fanAuthorizationActive: FanController.shared.busy || FanController.shared.mayStop,
                 powerSessionActive: self.powerSleep.hasActiveSession,
+                pluginSessionActive: self.plugins.hasActiveSessionOrPlayback,
                 configMigrationActive: self.isMigratingConfiguration,
                 workbenchFocused: self.workbenchFocusedProvider?() ?? false
             )
@@ -557,8 +558,32 @@ enum WorkbenchRoute: Equatable {
     }
 
     @Published var signingCertificateTrusted = true
+
+    /// Returns the bundled signing certificate URL only when it actually signed the running executable.
+    /// Ad-hoc or `local-signing.py` builds never prompt the user to trust an unrelated certificate.
+    private nonisolated static func activeBundledSigningCertificateURL() -> URL? {
+        guard let url = Bundle.main.url(forResource: "QuintBarSigning", withExtension: "cer"),
+              let bundledDER = try? Data(contentsOf: url),
+              SecCertificateCreateWithData(nil, bundledDER as CFData) != nil else {
+            return nil
+        }
+        var selfCode: SecCode?
+        var staticCode: SecStaticCode?
+        var signingInfo: CFDictionary?
+        guard SecCodeCopySelf([], &selfCode) == errSecSuccess, let selfCode,
+              SecCodeCopyStaticCode(selfCode, [], &staticCode) == errSecSuccess, let staticCode,
+              SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &signingInfo) == errSecSuccess,
+              let info = signingInfo as? [String: Any],
+              let certs = info[kSecCodeInfoCertificates as String] as? [SecCertificate],
+              let leaf = certs.first else {
+            return nil
+        }
+        let leafDER = SecCertificateCopyData(leaf) as Data
+        return leafDER == bundledDER ? url : nil
+    }
+
     var hasBundledSigningCertificate: Bool {
-        Bundle.main.url(forResource: "QuintBarSigning", withExtension: "cer") != nil
+        Self.activeBundledSigningCertificateURL() != nil
     }
 
     private nonisolated static func evaluateBundledCertificateTrust(_ url: URL) -> Bool {
@@ -566,15 +591,16 @@ enum WorkbenchRoute: Equatable {
               let cert = SecCertificateCreateWithData(nil, data as CFData) else {
             return true
         }
+        let policy = SecPolicyCreateWithProperties(kSecPolicyAppleCodeSigning, nil)
         var trust: SecTrust?
-        let status = SecTrustCreateWithCertificates(cert, SecPolicyCreateBasicX509(), &trust)
+        let status = SecTrustCreateWithCertificates(cert, policy, &trust)
         guard status == errSecSuccess, let trust else { return false }
         var error: CFError?
         return SecTrustEvaluateWithError(trust, &error)
     }
 
     func refreshSigningCertificateTrust(force: Bool = false) {
-        guard let url = Bundle.main.url(forResource: "QuintBarSigning", withExtension: "cer") else {
+        guard let url = Self.activeBundledSigningCertificateURL() else {
             if !signingCertificateTrusted { signingCertificateTrusted = true }
             return
         }
@@ -599,17 +625,20 @@ enum WorkbenchRoute: Equatable {
     }
 
     func trustBundledSigningCertificate() {
-        guard let certURL = Bundle.main.url(forResource: "QuintBarSigning", withExtension: "cer") else {
-            permissionResetMessage = "未找到内置签名证书。"
+        guard let certURL = Self.activeBundledSigningCertificateURL() else {
+            permissionResetMessage = "当前构建未使用内置开发者证书，无需导入。"
             return
         }
-        permissionResetMessage = "请在系统弹窗中验证密码或触控 ID 以信任开发者证书…"
+        permissionResetMessage = "请在系统弹窗中验证密码或触控 ID 以信任代码签名证书…"
         let keychainPath = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Keychains/login.keychain-db").path
         Task.detached {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-            process.arguments = ["add-trusted-cert", "-d", "-r", "trustRoot", "-k", keychainPath, certURL.path]
+            process.arguments = [
+                "add-trusted-cert", "-d", "-r", "trustRoot",
+                "-p", "codeSign", "-k", keychainPath, certURL.path
+            ]
             var succeeded = false
             do {
                 try process.run()
@@ -628,7 +657,7 @@ enum WorkbenchRoute: Equatable {
                 FinderBridge.invalidateCachedPeer()
                 #endif
                 if didSucceed && isTrustedNow {
-                    self.permissionResetMessage = "已信任开发者证书，后续版本更新将自动保留授权。"
+                    self.permissionResetMessage = "已按代码签名策略信任开发者证书，后续版本更新将自动保留授权。"
                 } else if didSucceed {
                     self.permissionResetMessage = "证书已导入，请重新检查确认信任状态。"
                 } else {

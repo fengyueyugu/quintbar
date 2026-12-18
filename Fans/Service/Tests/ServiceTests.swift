@@ -14,9 +14,12 @@ import Foundation
         for uid in ["0", "-1", "4294967295", "123;456"] {
             precondition(access(uid, hash, "touchID") == nil)
         }
-        for pin in ["", hash + "a", String(hash.dropLast()), hash.uppercased(), String(repeating: "z", count: 40)] {
+        for pin in ["", hash + "a", String(hash.dropLast()), hash.uppercased(), String(repeating: "z", count: 40),
+                    "cert-", "cert-" + hash.uppercased(), "cert-" + String(hash.dropLast())] {
             precondition(access(owner, pin, "touchID") == nil)
         }
+        let certPolicy = access(owner, "cert-" + hash, "remembered")!
+        precondition(certPolicy.requirement == "identifier \"local.quintbar.app\" and certificate leaf = H\"\(hash)\"")
         let policy = access(owner, hash, "touchID")!
         precondition(policy.allows(peer: geteuid(), console: geteuid()))
         precondition(!policy.allows(peer: geteuid(), console: nil))

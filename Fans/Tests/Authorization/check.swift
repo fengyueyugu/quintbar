@@ -40,6 +40,19 @@ final class MockServer: NSObject, NSXPCListenerDelegate, FanServiceProtocol {
         precondition(FanAuthorizationState().mode == .administrator)
         precondition(mode(good) == .touchID)
         precondition(mode([service, "501", hash, "remembered"]) == .remembered)
+        let certPin = "cert-" + hash
+        precondition(FanAuthorizationState.installed(
+            arguments: [service, "501", certPin, "touchID"],
+            client: String(repeating: "f", count: 40),
+            certificatePin: certPin,
+            uid: 501,
+            disabled: false).mode == .touchID, "certificate continuity pin survives patch build CDHash rotation")
+        precondition(FanAuthorizationState.installed(
+            arguments: [service, "501", certPin, "touchID"],
+            client: hash,
+            certificatePin: nil,
+            uid: 501,
+            disabled: false).mode == .administrator, "ad-hoc build cannot match certificate pin")
         precondition(mode(good, disabled: true) == .administrator)
         for bad in [[], good + ["extra"], ["/tmp/bad", "501", hash, "remembered"],
                     [service, "502", hash, "remembered"], [service, "501", "stale", "remembered"],

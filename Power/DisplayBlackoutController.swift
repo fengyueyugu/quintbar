@@ -6,10 +6,17 @@ import Foundation
 /// Controls physical built-in display blackout (backlight = 0%) so remote desktop
 /// tools (ToDesk / OPPO Connect / VNC) keep rendering normally while the physical
 /// MacBook screen stays completely dark until awakened by the local physical keyboard.
+/// Persists the pre-blackout brightness on disk (`0600`) so an abnormal exit or crash
+/// automatically restores a visible backlight level on the next launch.
 @MainActor
 final class DisplayBlackoutController: ObservableObject {
     typealias GetBrightnessFn = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
     typealias SetBrightnessFn = @convention(c) (CGDirectDisplayID, Float) -> Int32
+
+    private struct PersistedSession: Codable {
+        let levels: [String: Float]
+        let createdAt: Date
+    }
 
     @Published private(set) var isBlackedOut = false
     @Published private(set) var isSupported = false
@@ -27,26 +34,41 @@ final class DisplayBlackoutController: ObservableObject {
     private var setBrightness: ((CGDirectDisplayID, Float) -> Int32)?
     private var displayIDs: (() -> [CGDirectDisplayID])?
     private var startMonitor: (() -> Bool)?
+    private let persistenceURL: URL?
     private var savedBrightness: [CGDirectDisplayID: Float] = [:]
     private var keepDarkTimer: Timer?
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var recentEscapeTimes: [TimeInterval] = []
 
-    init() {
+    nonisolated static var defaultPersistenceURL: URL {
+        URL.applicationSupportDirectory
+            .appendingPathComponent("QuintBar", isDirectory: true)
+            .appendingPathComponent("PowerLeases", isDirectory: true)
+            .appendingPathComponent("blackout-session.json", isDirectory: false)
+    }
+
+    init(persistenceURL: URL? = DisplayBlackoutController.defaultPersistenceURL) {
+        self.persistenceURL = persistenceURL
         loadDisplayServices()
         refreshDisplayTopology()
+        if isSupported {
+            _ = recoverFromCrashIfNeeded()
+        }
     }
 
     init(displays: @escaping () -> [CGDirectDisplayID],
          read: @escaping (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32,
          write: @escaping (CGDirectDisplayID, Float) -> Int32,
-         monitor: @escaping () -> Bool) {
-        displayIDs = displays
-        getBrightness = read
-        setBrightness = write
-        startMonitor = monitor
-        isSupported = true
+         monitor: @escaping () -> Bool,
+         persistenceURL: URL? = nil) {
+        self.displayIDs = displays
+        self.getBrightness = read
+        self.setBrightness = write
+        self.startMonitor = monitor
+        self.persistenceURL = persistenceURL
+        self.isSupported = true
+        _ = recoverFromCrashIfNeeded()
     }
 
     private func loadDisplayServices() {
@@ -63,6 +85,109 @@ final class DisplayBlackoutController: ObservableObject {
             isSupported = true
         } else {
             isSupported = false
+        }
+    }
+
+    private func persistSavedBrightness(_ levels: [CGDirectDisplayID: Float]) {
+        guard let url = persistenceURL else { return }
+        let fm = FileManager.default
+        let dir = url.deletingLastPathComponent()
+        do {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            var dirStat = stat()
+            guard lstat(dir.path, &dirStat) == 0,
+                  (dirStat.st_mode & S_IFMT) == S_IFDIR,
+                  dirStat.st_uid == getuid() else { return }
+            var encodedMap: [String: Float] = [:]
+            for (id, val) in levels where val.isFinite && val > 0 && val <= 1 {
+                encodedMap[String(id)] = val
+            }
+            let data = try JSONEncoder().encode(PersistedSession(levels: encodedMap, createdAt: Date()))
+            let temp = dir.appendingPathComponent(".blackout-\(UUID().uuidString).tmp", isDirectory: false)
+            let fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard fd >= 0 else { return }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            try handle.write(contentsOf: data)
+            try handle.close()
+            if rename(temp.path, url.path) != 0 {
+                try? fm.removeItem(at: temp)
+            }
+        } catch {
+            return
+        }
+    }
+
+    private func loadPersistedBrightness() -> [CGDirectDisplayID: Float]? {
+        guard let url = persistenceURL else { return nil }
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0,
+              (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_uid == getuid(),
+              info.st_size > 0,
+              info.st_size <= 16_384,
+              let data = try? handle.read(upToCount: 16_385),
+              data.count == info.st_size,
+              let record = try? JSONDecoder().decode(PersistedSession.self, from: data) else {
+            return nil
+        }
+        var parsed: [CGDirectDisplayID: Float] = [:]
+        for (rawID, val) in record.levels {
+            if let id = UInt32(rawID), val.isFinite, val > 0, val <= 1 {
+                parsed[id] = max(0.10, min(1.0, val))
+            }
+        }
+        return parsed.isEmpty ? nil : parsed
+    }
+
+    private func clearPersistedBrightness() {
+        guard let url = persistenceURL else { return }
+        _ = unlink(url.path)
+    }
+
+    /// Restores built-in displays left at near-zero brightness after an abnormal process exit.
+    @discardableResult
+    func recoverFromCrashIfNeeded() -> Bool {
+        guard isSupported, let getBrightness, let setBrightness,
+              let persisted = loadPersistedBrightness() else {
+            return false
+        }
+        let builtins = builtinDisplayIDs()
+        guard !builtins.isEmpty else { return false }
+
+        var remaining: [CGDirectDisplayID: Float] = [:]
+        var restoredAny = false
+        for id in builtins {
+            var current: Float = 1
+            let target = persisted[id] ?? persisted.values.first ?? 0.5
+            guard getBrightness(id, &current) == 0, current.isFinite else {
+                remaining[id] = target
+                continue
+            }
+            if current <= 0.02 {
+                var after: Float = 0
+                if setBrightness(id, target) == 0, getBrightness(id, &after) == 0, after > 0.02 {
+                    restoredAny = true
+                } else {
+                    remaining[id] = target
+                }
+            }
+        }
+
+        if remaining.isEmpty {
+            clearPersistedBrightness()
+            if restoredAny {
+                lastNotice = "检测到上次黑屏会话异常退出，已自动恢复内建屏原亮度。"
+            }
+            return restoredAny
+        } else {
+            savedBrightness = remaining
+            let message = "检测到上次黑屏会话尚未恢复亮度，请点击「恢复亮屏」或按亮度键调亮。"
+            lastNotice = message
+            return false
         }
     }
 
@@ -99,6 +224,9 @@ final class DisplayBlackoutController: ObservableObject {
         }
 
         if isBlackedOut { return true }
+        if !needsRestore {
+            _ = recoverFromCrashIfNeeded()
+        }
         guard !needsRestore else {
             lastNotice = "上次的屏幕亮度尚未恢复，请先重试恢复亮屏。"
             return false
@@ -117,6 +245,7 @@ final class DisplayBlackoutController: ObservableObject {
             return false
         }
         savedBrightness = original
+        persistSavedBrightness(original)
         for id in builtins {
             var readback: Float = 1
             guard setBrightness(id, 0) == 0, getBrightness(id, &readback) == 0, abs(readback) <= 0.005 else {
@@ -158,11 +287,13 @@ final class DisplayBlackoutController: ObservableObject {
             }
         }
         guard !needsRestore else {
+            persistSavedBrightness(savedBrightness)
             let message = "未能恢复内建屏原亮度，请用亮度键调亮，或点击「恢复亮屏」重试。"
             lastNotice = message
             onFailure?(message)
             return false
         }
+        clearPersistedBrightness()
         if triggeredByLocalKey && wasBlackedOut {
             lastNotice = "检测到本地按键，内建屏已恢复亮屏。"
             onRestoredByLocalKey?()

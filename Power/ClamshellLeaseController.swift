@@ -1,6 +1,9 @@
+import Darwin
 import Foundation
 
 /// The detached watchdog owns the system change. Only the app removes its user-owned lease.
+/// Leases are stored in Application Support rather than `$TMPDIR` so macOS `dirhelper`
+/// never reaps an active multi-day server lease after 72 hours.
 @MainActor
 final class ClamshellLeaseController: ObservableObject {
     @Published private(set) var isActive = false
@@ -8,6 +11,7 @@ final class ClamshellLeaseController: ObservableObject {
     @Published private(set) var lastError: String?
 
     private var leaseFileURL: URL?
+    private let leaseDirectory: URL
     private static let lockPath = "/private/var/run/local.quintbar.clamshell.lock"
     var isRestoring: Bool {
         !isActive && FileManager.default.fileExists(atPath: Self.lockPath)
@@ -16,8 +20,49 @@ final class ClamshellLeaseController: ObservableObject {
     var hasSession: Bool { isBusy || isActive || leaseFileURL != nil || isRestoring }
     private let authorize: ((String) async -> Bool)?
 
-    init(authorize: ((String) async -> Bool)? = nil) {
+    nonisolated static var defaultLeaseDirectory: URL {
+        URL.applicationSupportDirectory
+            .appendingPathComponent("QuintBar", isDirectory: true)
+            .appendingPathComponent("PowerLeases", isDirectory: true)
+    }
+
+    init(leaseDirectory: URL? = nil, authorize: ((String) async -> Bool)? = nil) {
+        self.leaseDirectory = leaseDirectory ?? Self.defaultLeaseDirectory
         self.authorize = authorize
+        pruneStaleLeaseFiles()
+    }
+
+    private func prepareLeaseDirectory() throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: leaseDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        var info = stat()
+        guard lstat(leaseDirectory.path, &info) == 0,
+              (info.st_mode & S_IFMT) == S_IFDIR,
+              info.st_uid == getuid() else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        if info.st_mode & 0o777 != 0o700 {
+            try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: leaseDirectory.path)
+        }
+    }
+
+    private func pruneStaleLeaseFiles() {
+        let fm = FileManager.default
+        guard !fm.fileExists(atPath: Self.lockPath),
+              let files = try? fm.contentsOfDirectory(at: leaseDirectory, includingPropertiesForKeys: nil) else {
+            return
+        }
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        for file in files where file.lastPathComponent.hasPrefix("quintbar-clamshell-") && file.pathExtension == "lease" {
+            if let text = try? String(contentsOf: file, encoding: .utf8),
+               text.hasPrefix("active:"),
+               let rawPID = Int32(text.dropFirst("active:".count).trimmingCharacters(in: .whitespacesAndNewlines)),
+               rawPID != myPID,
+               Darwin.kill(rawPID, 0) == 0 || errno != ESRCH {
+                continue
+            }
+            try? fm.removeItem(at: file)
+        }
     }
 
     func enable() async -> Bool {
@@ -31,15 +76,18 @@ final class ClamshellLeaseController: ObservableObject {
         lastError = nil
 
         let token = UUID().uuidString
-        let fileURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("quintbar-clamshell-\(token).lease", isDirectory: false)
         let pid = ProcessInfo.processInfo.processIdentifier
-
+        let fileURL: URL
         do {
-            try "active:\(pid)\n".write(to: fileURL, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+            try prepareLeaseDirectory()
+            pruneStaleLeaseFiles()
+            fileURL = leaseDirectory.appendingPathComponent("quintbar-clamshell-\(token).lease", isDirectory: false)
+            let fd = open(fileURL.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard fd >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            try handle.write(contentsOf: Data("active:\(pid)\n".utf8))
+            try handle.close()
         } catch {
-            try? FileManager.default.removeItem(at: fileURL)
             lastError = "无法创建合盖租约文件：\(error.localizedDescription)"
             return false
         }
@@ -69,6 +117,31 @@ final class ClamshellLeaseController: ObservableObject {
         }
         isActive = false
         return true
+    }
+
+    /// Recovers a persistent `SleepDisabled = 1` left behind by an unclean power loss or kernel panic
+    /// when no live clamshell watchdog owns `/private/var/run/local.quintbar.clamshell.lock`.
+    func restoreStrandedSystemSleep() async -> Bool {
+        guard !isActive, !isBusy, !isRestoring else {
+            lastError = "当前已有合盖看门狗正在运行或恢复，请稍候。"
+            return false
+        }
+        isBusy = true
+        defer { isBusy = false }
+        lastError = nil
+        let ok = await runPrivileged(shellCommand: Self.recoveryCommand())
+        if !ok && lastError == nil {
+            lastError = "未能恢复系统休眠开关，请重试。"
+        }
+        return ok
+    }
+
+    static func recoveryCommand() -> String {
+        """
+        [ ! -e '\(Self.lockPath)' ] && [ ! -L '\(Self.lockPath)' ] || exit 1
+        /usr/bin/pmset -a disablesleep 0 || exit 1
+        [ "$(/usr/bin/pmset -g | /usr/bin/awk '$1=="SleepDisabled" { print $2; exit }')" = 0 ]
+        """
     }
 
     // The parent waits for an acknowledgement from the live watchdog. A failed
@@ -144,7 +217,7 @@ final class ClamshellLeaseController: ObservableObject {
                     Task { @MainActor in
                         if !success {
                             if let errMsg, errMsg.contains("-128") || errMsg.contains("User canceled") {
-                                self.lastError = "已取消管理员授权，未启用合盖不休眠。"
+                                self.lastError = "已取消管理员授权，未更改系统休眠设置。"
                             } else {
                                 self.lastError = errMsg?.isEmpty == false ? errMsg : "管理员授权失败。"
                             }

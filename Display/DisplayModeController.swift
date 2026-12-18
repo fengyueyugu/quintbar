@@ -217,32 +217,28 @@ final class DisplayModeController: ObservableObject {
             let targetURL = overrideURL(for: preset)
             let currentData = fileManager.contents(atPath: targetURL.path)
 
-            if currentData != document.data {
+            if currentData == nil || !DisplayOverrideDocument.isManaged(currentData!, for: preset) {
                 if let currentData {
                     let backup = backupURL(for: preset)
                     if !fileManager.fileExists(atPath: backup.path) {
-                        try fileManager.createDirectory(
-                            at: backup.deletingLastPathComponent(), withIntermediateDirectories: true)
-                        try currentData.write(to: backup, options: .atomic)
+                        try DisplayOverrideStaging.writePrivateBackup(currentData, to: backup)
                     }
                 }
-                let temporaryURL = fileManager.temporaryDirectory
-                    .appendingPathComponent("quintbar-display-override-\(UUID().uuidString).plist")
-                try document.data.write(to: temporaryURL, options: .atomic)
-                defer { try? fileManager.removeItem(at: temporaryURL) }
-
-                let command = [
-                    "/bin/mkdir -p \(Self.shellQuote(targetURL.deletingLastPathComponent().path))",
-                    "/bin/cp \(Self.shellQuote(temporaryURL.path)) \(Self.shellQuote(targetURL.path))",
-                    "/usr/sbin/chown root:wheel \(Self.shellQuote(targetURL.path))",
-                    "/bin/chmod 644 \(Self.shellQuote(targetURL.path))",
-                ].joined(separator: " && ")
-                try await Self.runAdministratorCommand(
-                    command,
-                    prompt: "QuintBar 需要管理员权限来安装显示器清晰放大配置。")
+                let digest = DisplayOverrideStaging.sha256Hex(document.data)
+                try await Self.runPrivilegedOverride(
+                    prompt: "QuintBar 需要管理员权限来安装显示器清晰放大配置。",
+                    arguments: [
+                        "write",
+                        overrideRoot.path,
+                        preset.vendorDirectoryName,
+                        preset.productFileName,
+                        document.data.base64EncodedString(),
+                        digest,
+                    ])
             }
 
-            guard let installed = fileManager.contents(atPath: targetURL.path), installed == document.data else {
+            guard let installed = fileManager.contents(atPath: targetURL.path),
+                  DisplayOverrideDocument.isManaged(installed, for: preset) else {
                 errorMessage = "系统覆盖写入后的校验失败，没有切换显示模式。"
                 refresh()
                 return
@@ -282,20 +278,30 @@ final class DisplayModeController: ObservableObject {
 
         do {
             let backup = backupURL(for: preset)
-            let command: String
-            if fileManager.fileExists(atPath: backup.path) {
-                command = [
-                    "/bin/cp \(Self.shellQuote(backup.path)) \(Self.shellQuote(targetURL.path))",
-                    "/usr/sbin/chown root:wheel \(Self.shellQuote(targetURL.path))",
-                    "/bin/chmod 644 \(Self.shellQuote(targetURL.path))",
-                ].joined(separator: " && ")
+            let hasBackup = fileManager.fileExists(atPath: backup.path)
+            let args: [String]
+            if hasBackup {
+                let verifiedBackup = try DisplayOverrideStaging.readVerifiedBackup(at: backup)
+                args = [
+                    "write",
+                    overrideRoot.path,
+                    preset.vendorDirectoryName,
+                    preset.productFileName,
+                    verifiedBackup.base64EncodedString(),
+                    DisplayOverrideStaging.sha256Hex(verifiedBackup),
+                ]
             } else {
-                command = "/bin/rm -f \(Self.shellQuote(targetURL.path))"
+                args = [
+                    "remove",
+                    overrideRoot.path,
+                    preset.vendorDirectoryName,
+                    preset.productFileName,
+                ]
             }
-            try await Self.runAdministratorCommand(
-                command,
-                prompt: "QuintBar 需要管理员权限来还原显示器系统配置。")
-            if fileManager.fileExists(atPath: backup.path) {
+            try await Self.runPrivilegedOverride(
+                prompt: "QuintBar 需要管理员权限来还原显示器系统配置。",
+                arguments: args)
+            if hasBackup {
                 try? fileManager.removeItem(at: backup)
             }
             needsRestart = true
@@ -313,26 +319,13 @@ final class DisplayModeController: ObservableObject {
             .appendingPathComponent(preset.productFileName, isDirectory: false)
     }
 
-    private static func shellQuote(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
-    private static func runAdministratorCommand(_ command: String, prompt: String) async throws {
-        let escaped = command
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\n", with: "\\n")
-        let escapedPrompt = prompt
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\n", with: "\\n")
-        let script = "do shell script \"\(escaped)\" with administrator privileges with prompt \"\(escapedPrompt)\""
-
+    private static func runPrivilegedOverride(prompt: String, arguments: [String]) async throws {
+        let allInputs = [DisplayOverrideStaging.privilegedScript, prompt] + arguments
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-                process.arguments = ["-e", script]
+                process.arguments = ["-e", DisplayOverrideStaging.administrationScript] + allInputs
                 let errorPipe = Pipe()
                 process.standardOutput = FileHandle.nullDevice
                 process.standardError = errorPipe

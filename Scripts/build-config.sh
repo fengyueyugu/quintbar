@@ -117,22 +117,35 @@ quintbar_configure_build() {
 
     # 2. Detect optional toolchain dependencies & resolve feature flags.
     quintbar_detect_rust
+    local prebuilt_gesture_lib="$PWD/build/gesture-core-macos-${req_min}/release/libgesture_recognizer.a"
+    local prebuilt_gesture_fresh=0
+    if [[ -f "$prebuilt_gesture_lib" ]]; then
+        local stale_rs
+        stale_rs=$(find Gestures/Core/Cargo.toml Gestures/Core/Cargo.lock Gestures/Core/src -newer "$prebuilt_gesture_lib" 2>/dev/null | head -n 1 || true)
+        if [[ -z "$stale_rs" ]]; then
+            prebuilt_gesture_fresh=1
+        fi
+    fi
+
     QUINTBAR_ENABLE_GESTURES=1
     QUINTBAR_GESTURES_REASON=""
     if [[ "$gestures_mode" == "off" ]]; then
         QUINTBAR_ENABLE_GESTURES=0
         QUINTBAR_GESTURES_REASON="构建参数 --without-gestures 已显式禁用"
     elif [[ "$QUINTBAR_RUST_OK" != "1" ]]; then
-        if [[ "$gestures_mode" == "on" || "$strict" == "1" ]]; then
+        if [[ "$prebuilt_gesture_fresh" == "1" && "$gestures_mode" != "on" && "$strict" != "1" ]]; then
+            QUINTBAR_RUST_VERSION="预编译静态库缓存"
+        elif [[ "$gestures_mode" == "on" || "$strict" == "1" ]]; then
             echo "错误：构建触控板手势识别器需要 Rust 1.85+ 与 Cargo（当前：${QUINTBAR_RUST_VERSION:-未安装}）。" >&2
             echo "提示：安装 Rust 1.85+，或使用 ./build.sh --without-gestures 跳过手势模块构建。" >&2
             return 1
-        fi
-        QUINTBAR_ENABLE_GESTURES=0
-        if [[ -n "$QUINTBAR_RUST_VERSION" ]]; then
-            QUINTBAR_GESTURES_REASON="本机 Rust 版本为 ${QUINTBAR_RUST_VERSION}（需要 >= 1.85），已自动禁用触控板手势模块"
         else
-            QUINTBAR_GESTURES_REASON="未检测到 Rust/Cargo 工具链，已自动禁用触控板手势模块"
+            QUINTBAR_ENABLE_GESTURES=0
+            if [[ -n "$QUINTBAR_RUST_VERSION" ]]; then
+                QUINTBAR_GESTURES_REASON="本机 Rust 版本为 ${QUINTBAR_RUST_VERSION}（需要 >= 1.85），已自动禁用触控板手势模块"
+            else
+                QUINTBAR_GESTURES_REASON="未检测到 Rust/Cargo 工具链，已自动禁用触控板手势模块"
+            fi
         fi
     fi
 
@@ -160,6 +173,27 @@ quintbar_configure_build() {
     if (( sdk_major >= 15 )); then QUINTBAR_SWIFT_COMPAT_FLAGS+=("-D" "QUINTBAR_SDK_MACOS_15"); fi
     if (( sdk_major >= 26 )); then QUINTBAR_SWIFT_COMPAT_FLAGS+=("-D" "QUINTBAR_SDK_MACOS_26"); fi
     if (( sdk_major >= 27 )); then QUINTBAR_SWIFT_COMPAT_FLAGS+=("-D" "QUINTBAR_SDK_MACOS_27"); fi
+
+    # CommandLineTools 27.x omits libSwiftUIMacros.dylib while shipping sibling MacOSX26*.sdk.
+    local swiftc_bin real_major
+    real_major="${real_sdk%%.*}"
+    swiftc_bin=$(xcrun --find swiftc 2>/dev/null || true)
+    if [[ "$real_major" =~ ^[0-9]+$ ]] && (( real_major >= 27 )) && [[ -n "$swiftc_bin" ]]; then
+        local macro_plugin="$(dirname "$swiftc_bin")/../lib/swift/host/plugins/libSwiftUIMacros.dylib"
+        if [[ ! -f "$macro_plugin" ]]; then
+            local sdk_path sdk_parent sibling_26
+            sdk_path=$(xcrun --show-sdk-path --sdk macosx 2>/dev/null || true)
+            sdk_parent=$(dirname "${sdk_path:-/nonexistent}")
+            sibling_26=$(ls -d "$sdk_parent"/MacOSX26*.sdk 2>/dev/null | sort -V | tail -n 1 || true)
+            if [[ -d "$sibling_26/System/Library/Frameworks/SwiftUI.framework" && -d "$sibling_26/System/Library/Frameworks/SwiftUICore.framework" ]]; then
+                local shim_dir="$PWD/build/.swiftui-clt-shim"
+                mkdir -p "$shim_dir"
+                ln -sfn "$sibling_26/System/Library/Frameworks/SwiftUI.framework" "$shim_dir/SwiftUI.framework"
+                ln -sfn "$sibling_26/System/Library/Frameworks/SwiftUICore.framework" "$shim_dir/SwiftUICore.framework"
+                QUINTBAR_SWIFT_COMPAT_FLAGS+=("-F" "$shim_dir")
+            fi
+        fi
+    fi
 
     if [[ "$QUINTBAR_ENABLE_GESTURES" == "0" ]]; then QUINTBAR_SWIFT_COMPAT_FLAGS+=("-D" "QUINTBAR_DISABLE_GESTURES"); fi
     if [[ "$QUINTBAR_ENABLE_FANS" == "0" ]]; then QUINTBAR_SWIFT_COMPAT_FLAGS+=("-D" "QUINTBAR_DISABLE_FANS"); fi

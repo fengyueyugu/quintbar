@@ -1,4 +1,6 @@
 import CoreGraphics
+import CryptoKit
+import Darwin
 import Foundation
 
 /// A display profile whose logical-size HiDPI mode has been verified on this Mac.
@@ -132,30 +134,206 @@ struct DisplayOverrideDocument: Equatable {
     let preset: DisplayHiDPIPreset
     let data: Data
 
+    static func expectedScaleResolutions(for preset: DisplayHiDPIPreset) -> [Data] {
+        [
+            DisplayScaleEntry.lowResolution(width: preset.logicalWidth, height: preset.logicalHeight),
+            DisplayScaleEntry.lowResolution(width: preset.backingWidth, height: preset.backingHeight),
+            DisplayScaleEntry.highResolution(width: preset.logicalWidth, height: preset.logicalHeight),
+        ]
+    }
+
     init(preset: DisplayHiDPIPreset) throws {
         let properties: [String: Any] = [
             "DisplayPixelDimensions": DisplayScaleEntry.dimensions(
                 width: preset.logicalWidth, height: preset.logicalHeight),
             "DisplayVendorID": Int(preset.vendorID),
             "DisplayProductID": Int(preset.productID),
-            "scale-resolutions": [
-                DisplayScaleEntry.lowResolution(width: preset.logicalWidth, height: preset.logicalHeight),
-                DisplayScaleEntry.lowResolution(width: preset.backingWidth, height: preset.backingHeight),
-                DisplayScaleEntry.highResolution(width: preset.logicalWidth, height: preset.logicalHeight),
-            ],
+            "scale-resolutions": Self.expectedScaleResolutions(for: preset),
         ]
         self.preset = preset
         self.data = try PropertyListSerialization.data(
             fromPropertyList: properties, format: .xml, options: 0)
     }
 
-    /// True only for the exact document this helper writes.  A foreign file
-    /// (for example BetterDisplay's flexible-scaling override) stays foreign
-    /// and is never overwritten without an explicit user confirmation.
+    /// Recognises a QuintBar-managed override by its exact semantic schema and values
+    /// rather than raw XML byte layout, so minor Foundation XML formatting differences
+    /// across macOS 13–27 never strand a managed override while foreign keys/entries/comments
+    /// (such as BetterDisplay profiles) remain strictly classified as external.
     static func isManaged(_ data: Data, for preset: DisplayHiDPIPreset) -> Bool {
-        guard let document = try? DisplayOverrideDocument(preset: preset) else { return false }
-        return document.data == data
+        guard !data.isEmpty, data.count <= 65_536,
+              let xml = String(data: data, encoding: .utf8),
+              !xml.contains("<!--") else {
+            return false
+        }
+        var format = PropertyListSerialization.PropertyListFormat.xml
+        guard let raw = try? PropertyListSerialization.propertyList(from: data, options: [], format: &format),
+              format == .xml,
+              let dict = raw as? [String: Any],
+              Set(dict.keys) == ["DisplayPixelDimensions", "DisplayVendorID", "DisplayProductID", "scale-resolutions"],
+              let vendorNum = dict["DisplayVendorID"] as? NSNumber,
+              CFGetTypeID(vendorNum) != CFBooleanGetTypeID(),
+              vendorNum.intValue == Int(preset.vendorID),
+              let productNum = dict["DisplayProductID"] as? NSNumber,
+              CFGetTypeID(productNum) != CFBooleanGetTypeID(),
+              productNum.intValue == Int(preset.productID),
+              let dimensions = dict["DisplayPixelDimensions"] as? Data,
+              dimensions == DisplayScaleEntry.dimensions(width: preset.logicalWidth, height: preset.logicalHeight),
+              let resolutions = dict["scale-resolutions"] as? [Data],
+              resolutions == expectedScaleResolutions(for: preset) else {
+            return false
+        }
+        return true
     }
+}
+
+/// TOCTOU-free privileged staging & user-backup verification for display overrides.
+/// Never copies from a user-writable path as root; passes verified inline bytes + SHA-256.
+enum DisplayOverrideStaging {
+    static let maxPayloadBytes = 262_144
+
+    static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func writePrivateBackup(_ data: Data, to url: URL) throws {
+        let fm = FileManager.default
+        let parent = url.deletingLastPathComponent()
+        try fm.createDirectory(at: parent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        var dirStat = stat()
+        guard lstat(parent.path, &dirStat) == 0,
+              (dirStat.st_mode & S_IFMT) == S_IFDIR,
+              dirStat.st_uid == getuid() else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        let temp = parent.appendingPathComponent(".backup-\(UUID().uuidString).plist", isDirectory: false)
+        let fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            try handle.write(contentsOf: data)
+            try handle.close()
+            guard rename(temp.path, url.path) == 0 else {
+                throw POSIXError(.init(rawValue: errno) ?? .EIO)
+            }
+        } catch {
+            try? fm.removeItem(at: temp)
+            throw error
+        }
+    }
+
+    static func readVerifiedBackup(at url: URL) throws -> Data {
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .ENOENT) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0,
+              (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_uid == getuid(),
+              info.st_nlink == 1,
+              info.st_size > 0,
+              info.st_size <= maxPayloadBytes else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let bytes = try handle.read(upToCount: maxPayloadBytes + 1) ?? Data()
+        guard bytes.count == info.st_size,
+              (try? PropertyListSerialization.propertyList(from: bytes, options: [], format: nil)) is [String: Any] else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return bytes
+    }
+
+    /// Privileged inline shell program. Never reads user-owned paths; rejects symlinks on every component,
+    /// stages in a root-only 0700 directory, verifies SHA-256 and `plutil -lint`, then atomically renames.
+    static let privilegedScript = #"""
+    set -eu
+    umask 077
+    export LC_ALL=C
+    fail() { printf '%s\n' "$1" >&2; exit 1; }
+    action=${1:-}
+    root_dir=${2:-}
+    vendor_dir=${3:-}
+    product_file=${4:-}
+    case "$vendor_dir" in DisplayVendorID-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) fail '无效的显示器厂商目录标识。' ;; esac
+    case "$product_file" in DisplayProductID-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) fail '无效的显示器型号文件标识。' ;; esac
+    case "$root_dir" in /*) ;; *) fail '覆盖根目录必须是绝对路径。' ;; esac
+
+    check_no_symlinks() {
+        cur=""
+        old_ifs=$IFS
+        IFS=/
+        for part in $1; do
+            [ -n "$part" ] || continue
+            cur="$cur/$part"
+            if [ -L "$cur" ]; then
+                IFS=$old_ifs
+                fail "检测到符号链接路径：$cur"
+            fi
+        done
+        IFS=$old_ifs
+    }
+
+    check_no_symlinks "$root_dir"
+    vendor_path="$root_dir/$vendor_dir"
+    target="$vendor_path/$product_file"
+
+    if [ "$action" = write ]; then
+        [ "$#" -eq 6 ] || fail '写入参数数量不正确。'
+        b64=$5
+        expected_sha=$6
+        case "$expected_sha" in *[!0-9a-f]*) fail '摘要格式无效。' ;; esac
+        [ "${#expected_sha}" -eq 64 ] || fail '摘要长度无效。'
+        /bin/mkdir -p "$vendor_path"
+        check_no_symlinks "$vendor_path"
+        [ -d "$vendor_path" ] && [ ! -L "$vendor_path" ] || fail '目标厂商目录异常。'
+        [ ! -L "$target" ] && [ ! -d "$target" ] || fail '目标覆盖路径异常。'
+        if [ "$(/usr/bin/id -u)" -eq 0 ]; then
+            /usr/sbin/chown root:wheel "$vendor_path"
+        fi
+        /bin/chmod 755 "$vendor_path"
+        stage=$(/usr/bin/mktemp -d "$vendor_path/.quintbar.XXXXXXXX")
+        cleanup() {
+            /bin/rm -f "$stage/override.plist" "$stage/payload.b64"
+            /bin/rmdir "$stage" 2>/dev/null || :
+        }
+        trap cleanup EXIT HUP INT TERM
+        printf '%s' "$b64" > "$stage/payload.b64"
+        /usr/bin/base64 -D -i "$stage/payload.b64" -o "$stage/override.plist" || fail '覆盖配置解码失败。'
+        actual_sha=$(/usr/bin/shasum -a 256 "$stage/override.plist" | /usr/bin/awk '{print $1}')
+        [ "$actual_sha" = "$expected_sha" ] || fail '覆盖配置摘要校验失败。'
+        /usr/bin/plutil -lint -s "$stage/override.plist" || fail '覆盖配置不是合法的 plist。'
+        if [ "$(/usr/bin/id -u)" -eq 0 ]; then
+            /usr/sbin/chown root:wheel "$stage/override.plist"
+        fi
+        /bin/chmod 644 "$stage/override.plist"
+        [ ! -L "$target" ] || fail '目标文件为符号链接，已拒绝覆盖。'
+        /bin/mv -f "$stage/override.plist" "$target"
+    elif [ "$action" = remove ]; then
+        [ "$#" -eq 4 ] || fail '移除参数数量不正确。'
+        if [ -e "$vendor_path" ] || [ -L "$vendor_path" ]; then
+            [ ! -L "$vendor_path" ] || fail '目标厂商目录为符号链接。'
+        fi
+        if [ -e "$target" ] || [ -L "$target" ]; then
+            [ ! -L "$target" ] && [ -f "$target" ] || fail '目标覆盖文件类型异常。'
+            /bin/rm -f "$target"
+        fi
+    else
+        fail '不支持的显示覆盖操作。'
+    fi
+    """#
+
+    static let administrationScript = """
+    on run inputs
+      set reason to item 2 of inputs
+      set cmd to "/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c " & quoted form of (item 1 of inputs) & " quintbar-display-override"
+      repeat with i from 3 to count of inputs
+        set cmd to cmd & " " & quoted form of (item i of inputs)
+      end repeat
+      with timeout of 180 seconds
+        return do shell script cmd with administrator privileges with prompt reason
+      end timeout
+    end run
+    """
 }
 
 /// CoreGraphics-free view of a display mode, used by the selection policy and

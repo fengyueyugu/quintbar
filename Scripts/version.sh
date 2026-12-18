@@ -21,9 +21,11 @@ if [[ -f VERSION ]]; then
     if "$checkout"; then
         if git rev-parse --verify HEAD >/dev/null 2>&1; then
             [[ "$(git rev-parse --is-shallow-repository)" == false ]] || fail '浅克隆缺少历史，请先执行 git fetch --unshallow。'
-            base=$(git log -1 --first-parent --format=%H -- VERSION)
-            if [[ -n "$base" ]]; then
-                offset=$(git rev-list --count --first-parent "$base..HEAD")
+            if git diff --quiet HEAD -- VERSION 2>/dev/null; then
+                base=$(git log -1 --first-parent --format=%H -- VERSION)
+                if [[ -n "$base" ]]; then
+                    offset=$(git rev-list --count --first-parent "$base..HEAD")
+                fi
             fi
             revision=$(git rev-parse --short=12 HEAD)
             ref=$(git symbolic-ref -q --short HEAD || git describe --tags --exact-match 2>/dev/null || echo '指定提交')

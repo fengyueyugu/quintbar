@@ -10,7 +10,13 @@ extension FanController {
 }
 
 extension FanAuthorizationState {
-    static func installed(arguments args: [String], client: String, uid: uid_t, disabled: Bool) -> Self {
+    static func installed(
+        arguments args: [String],
+        client: String,
+        certificatePin: String? = nil,
+        uid: uid_t,
+        disabled: Bool
+    ) -> Self {
         let executable = "/Library/PrivilegedHelperTools/\(fanServiceLabel)/QuintBarFanService"
         guard args.count == 4, args[0] == executable, let mode = FanAuthorizationMode(rawValue: args[3]),
               mode != .administrator else {
@@ -19,7 +25,9 @@ extension FanAuthorizationState {
         guard args[1] == String(uid) else {
             return Self(installed: true, note: "风扇服务已由其他账户设置，请由原账户撤销。")
         }
-        guard client.count == 40, args[2] == client else {
+        let matchesCDHash = client.count == 40 && args[2] == client
+        let matchesCert = certificatePin != nil && args[2] == certificatePin
+        guard matchesCDHash || matchesCert else {
             return Self(installed: true, note: "风扇授权属于其他构建，请重新选择快捷方式或撤销旧授权。")
         }
         guard !disabled else {
@@ -30,10 +38,32 @@ extension FanAuthorizationState {
 }
 
 /// Pin the running client instead of trusting a mutable path or bundle identifier.
+/// When signed by a certificate (e.g. local-signing.py), pin the certificate leaf + identifier
+/// so routine patch updates keep XPC authorization without weakening caller verification.
 struct FanSigningIdentity {
     let cdHash: String
+    let identifier: String?
+    let certificateLeafSHA1: String?
     let hardened: Bool
     let metadata: [String: Any]
+
+    var certificatePin: String? {
+        guard identifier == "local.quintbar.app", let leaf = certificateLeafSHA1, leaf.count == 40 else {
+            return nil
+        }
+        return "cert-" + leaf
+    }
+
+    var preferredClientPin: String {
+        certificatePin ?? cdHash
+    }
+
+    func serviceRequirement(forInstalledToken token: String?, fallbackServiceHash: String) -> String {
+        if let leaf = certificateLeafSHA1, token == "cert-" + leaf {
+            return "identifier \"QuintBarFanService\" and certificate leaf = H\"\(leaf)\""
+        }
+        return "cdhash H\"\(fallbackServiceHash)\""
+    }
 
     static func current() -> Self? {
         var process: SecCode?
@@ -47,7 +77,14 @@ struct FanSigningIdentity {
               let info = information as? [String: Any],
               let hash = info[kSecCodeInfoUnique as String] as? Data, hash.count == 20,
               let flags = info[kSecCodeInfoFlags as String] as? NSNumber else { return nil }
+        let certs = info[kSecCodeInfoCertificates as String] as? [SecCertificate]
+        let leafSHA1: String? = certs?.first.map { cert in
+            let der = SecCertificateCopyData(cert) as Data
+            return Insecure.SHA1.hash(data: der).map { String(format: "%02x", $0) }.joined()
+        }
         return Self(cdHash: hash.map { String(format: "%02x", $0) }.joined(),
+                    identifier: info[kSecCodeInfoIdentifier as String] as? String,
+                    certificateLeafSHA1: leafSHA1,
                     hardened: flags.uint32Value & SecCodeSignatureFlags.runtime.rawValue != 0,
                     metadata: info[kSecCodeInfoPList as String] as? [String: Any] ?? [:])
     }
@@ -76,22 +113,34 @@ struct FanSigningIdentity {
             && context.biometryType == .touchID
     }
 
-    func status() -> FanAuthorizationState {
-        let available = Self.hasTouchID()
+    private static func installedArguments() -> [String]? {
         let path = Self.plist
-        guard FileManager.default.fileExists(atPath: path.path) else {
-            return FanAuthorizationState(touchID: available)
-        }
+        guard FileManager.default.fileExists(atPath: path.path) else { return nil }
         var file = stat()
         guard lstat(path.path, &file) == 0, file.st_mode & S_IFMT == S_IFREG,
               file.st_uid == 0, file.st_mode & 0o022 == 0, file.st_size < 16384,
               let data = try? Data(contentsOf: path),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               plist["Label"] as? String == fanServiceLabel, let args = plist["ProgramArguments"] as? [String] else {
+            return []
+        }
+        return args
+    }
+
+    func status() -> FanAuthorizationState {
+        let available = Self.hasTouchID()
+        guard let args = Self.installedArguments() else {
+            return FanAuthorizationState(touchID: available)
+        }
+        guard !args.isEmpty else {
             return FanAuthorizationState(installed: true, touchID: available, note: "无法确认风扇服务的安装状态。")
         }
-        var state = FanAuthorizationState.installed(arguments: args, client: identity?.cdHash ?? "",
-                                                   uid: getuid(), disabled: Self.disabled)
+        var state = FanAuthorizationState.installed(
+            arguments: args,
+            client: identity?.cdHash ?? "",
+            certificatePin: identity?.certificatePin,
+            uid: getuid(),
+            disabled: Self.disabled)
         state.touchID = available
         return state
     }
@@ -115,15 +164,20 @@ struct FanSigningIdentity {
             return "风扇组件签名信息不完整或校验失败，请重新安装 QuintBar。"
         }
         let helpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers").path
-        let args = [script, mode.rawValue, String(getuid()), identity.cdHash, helpers, worker, service]
+        let clientPin = identity.preferredClientPin
+        let args = [script, mode.rawValue, String(getuid()), clientPin, helpers, worker, service]
         let result = await Task.detached(priority: .userInitiated) { Self.manage(args) }.value
         if let result { return result }
         if mode == .administrator {
             return status().installed ? "未能确认风扇服务已卸载。" : "已撤销授权并卸载风扇服务。"
         }
         guard status().mode == mode else { return "风扇服务未就绪，请检查「登录项与扩展」及应用版本。" }
-        let ping = await FanConnection(serviceHash: pin).call(mode: mode, operation: nil)
-        return ping.0 == 0 ? "本机风扇服务已连接。更新 QuintBar 后需重新授权。" : "服务已安装，但未能确认连接。请检查「登录项与扩展」或撤销后重试。"
+        let serviceReq = identity.serviceRequirement(forInstalledToken: clientPin, fallbackServiceHash: pin)
+        let ping = await FanConnection(serviceRequirement: serviceReq).call(mode: mode, operation: nil)
+        let okNote = identity.certificatePin != nil
+            ? "本机风扇服务已连接，同证书版本升级将自动保留授权。"
+            : "本机风扇服务已连接。临时签名构建更新后需重新授权。"
+        return ping.0 == 0 ? okNote : "服务已安装，但未能确认连接。请检查「登录项与扩展」或撤销后重试。"
     }
 
     // Pass only the verified script bytes to the privileged shell. The installer
@@ -167,9 +221,12 @@ struct FanSigningIdentity {
     func cancelAuthentication() { authentication?.invalidate() }
 
     func perform(_ operation: FanOperation, mode: FanAuthorizationMode) async -> (Int32, String) {
-        guard status().mode == mode, let pin = identity?.digest("QuintBarFanServiceCDHash", length: 40) else {
+        guard status().mode == mode, let identity,
+              let pin = identity.digest("QuintBarFanServiceCDHash", length: 40) else {
             return (1, "风扇授权状态已改变，请检查授权方式。")
         }
+        let installedToken = Self.installedArguments().flatMap { $0.count == 4 ? $0[2] : nil }
+        let serviceReq = identity.serviceRequirement(forInstalledToken: installedToken, fallbackServiceHash: pin)
         return await Self.authorize(mode: mode) {
             let context = LAContext()
             authentication = context
@@ -181,7 +238,7 @@ struct FanSigningIdentity {
             guard try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
             else { throw LAError(.authenticationFailed) }
         } send: {
-            await FanConnection(serviceHash: pin).call(mode: mode, operation: operation)
+            await FanConnection(serviceRequirement: serviceReq).call(mode: mode, operation: operation)
         }
     }
 
@@ -206,10 +263,19 @@ struct FanSigningIdentity {
     private let connection: NSXPCConnection
     private var pending: CheckedContinuation<(Int32, String), Never>?
 
-    init(connection: NSXPCConnection = NSXPCConnection(machServiceName: fanServiceLabel, options: .privileged),
-         serviceHash: String) {
+    convenience init(
+        connection: NSXPCConnection = NSXPCConnection(machServiceName: fanServiceLabel, options: .privileged),
+        serviceHash: String
+    ) {
+        self.init(connection: connection, serviceRequirement: "cdhash H\"\(serviceHash)\"")
+    }
+
+    init(
+        connection: NSXPCConnection = NSXPCConnection(machServiceName: fanServiceLabel, options: .privileged),
+        serviceRequirement: String
+    ) {
         self.connection = connection
-        connection.setCodeSigningRequirement("cdhash H\"\(serviceHash)\"")
+        connection.setCodeSigningRequirement(serviceRequirement)
         connection.remoteObjectInterface = NSXPCInterface(with: FanServiceProtocol.self)
     }
 

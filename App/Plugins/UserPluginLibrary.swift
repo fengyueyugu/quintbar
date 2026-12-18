@@ -2,6 +2,82 @@ import Combine
 import Darwin
 import Foundation
 
+/// Serializes per-plugin local storage I/O off the main thread with 0600 permissions and O_NOFOLLOW.
+actor PluginStorageActor {
+    func perform(
+        method: String,
+        keys: [String: String?],
+        keyCount: Int,
+        pluginID: String,
+        capabilities: [String],
+        paths: PluginPaths
+    ) throws -> String? {
+        guard capabilities.contains("storage.local"),
+              let rawKey = keys["key"] ?? nil,
+              PluginManifest.matches(rawKey, "[a-zA-Z0-9._-]{1,64}") else {
+            throw PluginFailure("未声明存储能力或键名无效。")
+        }
+        let file = paths.stateFile(pluginID, "storage")
+        var entries: [String: String] = [:]
+        var info = stat()
+        if lstat(file.path, &info) == 0 {
+            entries = try JSONDecoder().decode([String: String].self, from: PluginPaths.read(file, limit: 262_144))
+        }
+        switch method {
+        case "storage.get" where keyCount == 1:
+            return entries[rawKey]
+        case "storage.set" where keyCount == 2:
+            guard let hasVal = keys["value"], let value = hasVal else {
+                throw PluginFailure("需要字符串值。")
+            }
+            entries[rawKey] = value
+        case "storage.remove" where keyCount == 1:
+            entries.removeValue(forKey: rawKey)
+        default:
+            throw PluginFailure("存储操作无效。")
+        }
+        let data = try JSONEncoder().encode(entries)
+        guard data.count <= 262_144 else { throw PluginFailure("插件存储已满。") }
+        try Self.writePrivateAtomic(data, to: file, in: paths.state)
+        return nil
+    }
+
+    func erase(_ pluginID: String, paths: PluginPaths) {
+        let file = paths.stateFile(pluginID, "storage")
+        _ = unlink(file.path)
+    }
+
+    private static func writePrivateAtomic(_ data: Data, to destination: URL, in directory: URL) throws {
+        try FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
+        var dirStat = stat()
+        guard lstat(directory.path, &dirStat) == 0,
+              (dirStat.st_mode & S_IFMT) == S_IFDIR,
+              dirStat.st_uid == getuid() else {
+            throw PluginFailure("插件存储目录异常。")
+        }
+        var dstStat = stat()
+        if lstat(destination.path, &dstStat) == 0, (dstStat.st_mode & S_IFMT) != S_IFREG {
+            throw PluginFailure("插件存储文件不能指向符号链接。")
+        }
+        let temp = directory.appending(path: ".storage-\(UUID().uuidString).tmp")
+        let fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw PluginFailure("插件存储无法写入。") }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            try handle.write(contentsOf: data)
+            try handle.close()
+            guard rename(temp.path, destination.path) == 0 else {
+                throw PluginFailure("插件存储提交失败。")
+            }
+        } catch {
+            _ = unlink(temp.path)
+            throw error
+        }
+    }
+}
+
 /// Only metadata survives a scan. No web processes or package assets are kept for unopened plugins.
 @MainActor final class PluginLibrary: ObservableObject {
     struct Catalog: Encodable {
@@ -10,9 +86,11 @@ import Foundation
         var disabled: [String: String] = [:]
     }
     let paths: PluginPaths
+    let storage = PluginStorageActor()
     @Published private(set) var items: [PluginListing] = []
     @Published private(set) var issue: String?
     @Published private(set) var pinned: [String] = []
+    private var activeSessions: Set<ObjectIdentifier> = []
     static let sidebarLimit = 3
     static let pinLimit = sidebarLimit - 1
     var enabled: [PluginListing] { items.filter(\.enabled) }
@@ -21,6 +99,18 @@ import Foundation
     private var monitor: DispatchSourceFileSystemObject?
     private var scan: Task<Void, Never>?
     private var needsRecovery = true
+
+    var hasActiveSessionOrPlayback: Bool {
+        !activeSessions.isEmpty || reminders.scheduler.player.isPlaying
+    }
+
+    func registerSession(_ session: AnyObject) {
+        activeSessions.insert(ObjectIdentifier(session))
+    }
+
+    func unregisterSession(_ session: AnyObject) {
+        activeSessions.remove(ObjectIdentifier(session))
+    }
 
     init(paths: PluginPaths = .standard, center: PluginNotificationCenter? = nil, audioPlayer: PluginAudioPlayer? = nil) {
         self.paths = paths
@@ -102,6 +192,7 @@ import Foundation
         scan = nil
         monitor?.cancel()
         monitor = nil
+        activeSessions.removeAll()
         reminders.scheduler.stopAll()
     }
 
@@ -222,5 +313,8 @@ import Foundation
             let file = paths.stateFile(item.id, key)
             if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
         }
+        let pathsCopy = paths
+        let pluginID = item.id
+        Task { await storage.erase(pluginID, paths: pathsCopy) }
     }
 }

@@ -82,9 +82,20 @@ struct PowerSleepView: View {
                 }
                 SettingsDivider()
                 SettingsRow(title: "系统休眠开关（SleepDisabled）", symbol: "bed.double") {
-                    Text(controller.powerSnapshot.sleepDisabled == true ? "已禁用休眠 (1)" : (controller.powerSnapshot.sleepDisabled == false ? "允许正常休眠 (0)" : "读取失败"))
-                        .font(.callout.monospacedDigit())
-                        .foregroundStyle(controller.powerSnapshot.sleepDisabled != false ? Color.orange : Color.secondary)
+                    HStack(spacing: 8) {
+                        Text(controller.powerSnapshot.sleepDisabled == true ? "已禁用休眠 (1)" : (controller.powerSnapshot.sleepDisabled == false ? "允许正常休眠 (0)" : "读取失败"))
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(controller.powerSnapshot.sleepDisabled != false ? Color.orange : Color.secondary)
+                        if controller.needsSystemSleepRecovery {
+                            Button("恢复系统休眠…") {
+                                controller.recoverStrandedSystemSleep()
+                            }
+                            .controlSize(.small)
+                            .buttonStyle(.borderedProminent)
+                            .tint(.orange)
+                            .disabled(clamshell.isBusy)
+                        }
+                    }
                 }
             }
         }

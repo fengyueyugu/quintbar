@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import WebKit
 
 @MainActor enum WebTests {
@@ -37,6 +38,10 @@ import WebKit
                 return previous===null ? 'empty' : previous;
                 """, arguments: [:], in: nil, contentWorld: .page)
             precondition(value as? String == (i == 2 ? "保存成功" : "empty"))
+            let storageFile = library.paths.stateFile(id, "storage")
+            var st = stat()
+            precondition(lstat(storageFile.path, &st) == 0 && (st.st_mode & 0o777) == 0o600,
+                         "插件存储文件权限必须为 0600")
         }
     }
 
@@ -80,6 +85,22 @@ import WebKit
                 return event && !window.injected ? 'blocked':'not blocked';
                 """)
             precondition(blocked == "blocked")
+            let webrtcAndImgCheck = try await js(
+                """
+                let rtcBlocked = false;
+                try { new RTCPeerConnection({ iceServers: [{ urls: 'stun:example.com:3478' }] }); }
+                catch (e) { rtcBlocked = Boolean(e && e.name === 'SecurityError'); }
+                let beaconResult = navigator.sendBeacon ? navigator.sendBeacon('https://example.com', 'x') : false;
+                let dataImg = await new Promise(resolve => {
+                    const img = new Image();
+                    img.onload = () => resolve(img.naturalWidth === 1);
+                    img.onerror = () => resolve(false);
+                    img.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+                });
+                return (rtcBlocked && beaconResult === false && dataImg) ? 'hardened' : 'leaky';
+                """)
+            precondition(webrtcAndImgCheck == "hardened", "WebRTC 封堵或 data: 图片策略异常: \(webrtcAndImgCheck)")
+            precondition(library.hasActiveSessionOrPlayback, "活跃插件会话应标记更新守卫为忙碌")
             let denied = try await js(
                 """
                 const call = (method,params={})=>window.webkit.messageHandlers.quintbar.postMessage({v:1,method,params});
@@ -96,7 +117,6 @@ import WebKit
                     try{await window.webkit.messageHandlers.quintbar.postMessage(bad);return 'oops'}catch{return 'invalid'}
                     """)
                 precondition(invalid == "invalid")
-                // Verify custom sound bridge: list, preview, stop, unknown sound rejection, and remove.
                 let wavFixture = home.appending(path: "web-bell-test.wav")
                 try AudioFixtures.writeValidWAV(to: wavFixture)
                 let imported = try library.reminders.sounds.importFile(
@@ -113,7 +133,6 @@ import WebKit
                     return 'ready';
                     """)
                 precondition(soundFlow == "ready", "自定义铃声桥接失败: \(soundFlow)")
-                // Bind sound to an active rule and confirm remove is rejected while in use.
                 try await library.reminders.replace(
                     PluginPlan(
                         zone: "Asia/Shanghai",
@@ -145,7 +164,6 @@ import WebKit
                     return left.length===1 && left[0].id==='\(imported.id)' ? 'ok' : 'fail';
                     """)
                 precondition(removed == "ok", "解绑后 JS 删除铃声失败: \(removed)")
-                // Re-start preview right before invalidate() to verify page teardown stops playback.
                 _ = try await js(
                     """
                     await window.webkit.messageHandlers.quintbar.postMessage({v:1,method:'weekly.sound.preview',params:{id:'\(imported.id)'}});
@@ -173,6 +191,7 @@ import WebKit
             session.invalidate()
             precondition(!session.isActive)
         }
-        print("PASS · WKWebView loads both real packages, interactions, CSP, unauthorized methods, invalid rules, teardown")
+        precondition(!library.hasActiveSessionOrPlayback, "所有插件关闭后应解除更新阻塞状态")
+        print("PASS · WKWebView loads both real packages, WebRTC lockdown, 0600 async storage, CSP, teardown")
     }
 }

@@ -8,13 +8,29 @@ struct FanAccess {
     let requirement: String
     let mode: String
 
+    private static func isLowerHex(_ text: String, count: Int) -> Bool {
+        text.utf8.count == count && text.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    static func parseRequirement(_ token: String) -> String? {
+        if isLowerHex(token, count: 40) {
+            return "cdhash H\"\(token)\""
+        }
+        if token.hasPrefix("cert-") {
+            let leaf = String(token.dropFirst(5))
+            if isLowerHex(leaf, count: 40) {
+                return "identifier \"local.quintbar.app\" and certificate leaf = H\"\(leaf)\""
+            }
+        }
+        return nil
+    }
+
     init?(_ args: [String]) {
         guard args.count == 4, let uid = uid_t(args[1]), uid >= 500, uid <= Int32.max,
-              String(uid) == args[1], args[2].utf8.count == 40,
-              args[2].utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              String(uid) == args[1], let parsed = Self.parseRequirement(args[2]),
               args[3] == "touchID" || args[3] == "remembered" else { return nil }
         user = uid
-        requirement = "cdhash H\"\(args[2])\""
+        requirement = parsed
         mode = args[3]
     }
 

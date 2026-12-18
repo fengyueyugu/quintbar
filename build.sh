@@ -64,14 +64,19 @@ cp docs/plugins/v1/examples/class-bell/{manifest.json,index.html,app.js,style.cs
 
 xcrun swiftc -parse-as-library -O Scripts/MakeIcon.swift -o "$stage/MakeIcon"
 "$stage/MakeIcon" "$stage/AppIcon.iconset" App/Assets/QuintBarIcon.png
-iconutil -c icns "$stage/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
+iconutil -c icns "$stage/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icns" 2>/dev/null || \
+    "$stage/MakeIcon" --pack-icns "$stage/AppIcon.iconset" "$app/Contents/Resources/AppIcon.icns"
 if [[ -f "Deploy/QuintBarSigning.cer" ]]; then
-    cp "Deploy/QuintBarSigning.cer" "$app/Contents/Resources/QuintBarSigning.cer"
+    bundled_cert_fp=$(/usr/bin/openssl x509 -inform DER -in "Deploy/QuintBarSigning.cer" -noout -fingerprint -sha1 2>/dev/null | awk -F= '{gsub(/:/,"",$2); print tolower($2)}' || true)
+    active_identity_lc=$(printf '%s' "${CODE_SIGN_IDENTITY:-}" | tr '[:upper:]' '[:lower:]')
+    if [[ "$active_identity_lc" == "quintbar signing" ]] || { [[ -n "$bundled_cert_fp" ]] && [[ "$active_identity_lc" == "$bundled_cert_fp" ]]; } || { [[ -z "${CODE_SIGN_IDENTITY:-}" ]] && /usr/bin/security find-identity -v -p codesigning 2>/dev/null | grep -Fq '"QuintBar Signing"'; }; then
+        cp "Deploy/QuintBarSigning.cer" "$app/Contents/Resources/QuintBarSigning.cer"
+    fi
 fi
 
 if [[ "$QUINTBAR_ENABLE_GESTURES" == "1" ]]; then
     bash Gestures/build.sh "$app/Contents/Helpers"
-    bash Scripts/sign-code.sh "$app/Contents/Helpers/QuintBarTouch"
+    bash Scripts/sign-code.sh --identifier QuintBarTouch "$app/Contents/Helpers/QuintBarTouch"
 fi
 if [[ "$QUINTBAR_ENABLE_FINDER" == "1" ]]; then
     bash Finder/build.sh "$app"

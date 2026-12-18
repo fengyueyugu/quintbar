@@ -4,6 +4,54 @@ import WebKit
 /// Bind identity to a particular web view, never to a caller-provided ID. A fresh instance owns each visit.
 @MainActor
 final class PluginWebSession: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
+    private static var cachedContentRulesTask: Task<WKContentRuleList, Error>?
+
+    /// Disables WebRTC STUN/TURN DNS exfiltration and auxiliary network primitives at document start,
+    /// closing network channels not intercepted by `WKContentRuleList` or `connect-src 'none'`.
+    private static let networkLockdownSource = """
+    (() => {
+      const deny = function() {
+        throw new DOMException('Network access is disabled in QuintBar offline plugins.', 'SecurityError');
+      };
+      for (const name of [
+        'RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel',
+        'RTCSessionDescription', 'RTCIceCandidate', 'WebSocket', 'EventSource'
+      ]) {
+        try {
+          Object.defineProperty(window, name, { value: deny, writable: false, configurable: false });
+        } catch {}
+      }
+      if (typeof navigator !== 'undefined') {
+        try {
+          Object.defineProperty(navigator, 'sendBeacon', { value: () => false, writable: false, configurable: false });
+        } catch {}
+      }
+    })();
+    """
+
+    private static func sharedContentRuleList() async throws -> WKContentRuleList {
+        if let existing = cachedContentRulesTask {
+            do {
+                return try await existing.value
+            } catch {
+                cachedContentRulesTask = nil
+            }
+        }
+        let task = Task<WKContentRuleList, Error> { @MainActor in
+            let blocked = ["http", "https", "ws", "wss", "ftp", "file"].map {
+                ["trigger": ["url-filter": "^" + $0 + ":"], "action": ["type": "block"]]
+            }
+            let policy = String(decoding: try JSONEncoder().encode(blocked), as: UTF8.self)
+            guard let rules = try await WKContentRuleListStore.default().compileContentRuleList(
+                forIdentifier: "quintbar.private-plugins.v1", encodedContentRuleList: policy) else {
+                throw PluginFailure("无法加载插件离线网络规则。")
+            }
+            return rules
+        }
+        cachedContentRulesTask = task
+        return try await task.value
+    }
+
     private let item: PluginListing
     private let library: PluginLibrary
     private let origin = "qbplugin://" + UUID().uuidString.lowercased()
@@ -27,13 +75,8 @@ final class PluginWebSession: NSObject, WKURLSchemeHandler, WKNavigationDelegate
         let package = try await Task.detached(priority: .userInitiated) { [paths = library.paths, item] in
             try paths.load(item.id, expectedDigest: item.digest).0
         }.value
-        let blocked = ["http", "https", "ws", "wss", "ftp", "file"].map {
-            ["trigger": ["url-filter": "^" + $0 + ":"], "action": ["type": "block"]]
-        }
-        let policy = String(decoding: try JSONEncoder().encode(blocked), as: UTF8.self)
-        let rules = try await WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: "quintbar.private-plugins.v1", encodedContentRuleList: policy)
-        guard let rules, isActive, !Task.isCancelled, view == nil else { throw PluginFailure("插件已关闭或加载规则不可用。") }
+        let rules = try await Self.sharedContentRuleList()
+        guard isActive, !Task.isCancelled, view == nil else { throw PluginFailure("插件已关闭或加载规则不可用。") }
         resources = package.files
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
@@ -41,11 +84,18 @@ final class PluginWebSession: NSObject, WKURLSchemeHandler, WKNavigationDelegate
         config.mediaTypesRequiringUserActionForPlayback = .all
         config.setURLSchemeHandler(self, forURLScheme: "qbplugin")
         config.userContentController.add(rules)
+        config.userContentController.addUserScript(
+            WKUserScript(
+                source: Self.networkLockdownSource,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: false,
+                in: .page))
         if !item.manifest.capabilities.isEmpty {
             config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "quintbar")
         }
         let web = WKWebView(frame: .zero, configuration: config)
         view = web
+        library.registerSession(self)
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsLinkPreview = false
@@ -56,6 +106,7 @@ final class PluginWebSession: NSObject, WKURLSchemeHandler, WKNavigationDelegate
     func invalidate() {
         valid = false
         onError = nil
+        library.unregisterSession(self)
         library.reminders.scheduler.stop(pluginID: item.id, previewOnly: true)
         resources.removeAll()
         view?.configuration.userContentController.removeScriptMessageHandler(forName: "quintbar", contentWorld: .page)
@@ -80,7 +131,7 @@ final class PluginWebSession: NSObject, WKURLSchemeHandler, WKNavigationDelegate
         }
         let policy =
             "default-src 'none'; script-src qbplugin:; style-src qbplugin: 'unsafe-inline'; "
-            + "img-src qbplugin:; font-src qbplugin:; connect-src 'none'; worker-src 'none'; "
+            + "img-src qbplugin: data: blob:; font-src qbplugin:; connect-src 'none'; worker-src 'none'; "
             + "object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
         let headers = [
             "Content-Type": mime + (mime.hasPrefix("text/") ? "; charset=utf-8" : ""),
@@ -129,29 +180,57 @@ final class PluginWebSession: NSObject, WKURLSchemeHandler, WKNavigationDelegate
         if isActive && (error as? URLError)?.code != .cancelled { onError?("插件入口无法加载。请检查资源文件。") }
     }
 
-    private func storage(_ method: String, params: [String: Any]) throws -> Any {
-        guard item.manifest.capabilities.contains("storage.local"),
-            let key = params["key"] as? String, PluginManifest.matches(key, "[a-zA-Z0-9._-]{1,64}")
-        else {
-            throw PluginFailure("未声明存储能力或键名无效。")
+    private func dispatchStorage(
+        _ method: String,
+        params: [String: Any],
+        reply: @escaping (Any?, String?) -> Void
+    ) {
+        guard params.keys.allSatisfy({ $0 == "key" || $0 == "value" }) else {
+            reply(nil, "存储操作无效。")
+            return
         }
-        let file = library.paths.stateFile(item.id, "storage")
-        var entries: [String: String] = [:]
-        if FileManager.default.fileExists(atPath: file.path) {
-            entries = try JSONDecoder().decode([String: String].self, from: PluginPaths.read(file, limit: 262144))
+        var extracted: [String: String?] = [:]
+        if let rawKey = params["key"] {
+            guard let k = rawKey as? String else {
+                reply(nil, "未声明存储能力或键名无效。")
+                return
+            }
+            extracted["key"] = k
         }
-        switch method {
-        case "storage.get" where params.count == 1: return entries[key] as Any? ?? NSNull()
-        case "storage.set" where params.count == 2:
-            guard let value = params["value"] as? String else { throw PluginFailure("需要字符串值。") }
-            entries[key] = value
-        case "storage.remove" where params.count == 1: entries.removeValue(forKey: key)
-        default: throw PluginFailure("存储操作无效。")
+        if let rawValue = params["value"] {
+            guard let v = rawValue as? String else {
+                reply(nil, "需要字符串值。")
+                return
+            }
+            extracted["value"] = v
         }
-        let data = try JSONEncoder().encode(entries)
-        guard data.count <= 262144 else { throw PluginFailure("插件存储已满。") }
-        try data.write(to: file, options: .atomic)
-        return true
+        let paramCount = params.count
+        let pluginID = item.id
+        let capabilities = item.manifest.capabilities
+        let paths = library.paths
+        let store = library.storage
+        Task { @MainActor [weak self] in
+            do {
+                let result = try await store.perform(
+                    method: method,
+                    keys: extracted,
+                    keyCount: paramCount,
+                    pluginID: pluginID,
+                    capabilities: capabilities,
+                    paths: paths)
+                guard let self, self.isActive else {
+                    reply(nil, "插件会话已失效。")
+                    return
+                }
+                if method == "storage.get" {
+                    reply(result as Any? ?? NSNull(), nil)
+                } else {
+                    reply(true, nil)
+                }
+            } catch {
+                reply(nil, error.localizedDescription)
+            }
+        }
     }
 
     func userContentController(
@@ -180,7 +259,7 @@ final class PluginWebSession: NSObject, WKURLSchemeHandler, WKNavigationDelegate
         }
         do {
             if method.hasPrefix("storage.") {
-                reply(try storage(method, params: params), nil)
+                dispatchStorage(method, params: params, reply: reply)
                 return
             }
             guard item.manifest.capabilities.contains("notifications.weekly") else { throw PluginFailure("插件未声明提醒能力。") }

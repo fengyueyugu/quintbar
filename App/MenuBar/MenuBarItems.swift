@@ -112,6 +112,32 @@ enum MenuBarItems {
         return nil
     }
 
+    /// Background-safe lookup of system overflow double-arrow frames across displays.
+    /// Keeps synchronous `CGEventTap` callbacks free of cross-process AX IPC.
+    static func overflowButtonFrames(on displays: [MenuBarDisplay], agent: pid_t) -> [String: CGRect] {
+        guard AXIsProcessTrusted(), !displays.isEmpty else { return [:] }
+        let host = AXUIElementCreateApplication(agent)
+        _ = AXUIElementSetMessagingTimeout(host, 0.12)
+        guard let windows = attribute(host, kAXWindowsAttribute) as? [AXUIElement] else { return [:] }
+        var found: [String: CGRect] = [:]
+        for window in windows {
+            guard !Task.isCancelled else { break }
+            guard isBarWindow(window), let bar = frame(window),
+                  let display = displays.first(where: { matchesDisplay(bar, $0) }),
+                  found[display.id] == nil else { continue }
+            for node in children(of: window) {
+                guard !Task.isCancelled else { break }
+                if let rect = overflowFrame(node, agent: agent),
+                   rect.width > 1, rect.height > 1,
+                   display.statusArea.contains(CGPoint(x: rect.midX, y: rect.midY)) {
+                    found[display.id] = rect
+                    break
+                }
+            }
+        }
+        return found
+    }
+
     /// Read only the menu bar on the requested display. No AX actions or synthetic clicks.
     /// A button may exist in the tree while clipped, disabled or covered by another window.
     static func nativeEntry(on display: MenuBarDisplay, agent: pid_t?) -> NativeMenuBarEntry {

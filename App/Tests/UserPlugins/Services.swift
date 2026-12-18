@@ -101,6 +101,13 @@ enum AudioFixtures {
         let first = "my.test"
         let other = first + ".other"
         try plan.validate()
+        let laPlan = PluginPlan(zone: "America/Los_Angeles", rules: rules)
+        try laPlan.validate()
+        precondition(laPlan.summary.contains("America/Los_Angeles") && plan.summary.contains("上海时间"))
+        do {
+            try PluginPlan(zone: "Mars/Olympus_Mons", rules: rules).validate()
+            preconditionFailure("invalid timezone")
+        } catch {}
         for bad in [
             PluginReminder(id: "r", days: [0], at: "08:00", title: "无效星期"),
             PluginReminder(id: "r", days: [1, 1], at: "08:00", title: "重复星期"),
@@ -142,14 +149,13 @@ enum AudioFixtures {
         _ = try? await running.value
         precondition(center.stored.count == 10 && scheduler.list(first).rules.isEmpty && scheduler.list(first).draft.isEmpty)
         precondition(scheduler.list(other).rules == rules)
-        // A previous process exited between removing an installation and cancelling its notifications.
         let cold = PluginLibrary(paths: paths, center: center)
         cold.start()
         defer { cold.stop() }
         try await PluginRuntimeTests.requireEventually("冷启动清理已卸载插件的残留计划") {
             center.stored.isEmpty && cold.reminders.list(other).rules.isEmpty
         }
-        print("PASS · weekly dates, authorization denied, replace, rollback, revocation during add, ID isolation")
+        print("PASS · weekly dates, multi-timezone validation, authorization denied, replace, rollback, ID isolation")
         try await runCustomAudioTests(home)
     }
 
@@ -162,7 +168,6 @@ enum AudioFixtures {
         let fixtures = home.appending(path: "AudioFixtures")
         try FileManager.default.createDirectory(at: fixtures, withIntermediateDirectories: true)
 
-        // 1. Real AVAudioPlayer validation: valid WAV passes, corrupt MP3 fails.
         let realWav = fixtures.appending(path: "real-bell.wav")
         try AudioFixtures.writeValidWAV(to: realWav)
         let realSound = try reminders.sounds.importFile(
@@ -181,7 +186,6 @@ enum AudioFixtures {
             preconditionFailure("损坏 MP3 不应通过解码校验")
         } catch {}
 
-        // 2. Extension & duration & count quota checks using FakeAudioPlayer.
         let badExt = fixtures.appending(path: "notes.txt")
         try Data("hello".utf8).write(to: badExt)
         do {
@@ -202,7 +206,6 @@ enum AudioFixtures {
         precondition(reminders.sounds.list("my.bell").count == 2)
         precondition(reminders.sounds.list("my.other").isEmpty)
 
-        // 3. Cross-plugin sound ID rejected in replace().
         do {
             let badPlan = PluginPlan(
                 zone: "Asia/Shanghai",
@@ -211,7 +214,6 @@ enum AudioFixtures {
             preconditionFailure("不能引用其他插件的铃声")
         } catch {}
 
-        // 4. Custom-sound-only plan works without system notification permission & posts zero UNCalendar triggers.
         center.permitted = false
         let customOnly = PluginPlan(
             zone: "Asia/Shanghai",
@@ -223,7 +225,6 @@ enum AudioFixtures {
         precondition(reminders.isSoundInUse(bellSound.id, for: "my.bell"))
         precondition(!reminders.isSoundInUse(realSound.id, for: "my.bell"))
 
-        // 5. Mixed plan routes system rules to UNUserNotificationCenter and custom rules to PluginBellScheduler.
         center.permitted = true
         let mixed = PluginPlan(
             zone: "Asia/Shanghai",
@@ -234,19 +235,16 @@ enum AudioFixtures {
         try await reminders.replace(mixed, for: "my.bell", name: "上课铃", isCurrent: { true })
         precondition(center.stored.count == 1 && center.stored.values.first?.content.title == "下课")
 
-        // 6. Scheduler timing, grace window, dedup, and no post-sleep back-fire.
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
         func shanghai(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int, _ s: Int) -> Date {
             cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min, second: s))!
         }
-        // 2026-12-14 is Monday.
         reminders.scheduler.now = { shanghai(2026, 12, 14, 7, 59, 50) }
         precondition(reminders.scheduler.nextFireDate() == shanghai(2026, 12, 14, 8, 0, 0))
         precondition(reminders.scheduler.tick().isEmpty)
         precondition(fakePlayer.played.isEmpty)
 
-        // Trigger within 15s grace window.
         reminders.scheduler.now = { shanghai(2026, 12, 14, 8, 0, 5) }
         let fired = reminders.scheduler.tick()
         precondition(fired.count == 1 && fired[0].sound.id == bellSound.id)
@@ -254,33 +252,27 @@ enum AudioFixtures {
         try await Task.sleep(for: .milliseconds(30))
         precondition(center.silentBanners.count == 1 && center.silentBanners[0].soundName == "上课铃.mp3")
 
-        // Dedup: second tick 3 seconds later must NOT re-trigger.
         reminders.scheduler.now = { shanghai(2026, 12, 14, 8, 0, 8) }
         precondition(reminders.scheduler.tick().isEmpty)
         precondition(fakePlayer.played.count == 1)
 
-        // Post-sleep wake 90 minutes past next Monday's 08:00: must NOT back-fire missed bell.
         reminders.scheduler.now = { shanghai(2026, 12, 21, 9, 30, 0) }
         precondition(reminders.scheduler.tick().isEmpty)
         precondition(reminders.scheduler.nextFireDate() == shanghai(2026, 12, 28, 8, 0, 0))
 
-        // 7. Disable preserves sounds & draft (with sound ID) while stopping playback & schedule.
         await reminders.revoke("my.bell", erase: false)
         precondition(!fakePlayer.isPlaying && reminders.scheduler.nextFireDate() == nil)
         precondition(reminders.sounds.list("my.bell").count == 2)
         precondition(reminders.list("my.bell").draft.first?.sound == bellSound.id)
 
-        // 8. Uninstall erases sounds directory completely.
         await reminders.revoke("my.bell", erase: true)
         precondition(reminders.sounds.list("my.bell").isEmpty)
 
-        // 9. Orphan sound folder cleaned up on resumeCleanup.
         _ = try reminders.sounds.importFile(from: mp3, for: "my.orphan", validator: { _ in 3 })
         precondition(reminders.sounds.list("my.orphan").count == 1)
         reminders.resumeCleanup(for: [])
         precondition(reminders.sounds.list("my.orphan").isEmpty)
 
-        // 10. Quota limit: max 8 sounds per plugin.
         for _ in 0..<PluginSoundItem.maxCount {
             _ = try reminders.sounds.importFile(from: mp3, for: "my.quota", validator: { _ in 2 })
         }

@@ -16,7 +16,8 @@ struct PowerTestsCLI {
         await runPS04BlackoutWakeLogic()
         await runPS05SafetyFallback()
         await runPS06LaunchAgentParsing()
-        print("Power tests passed: PS-01..PS-06 all verified.")
+        await runPS07CrashRecoveryAndLeasePersistence()
+        print("Power tests passed: PS-01..PS-07 all verified.")
     }
 
     @MainActor
@@ -60,7 +61,8 @@ struct PowerTestsCLI {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        let ctrl = PowerSleepController(defaults: defaults)
+        let blackout = DisplayBlackoutController(persistenceURL: nil)
+        let ctrl = PowerSleepController(defaults: defaults, blackout: blackout)
         expect(ctrl.mode == .travelSleep, "defaults to travelSleep")
         ctrl.setMode(.serverAwake)
         expect(ctrl.mode == .serverAwake, "switches to serverAwake without admin prompt")
@@ -72,12 +74,9 @@ struct PowerTestsCLI {
 
     @MainActor
     static func runPS04BlackoutWakeLogic() async {
-        let blackout = DisplayBlackoutController()
-        // Test wake logic state machine directly without changing the user's real screen brightness!
-        // We simulate blackout state by testing handleKeyEvent invariants when inactive vs active:
+        let blackout = DisplayBlackoutController(persistenceURL: nil)
         expect(!blackout.handleKeyEvent(keyCode: 53, sourcePID: 0, timestamp: 100), "inactive blackout ignores keys")
 
-        // Verify wakeMode configuration switches cleanly
         blackout.wakeMode = .tripleEscape
         expect(blackout.wakeMode == .tripleEscape, "tripleEscape mode set")
         blackout.wakeMode = .anyLocalKey
@@ -91,16 +90,15 @@ struct PowerTestsCLI {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        let ctrl = PowerSleepController(defaults: defaults)
+        let blackout = DisplayBlackoutController(persistenceURL: nil)
+        let ctrl = PowerSleepController(defaults: defaults, blackout: blackout)
         ctrl.lowBatteryThreshold = 25
         ctrl.setMode(.serverAwake)
 
-        // AC power at 80% -> stays serverAwake
         let acSnap = PowerSourceSnapshot(isOnACPower: true, batteryPercent: 80, hasBattery: true, sleepDisabled: false)
         expect(!ctrl.evaluateSafetyFallback(snapshot: acSnap), "AC 80% should stay in serverAwake")
         expect(ctrl.mode == .serverAwake, "still serverAwake on AC")
 
-        // Battery drops to 20% (<= 25%) -> triggers safety fallback back to travelSleep
         let lowBatSnap = PowerSourceSnapshot(isOnACPower: false, batteryPercent: 20, hasBattery: true, sleepDisabled: false)
         expect(ctrl.evaluateSafetyFallback(snapshot: lowBatSnap), "low battery triggers safety fallback")
         expect(ctrl.mode == .travelSleep, "reverted to travelSleep on low battery")
@@ -125,5 +123,64 @@ struct PowerTestsCLI {
         let enclosingOplus = SleepBlockerScanner.enclosingAppURL(for: "/Applications/O+Connect.app/Contents/Resources/daemon/oplus_remote_service")
         expect(enclosingOplus?.path == "/Applications/O+Connect.app", "resolves outermost enclosing .app bundle for daemon")
         print("PS-06 passed: LaunchAgent PID map & outermost .app family resolution verified.")
+    }
+
+    @MainActor
+    static func runPS07CrashRecoveryAndLeasePersistence() async {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("quintbar.ps07.\(UUID().uuidString)", isDirectory: true)
+        try! fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        // 1. Blackout crash recovery persists brightness and auto-restores after simulated process kill.
+        let sessionFile = tempDir.appendingPathComponent("blackout-session.json")
+        var simulatedBrightness: Float = 0.62
+        do {
+            let first = DisplayBlackoutController(
+                displays: { [77] },
+                read: { _, out in out.pointee = simulatedBrightness; return 0 },
+                write: { _, val in simulatedBrightness = val; return 0 },
+                monitor: { true },
+                persistenceURL: sessionFile)
+            expect(first.activate() && simulatedBrightness == 0, "blackout zeroes backlight")
+            expect(fm.fileExists(atPath: sessionFile.path), "blackout session persisted to disk")
+            // Simulate abrupt process crash (do NOT call restore).
+        }
+        expect(simulatedBrightness == 0, "display stays dark before relaunch")
+        let relaunched = DisplayBlackoutController(
+            displays: { [77] },
+            read: { _, out in out.pointee = simulatedBrightness; return 0 },
+            write: { _, val in simulatedBrightness = val; return 0 },
+            monitor: { true },
+            persistenceURL: sessionFile)
+        expect(abs(simulatedBrightness - 0.62) < 0.01, "relaunch automatically restores pre-crash brightness")
+        expect(!relaunched.needsRestore && !fm.fileExists(atPath: sessionFile.path),
+               "persisted blackout session cleaned up after successful recovery")
+
+        // 2. Clamshell lease lives outside $TMPDIR by default and supports stranded SleepDisabled=1 recovery.
+        expect(!ClamshellLeaseController.defaultLeaseDirectory.path.hasPrefix(fm.temporaryDirectory.path),
+               "default clamshell lease directory is outside $TMPDIR so dirhelper never purges 3-day server leases")
+        let leaseDir = tempDir.appendingPathComponent("PowerLeases", isDirectory: true)
+        var capturedCommand = ""
+        let clamshell = ClamshellLeaseController(leaseDirectory: leaseDir) { cmd in
+            capturedCommand = cmd
+            return true
+        }
+        let enabled = await clamshell.enable()
+        expect(enabled && clamshell.isActive, "clamshell lease created in custom directory")
+        let leaseFiles = (try? fm.contentsOfDirectory(at: leaseDir, includingPropertiesForKeys: nil)) ?? []
+        expect(leaseFiles.count == 1 && capturedCommand.contains(leaseDir.path),
+               "watchdog monitors lease inside dedicated PowerLeases directory")
+        clamshell.disable()
+        expect(!clamshell.isActive, "disable removes lease file")
+
+        var recoveryCmd = ""
+        let recoverer = ClamshellLeaseController(leaseDirectory: leaseDir) { cmd in
+            recoveryCmd = cmd
+            return true
+        }
+        let recovered = await recoverer.restoreStrandedSystemSleep()
+        expect(recovered && recoveryCmd.contains("disablesleep 0"), "stranded SleepDisabled=1 recovery issues disablesleep 0")
+        print("PS-07 passed: blackout crash auto-restore & non-$TMPDIR clamshell lease/recovery verified.")
     }
 }

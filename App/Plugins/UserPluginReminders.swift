@@ -26,9 +26,21 @@ struct PluginPlan: Codable {
     var systemRules: [PluginReminder] { rules.filter { $0.sound == nil } }
     var customSoundRules: [PluginReminder] { rules.filter { $0.sound != nil } }
     static let empty = PluginPlan(zone: "Asia/Shanghai", rules: [])
+    private static let supportedTimeZones: Set<String> = Set(TimeZone.knownTimeZoneIdentifiers)
+        .union(["Asia/Shanghai", "UTC", "GMT"])
+
+    static func isValidTimeZone(_ identifier: String) -> Bool {
+        !identifier.isEmpty && identifier.utf8.count <= 64
+            && supportedTimeZones.contains(identifier)
+            && TimeZone(identifier: identifier) != nil
+    }
+
+    var zoneLabel: String {
+        zone == "Asia/Shanghai" ? "上海时间" : zone
+    }
 
     func validate() throws {
-        guard zone == "Asia/Shanghai", count <= 48, Set(rules.map(\.id)).count == rules.count,
+        guard Self.isValidTimeZone(zone), count <= 48, Set(rules.map(\.id)).count == rules.count,
             rules.allSatisfy({ rule in
                 PluginManifest.matches(rule.id, "[a-z0-9-]{1,24}")
                     && PluginManifest.matches(rule.at, "(?:[01][0-9]|2[0-3]):[0-5][0-9]")
@@ -36,7 +48,7 @@ struct PluginPlan: Codable {
                     && Set(rule.days).count == rule.days.count && rule.days.allSatisfy { (1...7).contains($0) }
                     && (rule.sound == nil || PluginSoundItem.validID(rule.sound!))
             })
-        else { throw PluginFailure("每周提醒规则无效或超过 48 次。") }
+        else { throw PluginFailure("每周提醒规则、时区无效或超过 48 次。") }
     }
 
     var summary: String { summary(soundNames: [:]) }
@@ -46,11 +58,11 @@ struct PluginPlan: Codable {
         let names = ["一", "二", "三", "四", "五", "六", "日"]
         let header: String
         if !hasCustomSound {
-            header = "每周 \(count) 次 · 上海时间 · 系统提示音\n"
+            header = "每周 \(count) 次 · \(zoneLabel) · 系统提示音\n"
         } else if systemRules.isEmpty {
-            header = "每周 \(count) 次 · 上海时间 · 自定义铃声（需保持 QuintBar 后台运行且 Mac 未睡眠）\n"
+            header = "每周 \(count) 次 · \(zoneLabel) · 自定义铃声（需保持 QuintBar 后台运行且 Mac 未睡眠）\n"
         } else {
-            header = "每周 \(count) 次 · 上海时间 · 含自定义铃声（自定义铃声需保持 QuintBar 后台运行且 Mac 未睡眠）\n"
+            header = "每周 \(count) 次 · \(zoneLabel) · 含自定义铃声（自定义铃声需保持 QuintBar 后台运行且 Mac 未睡眠）\n"
         }
         return header
             + rules.map { rule in

@@ -83,6 +83,8 @@ func runUP06() async {
                 ("shortRecordingActiveOrReview", { $0.shortRecordingActiveOrReview = true }),
                 ("finderTransferActive", { $0.finderTransferActive = true }),
                 ("fanAuthorizationActive", { $0.fanAuthorizationActive = true }),
+                ("powerSessionActive", { $0.powerSessionActive = true }),
+                ("pluginSessionActive", { $0.pluginSessionActive = true }),
                 ("configMigrationActive", { $0.configMigrationActive = true }),
             ]
             for (name, apply) in blockers {

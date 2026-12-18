@@ -43,6 +43,15 @@ struct SpaceTransitionResult {
         return fn()
     }
 
+    /// Strips frame/register byte offsets from an Objective-C method type encoding so
+    /// private selectors can be ABI-verified before `unsafeBitCast`.
+    nonisolated static func normalizedObjCTypeEncoding(_ raw: UnsafePointer<CChar>?) -> String? {
+        guard let raw else { return nil }
+        let text = String(cString: raw)
+        let stripped = String(text.unicodeScalars.filter { !("0"..."9").contains($0) })
+        return stripped.isEmpty ? nil : stripped
+    }
+
     /// Read-only query of all desktop Spaces on a given display UUID (works with SIP enabled on macOS 14–27).
     static func listSpaces(for displayID: String) -> [DisplaySpaceInfo] {
         guard let conn = mainConnectionID,
@@ -87,7 +96,8 @@ struct SpaceTransitionResult {
         return Set(ids.map(\.intValue))
     }
 
-    /// Requests the native transfer. Callers verify the new Space before committing membership.
+    /// Requests the native transfer. Validates ObjC type encodings before `unsafeBitCast`,
+    /// and callers verify the new Space before committing membership.
     static func requestMove(_ windows: [CGWindowID], to spaceID: Int) -> Bool {
         guard #available(macOS 26.4, *), !windows.isEmpty, spaceID > 0, AXIsProcessTrusted(),
               skyLightHandle != nil,
@@ -97,6 +107,9 @@ struct SpaceTransitionResult {
         guard let initializer = class_getInstanceMethod(operationClass, initialize),
               let performer = class_getInstanceMethod(operationClass, perform),
               method_getNumberOfArguments(initializer) == 4, method_getNumberOfArguments(performer) == 2,
+              let initSig = normalizedObjCTypeEncoding(method_getTypeEncoding(initializer)),
+              ["@@:@Q", "@@:@q"].contains(initSig),
+              normalizedObjCTypeEncoding(method_getTypeEncoding(performer)) == "v@:",
               let allocation = (operationClass as AnyObject).perform(NSSelectorFromString("alloc")) else { return false }
         typealias Initialize = @convention(c) (AnyObject, Selector, NSArray, UInt64) -> Unmanaged<AnyObject>?
         typealias Perform = @convention(c) (AnyObject, Selector) -> Void
@@ -165,8 +178,7 @@ struct SpaceTransitionResult {
         }
 
         guard snapshot.spaceButtons.indices.contains(target.index) else {
-            await postKeyCombo(keyCode: 53, flags: [])
-            try? await Task.sleep(nanoseconds: 250_000_000)
+            await dismissMissionControlIfVisible(hosts: hosts)
             return SpaceTransitionResult(succeeded: false, targetSpaceID: nil, stepsFromPreviousSpace: 0, message: "未能在调度中心定位「\(target.title)」。")
         }
 
@@ -217,8 +229,7 @@ struct SpaceTransitionResult {
         }
 
         guard let addButton = snapshot.addButton else {
-            await postKeyCombo(keyCode: 53, flags: [])
-            try? await Task.sleep(nanoseconds: 250_000_000)
+            await dismissMissionControlIfVisible(hosts: hosts)
             return SpaceTransitionResult(succeeded: false, targetSpaceID: nil, stepsFromPreviousSpace: 0, message: "未能在调度中心定位「+ 新建桌面」按钮。")
         }
 
@@ -241,7 +252,7 @@ struct SpaceTransitionResult {
         if created, let newestButton = afterSnapshot.spaceButtons.last {
             _ = AXUIElementPerformAction(newestButton, kAXPressAction as CFString)
         } else {
-            await postKeyCombo(keyCode: 53, flags: [])
+            await dismissMissionControlIfVisible(hosts: hosts)
         }
 
         // Wait until SkyLight confirms the display actually landed on the new Space.
@@ -279,6 +290,26 @@ struct SpaceTransitionResult {
         }
     }
 
+    /// Only emits synthetic Escape when Mission Control's AX display overlay is actually visible,
+    /// preventing stray Escape keystrokes from reaching the user's frontmost application.
+    private static func dismissMissionControlIfVisible(hosts: [AXUIElement]) async {
+        guard isMissionControlVisible(hosts: hosts) else { return }
+        await postKeyCombo(keyCode: 53, flags: [])
+        try? await Task.sleep(nanoseconds: 250_000_000)
+    }
+
+    private static func isMissionControlVisible(hosts: [AXUIElement]) -> Bool {
+        for host in hosts {
+            _ = AXUIElementSetMessagingTimeout(host, 0.12)
+            var groups: [(element: AXUIElement, frame: CGRect)] = []
+            collectDisplayGroups(element: host, depth: 0, into: &groups)
+            if groups.contains(where: { !$0.frame.isEmpty }) {
+                return true
+            }
+        }
+        return false
+    }
+
     // MARK: - Mission Control AX Inspection (macOS 15–27 WindowManager)
 
     private struct MissionControlSpacesSnapshot {
@@ -292,10 +323,16 @@ struct SpaceTransitionResult {
         var pids: [pid_t] = []
         for app in NSWorkspace.shared.runningApplications {
             if let bid = app.bundleIdentifier, targetBundleIDs.contains(bid) {
+                let elem = AXUIElementCreateApplication(app.processIdentifier)
+                _ = AXUIElementSetMessagingTimeout(elem, 0.15)
                 pids.append(app.processIdentifier)
             }
         }
-        return pids.map { AXUIElementCreateApplication($0) }
+        return pids.map {
+            let elem = AXUIElementCreateApplication($0)
+            _ = AXUIElementSetMessagingTimeout(elem, 0.15)
+            return elem
+        }
     }
 
     private static func isAddDesktopElement(_ element: AXUIElement) -> Bool {
