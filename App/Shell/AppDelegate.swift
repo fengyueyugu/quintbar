@@ -86,6 +86,7 @@ import Combine
         }
         model.onTrustChange = { [weak self] in
             self?.menuBarExpansion.preferencesChanged()
+            self?.statusItem.refresh()
             self?.model.windowGather.scheduleProfileSwitch()
         }
         menuBarExpansion.requestAccessibility = { [weak self] in self?.model.requestAccessibility() }
@@ -175,7 +176,8 @@ import Combine
                     )
                     self.lastExternalApp = (item, app)
                 }
-                guard self.model.wantsGestures || self.model.wantsSelection else { return }
+                guard !self.model.trusted || self.model.wantsGestures || self.model.wantsSelection ||
+                        self.model.windowGather.isActive || self.model.menuBarPreferences.wantsSystemOverflowTakeover else { return }
                 self.model.refreshAccess()
             }
         }

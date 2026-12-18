@@ -152,6 +152,7 @@ struct MenuBarExpansionLayout {
         let window = panel ?? makePanel()
         panel = window
         layoutPanel()
+        window.orderFrontRegardless()
         window.makeKeyAndOrderFront(nil)
         monitorDismissal()
 
@@ -201,6 +202,7 @@ struct MenuBarExpansionLayout {
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = true
+        window.hidesOnDeactivate = false
         window.isReleasedWhenClosed = false
         window.level = .statusBar
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]

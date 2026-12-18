@@ -10,8 +10,8 @@ import ApplicationServices
         var dragged = false
 
         func staysNear(_ point: CGPoint) -> Bool {
-            button.insetBy(dx: -2, dy: -2).contains(point) &&
-                hypot(point.x - self.point.x, point.y - self.point.y) < 8
+            button.insetBy(dx: -6, dy: -6).contains(point) &&
+                hypot(point.x - self.point.x, point.y - self.point.y) < 12
         }
     }
 
@@ -19,6 +19,8 @@ import ApplicationServices
     private let preferences: MenuBarPreferences
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
+    private var observers: [NSObjectProtocol] = []
+    private var retryTask: Task<Void, Never>?
     private var press: Press?
     private var generation = 0
     var onClick: ((MenuBarDisplay, CGRect) -> Void)?
@@ -26,13 +28,24 @@ import ApplicationServices
     init(preferences: MenuBarPreferences) { self.preferences = preferences }
 
     func update() {
+        retryTask?.cancel()
+        retryTask = nil
         guard #available(macOS 27.0, *), AXIsProcessTrusted(),
               preferences.displays.contains(where: { preferences.settings(for: $0.id).replacesSystemOverflow }) else {
             stop()
             return
         }
-        if let tap, CFMachPortIsValid(tap), CGEvent.tapIsEnabled(tap: tap) { return }
-        stop()
+        installObserversIfNeeded()
+        if let tap, CFMachPortIsValid(tap) {
+            if !CGEvent.tapIsEnabled(tap: tap) {
+                CGEvent.tapEnable(tap: tap, enable: true)
+            }
+            if CGEvent.tapIsEnabled(tap: tap) {
+                preferences.updateSystemOverflowInput(active: true)
+                return
+            }
+        }
+        teardownTap()
         SystemMenuBarOverflow.prepareLabels()
         let events: [CGEventType] = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
         let mask = events.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
@@ -44,21 +57,65 @@ import ApplicationServices
                 let consumed = MainActor.assumeIsolated { monitor.handle(type, event) }
                 return consumed ? nil : Unmanaged.passUnretained(event)
             }, userInfo: Unmanaged.passUnretained(self).toOpaque()),
-              let source = CFMachPortCreateRunLoopSource(nil, port, 0) else { return }
+              let source = CFMachPortCreateRunLoopSource(nil, port, 0) else {
+            preferences.updateSystemOverflowInput(active: false)
+            scheduleRetry()
+            return
+        }
         self.tap = port
         self.source = source
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: port, enable: true)
+        guard CGEvent.tapIsEnabled(tap: port) else {
+            teardownTap()
+            scheduleRetry()
+            return
+        }
         preferences.updateSystemOverflowInput(active: true)
     }
 
     func stop() {
+        retryTask?.cancel()
+        retryTask = nil
+        for token in observers { NSWorkspace.shared.notificationCenter.removeObserver(token) }
+        observers.removeAll()
+        teardownTap()
+    }
+
+    private func teardownTap() {
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-        if let tap { CFMachPortInvalidate(tap) }
+        if let tap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+        }
         source = nil
         tap = nil
         press = nil
         generation &+= 1
         preferences.updateSystemOverflowInput(active: false)
+    }
+
+    private func installObserversIfNeeded() {
+        guard observers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification,
+                     NSWorkspace.didLaunchApplicationNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                if note.name == NSWorkspace.didLaunchApplicationNotification {
+                    guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                          let id = app.bundleIdentifier, MenuBarItems.systemHosts.contains(id) else { return }
+                }
+                Task { @MainActor in self?.update() }
+            })
+        }
+    }
+
+    private func scheduleRetry() {
+        retryTask?.cancel()
+        retryTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(750)) } catch { return }
+            self?.update()
+        }
     }
 
     private func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
@@ -89,19 +146,34 @@ import ApplicationServices
                 let request = generation
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.generation == request, AXIsProcessTrusted(),
-                          self.preferences.displays.contains(current.display),
-                          self.preferences.settings(for: current.display.id).replacesSystemOverflow else { return }
-                    self.onClick?(current.display, current.button)
+                          let liveDisplay = self.preferences.displays.first(where: { $0.id == current.display.id }),
+                          self.preferences.settings(for: liveDisplay.id).replacesSystemOverflow else { return }
+                    self.onClick?(liveDisplay, current.button)
                 }
             }
             return true
-        case .tapDisabledByTimeout, .tapDisabledByUserInput:
+        case .tapDisabledByTimeout:
+            press = nil
+            generation &+= 1
+            if let tap, CFMachPortIsValid(tap) {
+                CGEvent.tapEnable(tap: tap, enable: true)
+                if CGEvent.tapIsEnabled(tap: tap) { return false }
+            }
+            let disabledTap = tap
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let disabledTap, self.tap === disabledTap else { return }
+                self.teardownTap()
+                self.scheduleRetry()
+            }
+            return false
+        case .tapDisabledByUserInput:
             press = nil
             generation &+= 1
             let disabledTap = tap
             DispatchQueue.main.async { [weak self] in
                 guard let self, let disabledTap, self.tap === disabledTap else { return }
-                self.stop()
+                self.teardownTap()
+                self.scheduleRetry()
             }
             return false
         default:

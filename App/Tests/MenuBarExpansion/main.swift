@@ -96,16 +96,32 @@ MainActor.assumeIsolated {
     let suite = "local.quintbar.menu-bar-tests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
-    defaults.set(Data(#"{"legacy":{"scope":"visible","followsSystemOverflow":true}}"#.utf8),
+    defaults.set(Data(#"{"legacy":{"scope":"visible","followsSystemOverflow":true},"optedOut":{"scope":"all","followsSystemOverflow":false},"onlyScope":{"scope":"hidden"}}"#.utf8),
                  forKey: "menuBar.displaySettings")
     let preferences = MenuBarPreferences(defaults: defaults)
     preferences.setScope(.hidden, for: builtIn.id)
     preferences.update(MenuBarDisplaySettings(scope: .all, replacesSystemOverflow: true), for: wide.id)
     let restored = MenuBarPreferences(defaults: defaults)
-    precondition(restored.settings(for: builtIn.id) == MenuBarDisplaySettings(scope: .hidden))
+    precondition(MenuBarDisplaySettings().replacesSystemOverflow == true)
+    precondition(restored.settings(for: builtIn.id) == MenuBarDisplaySettings(scope: .hidden, replacesSystemOverflow: true))
     precondition(restored.settings(for: "legacy") == MenuBarDisplaySettings(scope: .hidden, replacesSystemOverflow: true))
+    precondition(restored.settings(for: "optedOut") == MenuBarDisplaySettings(scope: .all, replacesSystemOverflow: false))
+    precondition(restored.settings(for: "onlyScope") == MenuBarDisplaySettings(scope: .hidden, replacesSystemOverflow: true))
     precondition(restored.settings(for: wide.id) == MenuBarDisplaySettings(scope: .all, replacesSystemOverflow: true))
     precondition(restored.settings(for: external.id) == MenuBarDisplaySettings())
+
+    var entryCheck = NativeEntryCheck()
+    precondition(entryCheck.needsTab(takeoverActive: false, trusted: false) == true)
+    precondition(entryCheck.needsTab(takeoverActive: false, trusted: true) == false)
+    entryCheck.accept(.systemArrow)
+    precondition(entryCheck.needsTab(takeoverActive: true, trusted: true) == false)
+    precondition(entryCheck.needsTab(takeoverActive: false, trusted: true) == true)
+    entryCheck.accept(.appIcon)
+    precondition(entryCheck.needsTab(takeoverActive: false, trusted: true) == false)
+    entryCheck.accept(.missing)
+    precondition(entryCheck.confirmingAbsence == true)
+    entryCheck.accept(.missing)
+    precondition(entryCheck.needsTab(takeoverActive: true, trusted: true) == true)
 }
 print("Per-display hidden items, ambiguous slots, overflow geometry and settings migration passed")
 

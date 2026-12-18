@@ -36,7 +36,7 @@ bash Core/Tests/Compatibility/run.sh
 
 xcrun swiftc -swift-version 5 -target "$QUINTBAR_TARGET" -warnings-as-errors "${QUINTBAR_SWIFT_COMPAT_FLAGS[@]}" \
     Core/Compatibility/*.swift Core/DesignSystem/GlassAppearance.swift \
-    App/MenuBar/MenuBar*.swift App/MenuBar/SystemMenuBarOverflow.swift \
+    App/MenuBar/MenuBar*.swift App/MenuBar/SystemMenuBarOverflow.swift App/MenuBar/StatusOverflowTab.swift \
     App/Tests/MenuBarExpansion/main.swift -o build/check-menu-bar-expansion
 build/check-menu-bar-expansion
 

@@ -9,14 +9,19 @@ struct MenuBarSettingsView: View {
 
     private var entryDescription: String {
         switch preferences.nativeEntry {
-        case .systemArrow: return "系统双箭头 « 可用，已自动收起顶部备用按钮。"
+        case .systemArrow:
+            let takeoverOn = preferences.displays.contains { preferences.settings(for: $0.id).replacesSystemOverflow }
+            if takeoverOn && preferences.systemOverflowInputActive {
+                return "系统双箭头 « 已由 QuintBar 接管，已自动收起顶部备用按钮。"
+            }
+            return "检测到系统双箭头 «，当前未接管，已保留顶部备用按钮 «。"
         case .appIcon: return "菜单栏中的 QuintBar 图标可用，已自动收起顶部备用按钮。"
         case .missing: return "当前无法使用菜单栏入口，已显示顶部备用按钮 «。"
         case .unknown:
             if #available(macOS 27, *), preferences.showOverflowTab,
                [.unconfirmed, .obscured].contains(preferences.presence) {
                 return trusted ? "正在确认系统双箭头是否可用。也可以从 Dock 打开「\(MenuBarLabels.feature)」。"
-                    : "需要辅助功能权限才能判断系统双箭头是否可用。"
+                    : "尚未授予辅助功能权限，已显示顶部备用按钮 «；授权后可自动接管系统双箭头。"
             }
             return preferences.presence.text
         }

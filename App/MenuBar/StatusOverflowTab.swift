@@ -13,6 +13,15 @@ struct NativeEntryCheck {
 
     var confirmingAbsence: Bool { missedOnce && entry != .missing }
     var needsTab: Bool { entry == .missing }
+
+    func needsTab(takeoverActive: Bool, trusted: Bool) -> Bool {
+        switch entry {
+        case .appIcon: return false
+        case .systemArrow: return !takeoverActive
+        case .missing: return true
+        case .unknown: return !trusted
+        }
+    }
 }
 
 /// The OS owns the order of status items. Keep this alternative below the bar,

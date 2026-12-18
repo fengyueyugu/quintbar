@@ -85,12 +85,31 @@ enum MenuBarItems {
     }
 
     static func overflowHit(at point: CGPoint, on display: MenuBarDisplay, agent: pid_t) -> CGRect? {
-        guard AXIsProcessTrusted(), display.statusArea.contains(point), let hit = elementAt(point),
-              let button = overflowFrame(hit, agent: agent), button.contains(point),
-              let parent = element(attribute(hit, kAXParentAttribute)),
-              isBarWindow(parent), let rect = frame(parent),
-              matchesDisplay(rect, display) else { return nil }
-        return button
+        guard AXIsProcessTrusted(), display.statusArea.contains(point), let hit = elementAt(point, timeout: 0.08) else {
+            return nil
+        }
+        var current: AXUIElement? = hit
+        var matchedButton: (element: AXUIElement, frame: CGRect)?
+        for _ in 0..<3 {
+            guard let node = current else { break }
+            _ = AXUIElementSetMessagingTimeout(node, 0.08)
+            if let button = overflowFrame(node, agent: agent), button.insetBy(dx: -2, dy: -2).contains(point) {
+                matchedButton = (node, button)
+                break
+            }
+            current = element(attribute(node, kAXParentAttribute))
+        }
+        guard let matchedButton else { return nil }
+        var ancestor = element(attribute(matchedButton.element, kAXParentAttribute))
+        for _ in 0..<3 {
+            guard let node = ancestor else { break }
+            _ = AXUIElementSetMessagingTimeout(node, 0.08)
+            if isBarWindow(node), let rect = frame(node), matchesDisplay(rect, display) {
+                return matchedButton.frame
+            }
+            ancestor = element(attribute(node, kAXParentAttribute))
+        }
+        return nil
     }
 
     /// Read only the menu bar on the requested display. No AX actions or synthetic clicks.
@@ -395,9 +414,11 @@ enum MenuBarItems {
         return false
     }
 
-    private static func elementAt(_ point: CGPoint) -> AXUIElement? {
+    private static func elementAt(_ point: CGPoint, timeout: Float? = nil) -> AXUIElement? {
+        let systemWide = AXUIElementCreateSystemWide()
+        if let timeout { _ = AXUIElementSetMessagingTimeout(systemWide, timeout) }
         var hit: AXUIElement?
-        let result = AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit)
+        let result = AXUIElementCopyElementAtPosition(systemWide, Float(point.x), Float(point.y), &hit)
         return result == .success ? hit : nil
     }
 

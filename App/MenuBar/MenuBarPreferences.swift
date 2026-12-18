@@ -61,11 +61,22 @@ enum MenuBarScope: String, CaseIterable, Codable {
 
 struct MenuBarDisplaySettings: Codable, Equatable {
     var scope = MenuBarScope.all
-    var replacesSystemOverflow = false
+    var replacesSystemOverflow = true
 
     private enum CodingKeys: String, CodingKey {
         case scope
         case replacesSystemOverflow = "followsSystemOverflow"
+    }
+
+    init(scope: MenuBarScope = .all, replacesSystemOverflow: Bool = true) {
+        self.scope = scope
+        self.replacesSystemOverflow = replacesSystemOverflow
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        scope = try container.decodeIfPresent(MenuBarScope.self, forKey: .scope) ?? .all
+        replacesSystemOverflow = try container.decodeIfPresent(Bool.self, forKey: .replacesSystemOverflow) ?? true
     }
 }
 
@@ -152,8 +163,16 @@ enum StatusItemPresence: Equatable {
 
     func settings(for id: String) -> MenuBarDisplaySettings { settings[id] ?? MenuBarDisplaySettings() }
 
+    var wantsSystemOverflowTakeover: Bool {
+        guard #available(macOS 27.0, *) else { return false }
+        return displays.contains { settings(for: $0.id).replacesSystemOverflow }
+    }
+
     func updateSystemOverflowInput(active: Bool) {
-        if systemOverflowInputActive != active { systemOverflowInputActive = active }
+        if systemOverflowInputActive != active {
+            systemOverflowInputActive = active
+            refreshEntry?()
+        }
     }
 
     func update(_ profile: MenuBarDisplaySettings, for id: String) {
@@ -161,6 +180,7 @@ enum StatusItemPresence: Equatable {
         settings[id] = profile
         if let data = try? JSONEncoder().encode(settings) { defaults.set(data, forKey: Self.key) }
         onChange?()
+        refreshEntry?()
     }
 
     func setScope(_ scope: MenuBarScope, for id: String) {

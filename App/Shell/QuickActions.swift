@@ -66,6 +66,7 @@ struct QuickAction: Identifiable {
                                          y: frame.midY - panel.frame.height * 0.4))
         }
         self.panel = panel
+        panel.orderFrontRegardless()
         panel.makeKeyAndOrderFront(nil)
     }
 

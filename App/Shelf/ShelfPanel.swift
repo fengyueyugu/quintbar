@@ -104,7 +104,10 @@ final class ShelfPanel: NSObject, NSWindowDelegate {
         _ = store.validatedItems()
         if collapsed { expand(); return }
         if panel?.isVisible != true { repositionIfNeeded(preferredScreen: screen) }
-        if !captureHidden && NSApp.activationPolicy() != .prohibited { panel?.makeKeyAndOrderFront(nil) }
+        if !captureHidden && NSApp.activationPolicy() != .prohibited {
+            panel?.orderFrontRegardless()
+            panel?.makeKeyAndOrderFront(nil)
+        }
     }
 
     private func animate(_ panel: NSPanel, opening: Bool, completion: @escaping () -> Void) {

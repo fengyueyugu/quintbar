@@ -40,6 +40,8 @@ final class FrontAppShortcutPanel: NSObject, NSWindowDelegate {
             )
             p.title = "当前应用快捷键速查"
             p.level = .floating
+            p.hidesOnDeactivate = false
+            p.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             p.isReleasedWhenClosed = false
             p.delegate = self
             p.center()

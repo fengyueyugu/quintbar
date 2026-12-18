@@ -12,6 +12,7 @@ import AppKit
     private var layoutCheck: Task<Void, Never>?
     private var overflowTab: StatusOverflowTab?
     private var overflowDisplay: MenuBarDisplay?
+    private var lastEntryCheck = NativeEntryCheck()
     private var entryMonitor: Task<Void, Never>?
     private var capturing = false
     private var attachmentChecked = false
@@ -204,10 +205,18 @@ import AppKit
     }
 
     private func updateOverflow(on screen: MenuBarDisplay?) {
-        guard overflowDisplay != screen else { return }
+        if overflowDisplay == screen {
+            if let screen {
+                if #available(macOS 27.0, *) {
+                    applyNativeEntry(lastEntryCheck, on: screen)
+                }
+            }
+            return
+        }
         entryMonitor?.cancel()
         entryMonitor = nil
         overflowDisplay = screen
+        lastEntryCheck = NativeEntryCheck()
         preferences.updateNativeEntry(.unknown)
         if overflowTab?.isVisible == true { overflowTab?.orderOut(nil) }
         guard let screen else { return }
@@ -230,6 +239,7 @@ import AppKit
                                                                onCancel: { probe.cancel() })
                 guard !Task.isCancelled, self?.overflowDisplay == screen else { return }
                 check.accept(result)
+                self?.lastEntryCheck = check
                 self?.applyNativeEntry(check, on: screen)
                 let delay = check.confirmingAbsence ? 350 : check.needsTab ? 1500 : 3500
                 do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
@@ -239,7 +249,8 @@ import AppKit
 
     private func applyNativeEntry(_ check: NativeEntryCheck, on screen: MenuBarDisplay) {
         preferences.updateNativeEntry(check.entry)
-        if check.needsTab {
+        let takeoverActive = preferences.settings(for: screen.id).replacesSystemOverflow && preferences.systemOverflowInputActive
+        if check.needsTab(takeoverActive: takeoverActive, trusted: AXIsProcessTrusted()) {
             if overflowTab?.isVisible != true { showOverflowTab(on: screen) }
         } else if overflowTab?.isVisible == true {
             overflowTab?.orderOut(nil)
