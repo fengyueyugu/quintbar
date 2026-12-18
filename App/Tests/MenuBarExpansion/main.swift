@@ -135,3 +135,16 @@ let merged = MenuBarItems.merge(direct: [entry(31, "first", 1001), entry(31, "se
 precondition(merged.compactMap(\.identifier) == ["first", "second", "third"])
 precondition(merged[1].alternate != nil && merged[0].alternate == nil)
 print("Menu host union and one-to-one deduplication passed")
+
+// Regression: lazy.compactMap(...).first could evaluate its transform twice.
+// Live AX reads can legitimately differ between those two calls, which used
+// to trap in MenuBarItems.statusElement. The explicit helper must read once.
+var transformCalls = 0
+let first = MenuBarItems.firstNonNil(in: [1]) { _ -> Int? in
+    transformCalls += 1
+    return transformCalls == 1 ? 42 : nil
+}
+precondition(first == 42 && transformCalls == 1)
+precondition(MenuBarItems.firstNonNil(in: [1, 2, 3]) { $0 == 2 ? "two" : nil } == "two")
+precondition(MenuBarItems.firstNonNil(in: [1, 2, 3]) { _ -> Int? in nil } == nil)
+print("Menu bar single-evaluation AX lookup regression passed")

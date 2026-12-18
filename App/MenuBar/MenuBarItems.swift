@@ -364,8 +364,22 @@ enum MenuBarItems {
             return nil
         default:
             guard depth > 0 else { return nil }
-            return children(of: node).lazy.compactMap { statusElement(in: $0, depth: depth - 1) }.first
+            return firstNonNil(in: children(of: node)) { statusElement(in: $0, depth: depth - 1) }
         }
+    }
+
+    /// Evaluates `transform` at most once per element and returns the first
+    /// non-nil result. Keep this explicit loop instead of
+    /// `lazy.compactMap(...).first`: the optimized lazy form can evaluate its
+    /// transform twice, which is unsafe for live AX queries because the
+    /// accessibility tree may change between reads.
+    static func firstNonNil<Element, Result>(
+        in elements: [Element], _ transform: (Element) -> Result?
+    ) -> Result? {
+        for element in elements {
+            if let result = transform(element) { return result }
+        }
+        return nil
     }
 
     private static func items(in root: AXUIElement, depth: Int, owner: pid_t? = nil) -> [MenuBarItem] {
@@ -458,8 +472,9 @@ enum MenuBarItems {
         var names: CFArray?
         guard AXUIElementCopyActionNames(element, &names) == .success, let actions = names as? [String],
               let action = [kAXPressAction, kAXShowMenuAction].first(where: actions.contains) else { return nil }
-        let title = [kAXDescriptionAttribute, kAXTitleAttribute, kAXHelpAttribute]
-            .lazy.compactMap { string(element, $0) }.first
+        let title = firstNonNil(in: [kAXDescriptionAttribute, kAXTitleAttribute, kAXHelpAttribute]) {
+            string(element, $0)
+        }
         let icon = attribute(element, "AXIcon") as? Data
         return MenuBarItem(element: element, owner: pid, identifier: string(element, kAXIdentifierAttribute),
                            title: title, frame: frame(element), action: action,
