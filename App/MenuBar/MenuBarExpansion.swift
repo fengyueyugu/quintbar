@@ -24,7 +24,6 @@ struct MenuBarExpansionLayout {
         let display: MenuBarDisplay
         let x: CGFloat
         let statusItemArea: CGRect?
-        var opensAll = false
     }
 
     private enum Selection {
@@ -62,7 +61,7 @@ struct MenuBarExpansionLayout {
             reader?.cancel()
             state.phase = .permission
         }
-        if !placement.opensAll { state.scope = preferences.settings(for: placement.display.id).scope }
+        state.scope = preferences.settings(for: placement.display.id).scope
         layoutPanel()
     }
 
@@ -79,7 +78,7 @@ struct MenuBarExpansionLayout {
         let center = display.appKitPoint(CGPoint(x: button.midX, y: button.midY))
         let hitArea = CGRect(x: center.x - button.width / 2 - 3, y: center.y - button.height / 2 - 3,
                              width: button.width + 6, height: button.height + 6)
-        show(at: Placement(display: display, x: center.x, statusItemArea: hitArea, opensAll: true))
+        show(at: Placement(display: display, x: center.x, statusItemArea: hitArea))
     }
 
     func toggle(statusButton: NSStatusBarButton, event: NSEvent?) {
@@ -109,7 +108,7 @@ struct MenuBarExpansionLayout {
         }
         guard let screen = screen ?? NSScreen.main, let display = MenuBarDisplay(screen: screen) else { return }
         if let anchor {
-            show(at: Placement(display: display, x: anchor.midX, statusItemArea: anchor, opensAll: true))
+            show(at: Placement(display: display, x: anchor.midX, statusItemArea: anchor))
         } else {
             preview(display)
         }
@@ -144,9 +143,7 @@ struct MenuBarExpansionLayout {
         close()
         self.placement = placement
         state.displayName = placement.display.name
-        // The chevron is an entry point to the whole bar, even when a
-        // previous preview used the hidden-only filter.
-        state.scope = placement.opensAll ? .all : preferences.settings(for: placement.display.id).scope
+        state.scope = preferences.settings(for: placement.display.id).scope
         state.notice = notice
         state.phase = AXIsProcessTrusted() ? .loading : .permission
         let window = panel ?? makePanel()

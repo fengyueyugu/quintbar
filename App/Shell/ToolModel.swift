@@ -396,6 +396,21 @@ enum WorkbenchRoute: Equatable {
         }
     }
 
+    func reloadMigratedPreferences() {
+        if let shake = settings.object(forKey: "actions.shakeMenu") as? Bool,
+           pointerShakeMenuEnabled != shake {
+            pointerShakeMenuEnabled = shake
+        }
+        let nextWantsGestures = QuintBarCapabilities.isGesturesBuilt && settings.bool(forKey: "gestures.enabled")
+        if wantsGestures != nextWantsGestures {
+            wantsGestures = nextWantsGestures
+        }
+        GestureBindingStore.shared.reloadFromDefaults()
+        screenshots.reloadPreferences()
+        windowGather.reloadWorkspaceTemplates()
+        refresh()
+    }
+
     func refresh() {
         refreshAccess()
         let screen = permissions.screen()

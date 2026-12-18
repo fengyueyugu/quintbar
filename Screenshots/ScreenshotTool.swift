@@ -506,6 +506,26 @@ enum CaptureOutput {
 
     func capture() { capture(using: mode) }
 
+    func reloadPreferences() {
+        let nextMode = CaptureMode(rawValue: prefs.string(forKey: "capture.mode") ?? "") ?? .area
+        if mode != nextMode { mode = nextMode }
+        let savedFormat = prefs.string(forKey: "capture.format") ?? "png"
+        let nextFormat = ["png", "jpg", "tiff"].contains(savedFormat) ? savedFormat : "png"
+        if format != nextFormat { format = nextFormat }
+        let nextDelay = min(10, max(0, prefs.integer(forKey: "capture.delay")))
+        if delay != nextDelay { delay = nextDelay }
+        let nextClipboard = prefs.bool(forKey: "capture.clipboard")
+        if clipboard != nextClipboard { clipboard = nextClipboard }
+        let nextSound = prefs.bool(forKey: "capture.sound")
+        if sound != nextSound { sound = nextSound }
+        let nextShadow = (prefs.object(forKey: "capture.shadow") as? Bool) ?? true
+        if shadow != nextShadow { shadow = nextShadow }
+        let nextCursor = prefs.bool(forKey: "capture.cursor")
+        if cursor != nextCursor { cursor = nextCursor }
+        let nextShowsCard = (prefs.object(forKey: "capture.showResultCard") as? Bool) ?? true
+        if showsResultCard != nextShowsCard { showsResultCard = nextShowsCard }
+    }
+
     /// Quick action for the workbench. Keep the user's preferred capture mode intact.
     func captureArea() { capture(using: .area) }
     func captureScrollingArea() { capture(using: .scroll) }

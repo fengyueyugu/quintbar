@@ -108,12 +108,7 @@ struct ConfigurationMigrationView: View {
                 try model.toolCommandHotKeys.replace(bindings)
             },
             onDidApply: {
-                if let shake = UserDefaults.standard.object(forKey: "actions.shakeMenu") as? Bool,
-                   model.pointerShakeMenuEnabled != shake {
-                    model.pointerShakeMenuEnabled = shake
-                }
-                model.windowGather.reloadWorkspaceTemplates()
-                model.refresh()
+                model.reloadMigratedPreferences()
             }
         )
     }

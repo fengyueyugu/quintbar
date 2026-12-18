@@ -96,7 +96,8 @@ struct MenuBarSettingsView: View {
                 Text(display.name).font(.callout.weight(.semibold)).lineLimit(1)
                 Text(display.sizeLabel).font(.caption.monospacedDigit()).workbenchSecondaryText()
                 if let area = display.rightOfNotch {
-                    Text("刘海右侧 \(Int(area.width.rounded())) 点").font(.caption).workbenchSecondaryText()
+                    Text("刘海右侧 \(Int(area.width.rounded())) 点 · \(preferences.settings(for: display.id).scope.title)")
+                        .font(.caption).workbenchSecondaryText()
                 } else {
                     Text(preferences.settings(for: display.id).scope.title).font(.caption).workbenchSecondaryText()
                 }
@@ -144,7 +145,7 @@ struct MenuBarSettingsView: View {
                         }))
                         .toggleStyle(.switch).labelsHidden().accessibilityLabel(title)
                 }
-                Text("接管后点击 « 会先列出全部图标，可切换为仅看隐藏项。按住 ⌥ 点击仍使用系统展开。")
+                Text("接管后点击 « 按上方「图标显示范围」打开面板，面板内也可随时切换。按住 ⌥ 点击仍使用系统展开。")
                     .font(.caption).workbenchSecondaryText()
                 if trusted && preferences.settings(for: display.id).replacesSystemOverflow && !preferences.systemOverflowInputActive {
                     Text("当前双箭头使用 macOS 展开。可用「在此屏幕预览」打开 QuintBar 面板。")

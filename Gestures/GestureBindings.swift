@@ -302,24 +302,34 @@ final class GestureBindingStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        let loaded = Self.loadBindings(from: defaults)
+        bindings = loaded.bindings
+        loadIssue = loaded.issue
+    }
+
+    func reloadFromDefaults() {
+        let loaded = Self.loadBindings(from: defaults)
+        bindings = loaded.bindings
+        loadIssue = loaded.issue
+    }
+
+    private static func loadBindings(from defaults: UserDefaults) -> (bindings: [GestureBinding], issue: String?) {
         let raw = defaults.data(forKey: Self.preferenceKey)
             ?? defaults.data(forKey: Self.previousV2Key)
             ?? defaults.data(forKey: Self.previousKey)
         if let data = raw {
             if let list = try? JSONDecoder().decode([GestureBinding].self, from: data),
                Self.isValidList(list) {
-                bindings = list
+                return (list, nil)
             } else {
-                bindings = []
-                loadIssue = "规则数据无法读取。保存新规则时会备份原配置。"
+                return ([], "规则数据无法读取。保存新规则时会备份原配置。")
             }
-        } else {
-            bindings = [
-                GestureBinding(trigger: .leftTap, scope: .browsers, action: .previousTab),
-                GestureBinding(trigger: .rightTap, scope: .browsers, action: .nextTab),
-                GestureBinding(trigger: .fourDoubleTap, scope: .allApps, action: .chord(ShortcutChord(keyCode: 13, modifiers: [.command])))
-            ]
         }
+        return ([
+            GestureBinding(trigger: .leftTap, scope: .browsers, action: .previousTab),
+            GestureBinding(trigger: .rightTap, scope: .browsers, action: .nextTab),
+            GestureBinding(trigger: .fourDoubleTap, scope: .allApps, action: .chord(ShortcutChord(keyCode: 13, modifiers: [.command])))
+        ], nil)
     }
 
     static func isValidList(_ list: [GestureBinding]) -> Bool {
