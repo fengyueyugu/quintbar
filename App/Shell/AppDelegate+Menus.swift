@@ -28,6 +28,7 @@ extension AppDelegate {
         addMain("暂存架…", #selector(showShelf), symbol: "tray.full")
         commands.addItem(.separator())
         addMain("窗口汇聚…", #selector(showWindowGather), symbol: "macwindow.on.rectangle")
+        addMain("显示器清晰放大…", #selector(showDisplay), symbol: "display")
         addMain(MenuBarLabels.feature, #selector(toggleMenuBar), symbol: "menubar.rectangle")
         addMain(MenuBarLabels.options + "…", #selector(showMenuBarSettings), symbol: "slider.horizontal.3")
         addMain("当前应用快捷键…", #selector(showFrontAppShortcuts), symbol: "command.square")
@@ -125,6 +126,7 @@ extension AppDelegate {
 
         section("窗口与桌面")
         add("窗口汇聚…", #selector(showWindowGather), symbol: "macwindow.on.rectangle")
+        add("显示器清晰放大…", #selector(showDisplay), symbol: "display")
         if !model.windowGather.workspaceTemplates.isEmpty {
             let wsMenu = NSMenu(title: "恢复工作区")
             for template in model.windowGather.workspaceTemplates {
@@ -279,6 +281,7 @@ extension AppDelegate {
         model.feedback = "当前没有可速查的外部前台应用，请先切换到目标应用后再试。"
     }
     @objc func showFans() { model.page = .fans; showPanel() }
+    @objc func showDisplay() { model.page = .display; showPanel() }
     @objc func showPower() { model.page = .power; showPanel() }
     @objc func capture() {
         if model.screenshots.busy { model.screenshots.cancel() }
@@ -294,4 +297,3 @@ extension AppDelegate {
     @objc func showShelf() { shelfPanel.show(on: currentInteractionScreen()) }
     @objc func quit() { NSApp.terminate(nil) }
 }
-

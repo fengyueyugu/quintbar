@@ -72,6 +72,7 @@ build/check-capture
 bash Scripts/test-version.sh
 bash Shortcuts/Tests/run.sh
 bash Fans/Tests/run.sh
+bash Display/Tests/run.sh
 bash Power/Tests/run.sh
 bash Scripts/test-recent.sh
 bash Selection/Tests/WebFixtures/run.sh

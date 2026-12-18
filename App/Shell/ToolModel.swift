@@ -7,7 +7,7 @@ import ServiceManagement
 import UserNotifications
 
 enum ToolPage: String, CaseIterable, Identifiable {
-    case overview, settings, windowGather, menuBar, gestures, shortcuts, finder, selection, screenshots, recording, ocr, fans, power
+    case overview, settings, windowGather, display, menuBar, gestures, shortcuts, finder, selection, screenshots, recording, ocr, fans, power
     var id: Self { self }
 
     var title: String {
@@ -15,6 +15,7 @@ enum ToolPage: String, CaseIterable, Identifiable {
         case .overview: "工作台"
         case .settings: "通用设置"
         case .windowGather: "窗口汇聚"
+        case .display: "显示器"
         case .menuBar: MenuBarLabels.feature
         case .shortcuts: "快捷键查询"
         case .screenshots: "屏幕截图"
@@ -33,6 +34,7 @@ enum ToolPage: String, CaseIterable, Identifiable {
         case .overview: "square.grid.2x2"
         case .settings: "gearshape"
         case .windowGather: "macwindow.on.rectangle"
+        case .display: "display"
         case .menuBar: "menubar.rectangle"
         case .shortcuts: "keyboard"
         case .screenshots: "camera.viewfinder"
@@ -174,6 +176,7 @@ enum WorkbenchRoute: Equatable {
     let menuBarPreferences = MenuBarPreferences()
     let windowGather = WindowGatherController()
     let powerSleep = PowerSleepController()
+    let displayModes = DisplayModeController()
     let toolCommandDispatcher = ToolCommandDispatcher()
     var shelfItemCountProvider: (() -> Int)?
     @Published var isMigratingConfiguration = false
@@ -479,6 +482,7 @@ enum WorkbenchRoute: Equatable {
     func status(for tool: ToolPage) -> String {
         switch tool {
         case .overview, .settings, .menuBar, .shortcuts, .screenshots, .recording, .ocr, .fans: return ""
+        case .display: return displayModes.summaryStatus
         case .power: return powerSleep.summaryStatus
         case .windowGather:
             return windowGather.isActive ? "\(windowGather.groups.count) 个分组 · \(windowGather.assignedAppCount) 个应用" : "桌面分组与平铺"

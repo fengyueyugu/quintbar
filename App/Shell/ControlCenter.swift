@@ -7,6 +7,7 @@ private extension ToolPage {
         case .overview: ""
         case .settings: "快捷操作、启动选项、用户插件与可携带配置。"
         case .windowGather: "把应用汇聚到不同桌面，按布局平铺或在顶部浮动栏切换。"
+        case .display: "保持 3440×1440 原生输出，用 2× HiDPI 放大界面；在原生与清晰放大之间一键切换。"
         case .menuBar: "查看菜单栏中被遮挡的图标，或按显示器浏览全部图标。"
         case .gestures: "为触控板手势绑定快捷键，按应用分别生效。"
         case .shortcuts: "查询任意组合键的归属与冲突，或打开当前应用速查。"
@@ -32,7 +33,7 @@ struct ControlCenter: View {
     private let groups: [(String, [ToolPage])] = [
         ("捕获与识别", [.screenshots, .recording, .ocr]),
         ("输入", [.gestures, .shortcuts, .selection]),
-        ("窗口与桌面", [.windowGather, .menuBar]),
+        ("窗口与桌面", [.windowGather, .display, .menuBar]),
         ("文件与设备", [.finder, .fans, .power])
     ]
     private var accent: Color { WorkbenchColors.accent(for: scheme) }
@@ -295,6 +296,8 @@ struct ControlCenter: View {
         case .windowGather:
             WindowGatherView(controller: model.windowGather, trusted: model.trusted, authorize: model.requestAccessibility)
             WorkspaceHotKeysCard(hotKeys: model.toolCommandHotKeys, windowGather: model.windowGather)
+        case .display:
+            DisplaySettingsView(controller: model.displayModes)
         case .menuBar:
             MenuBarSettingsView(preferences: model.menuBarPreferences, trusted: model.trusted,
                                 authorize: model.requestAccessibility, preview: { model.previewMenuBar?($0) })

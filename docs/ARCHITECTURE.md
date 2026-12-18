@@ -34,6 +34,7 @@ quintbar/
 ├── Finder/                       # FinderSync 右键扩展（QuintBarFinder.appex）与文件传输宿主
 ├── Fans/                         # AppleSMC 温度/转速遥测与签名隔离的限时散热助手/服务
 ├── Power/                        # 出行休眠体检、阻止休眠扫描、服务器常驻与内建屏防偷窥黑屏
+├── Display/                      # 已实测外接屏的 HiDPI 显示覆盖、原生/HiDPI 切换与管理员授权安装
 └── Scripts/                      # 统一构建配置、源码清单、安装器、签名连续性与验收脚本
 ```
 

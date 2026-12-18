@@ -45,6 +45,7 @@ quintbar_collect_all_sources() {
     quintbar_collect_dir_sources "Shortcuts" 0
     quintbar_collect_dir_sources "Fans" 0
     quintbar_collect_dir_sources "Power" 0
+    quintbar_collect_dir_sources "Display" 0
     quintbar_collect_dir_sources "Screenshots" 0
     quintbar_collect_dir_sources "WindowGather" 0
 }
