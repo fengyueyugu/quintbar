@@ -5,7 +5,9 @@ final class TestStorage: KeyboardSecretStorage, @unchecked Sendable {
     var rejectWrite = false
     var reads = 0
 
-    func read(_ id: UUID, interactive: Bool) throws -> Data {
+    func contains(_ id: UUID) -> Bool { entries[id] != nil }
+
+    func read(_ id: UUID) throws -> Data {
         reads += 1
         guard let value = entries[id] else { throw KeyboardIssue("missing") }
         return value
@@ -61,22 +63,5 @@ extension KeyboardTests {
         check((try? KeyboardMacro.validateText("send\n")) == nil, "no implicit submission")
         check((try? KeyboardMacro.validateText("")) == nil, "no empty secret")
         check((try? KeyboardMacro.validateText(String(repeating: "a", count: 1025))) == nil, "size bound")
-        if CommandLine.arguments.contains("--keychain") {
-            let service = "local.quintbar.tests.keyboard." + UUID().uuidString
-            let keychain = KeyboardKeychain(service: service)
-            let id = UUID()
-            let data = Data(UUID().uuidString.utf8)
-            try keychain.write(data, for: id)
-            defer { try? keychain.remove(id) }
-            let first = try keychain.read(id, interactive: false)
-            check(first == data, "keychain round-trip")
-            let replacement = Data(UUID().uuidString.utf8)
-            try keychain.write(replacement, for: id)
-            let next = try keychain.read(id, interactive: false)
-            check(next == replacement, "keychain update")
-            try keychain.remove(id)
-            check((try? keychain.read(id, interactive: false)) == nil, "keychain removal")
-            print("Keychain add/read/update/delete passed (isolated random item)")
-        }
     }
 }

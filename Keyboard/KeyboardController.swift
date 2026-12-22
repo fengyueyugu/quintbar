@@ -15,6 +15,7 @@ import Combine
     @Published private(set) var trusted = false
     @Published private(set) var saving = false
     @Published private(set) var masks: [UUID: String] = [:]
+    @Published private(set) var needsText = Set<UUID>()
     @Published private(set) var lastScope: KeyboardScope?
     @Published private(set) var invalidConfiguration = false
     @Published var issue: String?
@@ -150,6 +151,12 @@ import Combine
             case .didSendText:
                 self.didSendSample = self.testingText
                 self.issue = nil
+            case .missingText(let id):
+                self.didSendSample = false
+                self.needsText.insert(id)
+                for step in self.rules.macros.first(where: { $0.id == id })?.textIDs ?? [] {
+                    self.masks[step] = nil
+                }
             case .issue(let message):
                 self.didSendSample = false
                 self.issue = message
@@ -174,18 +181,26 @@ import Combine
         rules.deviceIDs.subtracting(devices.map(\.id)).sorted().map { KeyboardScope(deviceID: $0) }
     }
 
+    func locateMissingText() async {
+        let snapshot = rules.macros
+        let missing = await vault.missingRecords(in: snapshot)
+        guard !Task.isCancelled, snapshot == rules.macros, !saving else { return }
+        needsText.formUnion(missing)
+    }
+
     func loadMasks(in scope: KeyboardScope) async {
         var results: [UUID: String] = [:]
-        var unreadable = false
+        var missing = Set<UUID>()
         let snapshot = rules.macros
         for macro in snapshot where macro.scope == scope && !macro.textIDs.isEmpty {
             guard !Task.isCancelled else { return }
             do { results.merge(try await vault.previews(for: macro)) { _, newer in newer } }
-            catch { unreadable = true }
+            catch { missing.insert(macro.id) }
         }
-        guard !Task.isCancelled, snapshot == rules.macros else { return }
+        guard !Task.isCancelled, snapshot == rules.macros, !saving else { return }
         masks = results
-        if unreadable { issue = "部分文字暂时无法从钥匙串读取。可以解锁后重试，或编辑规则重新录入。" }
+        needsText.subtract(snapshot.filter { $0.scope == scope }.map(\.id))
+        needsText.formUnion(missing)
     }
 
     private func validate(_ next: inout KeyboardRules) throws -> Data {
@@ -252,6 +267,7 @@ import Combine
         saving = true
         defer { saving = false }
         let updated = try await vault.save(macro, replacing: original, drafts: drafts)
+        needsText.remove(macro.id)
         for id in original?.textIDs ?? [] { masks[id] = nil }
         masks.merge(updated) { _, fresh in fresh }
         commit(next, encoded: data)
@@ -266,6 +282,7 @@ import Combine
         defer { saving = false }
         tap?.cancelPlayback()
         try await vault.remove(current)
+        needsText.remove(current.id)
         for id in current.textIDs { masks[id] = nil }
         commit(next, encoded: data)
     }

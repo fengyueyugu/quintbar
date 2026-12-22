@@ -39,17 +39,17 @@ extension KeyboardTests {
         check(!plain.contains("senders"), "no volatile IDs")
         let reloaded = KeyboardController(defaults: defaults, vault: vault)
         check(reloaded.rules == controller.rules && reloaded.enabled && !reloaded.running, "persisted state")
-        check(reloaded.offline == [keyboard.scope] && reloaded.masks.isEmpty, "no startup keychain reads")
+        check(reloaded.offline == [keyboard.scope] && reloaded.masks.isEmpty, "no startup local storage reads")
         await reloaded.loadMasks(in: keyboard.scope)
         check(reloaded.masks == controller.masks, "mask restored only on demand")
         var duplicate = rule
         duplicate.id = UUID()
         do { try await reloaded.save(duplicate, drafts: [step.id: value]); fatalError("macro duplicate") }
         catch is KeyboardIssue {}
-        check(storage.entries.count == 1, "duplicate rejected before keychain write")
+        check(storage.entries.count == 1, "duplicate rejected before local storage write")
         try reloaded.setEnabled(false, for: rule)
         let retained = try await vault.values(for: reloaded.rules.macros[0])
-        check(retained[step.id] == value, "disabled rule retains keychain item")
+        check(retained[step.id] == value, "disabled rule retains local storage item")
         var edited = rule
         edited.steps = [.init(action: .shortcut(.init(keyCode: 8, modifiers: .command)))]
         try await reloaded.save(edited, drafts: [:])

@@ -61,7 +61,13 @@ struct KeyboardMacroEditor: View {
         original = macro
         _trigger = State(initialValue: macro.trigger)
         _application = State(initialValue: macro.application)
-        _steps = State(initialValue: macro.steps.isEmpty ? [KeyboardDraftStep(initial)] : macro.steps.map(KeyboardDraftStep.init))
+        let replaceText = controller.needsText.contains(macro.id)
+        let initialSteps = macro.steps.map { step in
+            var draft = KeyboardDraftStep(step)
+            if replaceText && step.action == .text { draft.text = "" }
+            return draft
+        }
+        _steps = State(initialValue: initialSteps.isEmpty ? [KeyboardDraftStep(initial)] : initialSteps)
     }
 
     private var isNew: Bool { original.steps.isEmpty }
@@ -130,7 +136,7 @@ struct KeyboardMacroEditor: View {
             }
             Label {
                 Text(containsText
-                    ? "按普通文字逐字输入，保存后仅显示首尾字符。本机钥匙串用于保管原文。锁屏和安全输入时暂停。"
+                    ? "文字加密保存在本机，保存后仅显示首尾字符。能读取本机文件和密钥的程序也能还原文字。锁屏和安全输入时暂停。"
                     : "在其他应用中生效。若 F1 调整亮度，请按 Fn + F1，或在系统设置中启用标准功能键。")
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
@@ -176,7 +182,7 @@ struct KeyboardMacroEditor: View {
                 case .text:
                     Text("输入文字").frame(width: 56, alignment: .leading)
                     KeyboardTextEntry(replacement: binding.text, savedMask: controller.masks[step.id],
-                                      saved: original.textIDs.contains(step.id))
+                                      saved: original.textIDs.contains(step.id) && !controller.needsText.contains(original.id))
                 case .wait:
                     Text("等待").frame(width: 56, alignment: .leading)
                     Stepper(value: binding.milliseconds, in: 50...5000, step: 50) {

@@ -62,6 +62,7 @@ enum KeyboardEventAdapter {
 final class KeyboardEventTap: @unchecked Sendable {
     enum Notice {
         case unavailable
+        case missingText(UUID)
         case issue(String)
         case didSendText
         case sender(UInt64)
@@ -227,6 +228,8 @@ final class KeyboardEventTap: @unchecked Sendable {
                         if !macro.textIDs.isEmpty && !Task.isCancelled { self?.report(.didSendText) }
                     } catch is CancellationError {
                         return
+                    } catch let issue as KeyboardIssue where issue == .missingText {
+                        self?.report(.missingText(macro.id))
                     } catch let issue as KeyboardIssue {
                         self?.report(.issue(issue.message))
                     } catch {

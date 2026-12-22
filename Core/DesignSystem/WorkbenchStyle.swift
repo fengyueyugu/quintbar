@@ -80,18 +80,6 @@ struct PermissionPanel: View {
                                 .font(.system(.caption, design: .monospaced)).workbenchSecondaryText()
                         }
                     }.padding(13).frame(maxWidth: .infinity, alignment: .leading).modifier(WorkbenchSurface(radius: 14))
-                    if model.hasBundledSigningCertificate && !model.signingCertificateTrusted {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("未信任开发者证书").font(.subheadline.weight(.medium))
-                                Text("信任后，后续版本更新将自动保留授权，无需重复授权。")
-                                    .font(.caption).workbenchSecondaryText()
-                            }
-                            Spacer()
-                            Button("信任开发者证书", action: model.trustBundledSigningCertificate)
-                                .workbenchGlassButton(prominent: true)
-                        }.padding(12).frame(maxWidth: .infinity, alignment: .leading).modifier(WorkbenchSurface(radius: 12))
-                    }
                 }
                 .padding(.trailing, 4)
             }
@@ -104,7 +92,7 @@ struct PermissionPanel: View {
                     .workbenchGlassButton()
                     .help("清除系统记录的旧版本/临时签名授权脏数据，便于重新授权")
                 Spacer()
-                Button("重新检查") { model.refreshSigningCertificateTrust(force: true); model.refresh() }
+                Button("重新检查") { model.refresh() }
                     .workbenchGlassButton()
             }
         }.padding(24).frame(width: 550)

@@ -2,6 +2,11 @@
 
 All notable changes to QuintBar are documented in this file.
 
+## [0.2.35](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.35) - 2026-12-22
+
+- 键盘文字改用本机加密文件，按键、预览、保存和删除都无需访问钥匙串。旧规则保留触发键、步骤和生效应用，原文字在「键盘管理」中重新录入一次。旧钥匙串条目不会被读取或删除。
+- 「权限与签名」继续显示当前副本的签名信息，移除向登录钥匙串导入开发证书的入口。源码构建所需的代码签名由独立构建工具处理。
+
 ## [0.2.34](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.34) - 2026-12-22
 
 - 监控面板和系统监控页可见时每 3 秒更新。收起后只每 30 秒采集顶部已选的指标，保留普通图标时暂停采样。趋势图按真实采样时间显示。

@@ -66,8 +66,9 @@ struct KeyboardSettingsView: View {
                 }
             }
         } message: { macro in
-            Text(macro.textIDs.isEmpty ? "删除后无法撤销。" : "同时从钥匙串删除这条规则的文字，删除后无法撤销。")
+            Text(macro.textIDs.isEmpty ? "删除后无法撤销。" : "同时删除这条规则的本机文字文件，删除后无法撤销。")
         }
+        .task { await controller.locateMissingText() }
         .task(id: tab == .complex && !controller.testingText ? scope : nil) {
             if tab == .complex && !controller.testingText { await controller.loadMasks(in: scope) }
         }
@@ -148,6 +149,18 @@ struct KeyboardSettingsView: View {
     }
 
     @ViewBuilder private var notices: some View {
+        if let pending = controller.rules.macros.first(where: { controller.needsText.contains($0.id) }) {
+            HStack(spacing: 10) {
+                Label("文字改为本机文件保存。请重新录入，原按键和步骤已保留。", systemImage: "text.badge.plus")
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("重新录入 " + KeyboardKeys.name(pending.trigger)) {
+                    scope = pending.scope
+                    tab = .complex
+                    editing = EditorRequest(macro: pending, initial: .text)
+                }.controlSize(.small).fixedSize()
+            }.padding(12).background(attention.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+        }
         if controller.testingText {
             HStack(spacing: 12) {
                 Label(controller.didSendSample
@@ -367,7 +380,9 @@ struct KeyboardSettingsView: View {
                         HStack(spacing: 6) {
                             Text("\(macro.steps.count) 步")
                             if let app = macro.application { Text("仅限 " + app.name).lineLimit(1) }
-                            if !macro.textIDs.isEmpty { Label("已脱敏", systemImage: "lock.fill") }
+                            if controller.needsText.contains(macro.id) {
+                                Label("需重新录入", systemImage: "pencil").foregroundStyle(attention)
+                            } else if !macro.textIDs.isEmpty { Label("已脱敏", systemImage: "lock.fill") }
                         }.font(.caption).workbenchSecondaryText()
                     }
                     Spacer(minLength: 0)
@@ -386,7 +401,7 @@ struct KeyboardSettingsView: View {
             switch step.action {
             case .shortcut(let shortcut): return shortcut.displayName
             case .wait(let milliseconds): return "等待 \(milliseconds) 毫秒"
-            case .text: return "输入 " + (controller.masks[step.id] ?? "******")
+            case .text: return controller.needsText.contains(macro.id) ? "待录入文字" : "输入 " + (controller.masks[step.id] ?? "******")
             }
         }.joined(separator: "  →  ")
     }

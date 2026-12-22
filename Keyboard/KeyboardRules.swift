@@ -72,7 +72,7 @@ struct KeyMapping: Codable, Identifiable, Equatable {
 struct KeyboardStep: Codable, Identifiable, Equatable {
     enum Action: Codable, Equatable {
         case shortcut(ShortcutChord)
-        // The step ID addresses a secret in the rule's keychain item.
+        // Step identifiers reference the rule’s local text record.
         case text
         case wait(Int)
     }
@@ -140,6 +140,7 @@ struct KeyboardMacro: Codable, Identifiable, Equatable {
 }
 
 struct KeyboardIssue: LocalizedError, Equatable {
+    static let missingText = KeyboardIssue("请在「键盘管理 → 复杂修改」重新录入这条规则的文字。")
     let message: String
     init(_ message: String) { self.message = message }
     var errorDescription: String? { message }

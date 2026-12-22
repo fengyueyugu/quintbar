@@ -114,6 +114,18 @@ import SwiftUI
             precondition(descendants(view).contains { $0 is ChordRecorderButton }, "combo action opens shortcut recorder")
             click(other, 430, view.bounds.height - 34)
             await settle()
+            let text = KeyboardStep(action: .text)
+            let legacy = KeyboardMacro(scope: .all, trigger: 111, steps: [text])
+            prefs.set(try! JSONEncoder().encode(KeyboardRules(macros: [legacy])), forKey: KeyboardController.preferenceKey)
+            let replacement = KeyboardController(defaults: prefs, vault: KeyboardVault(storage: TestStorage()))
+            await replacement.locateMissingText()
+            precondition(replacement.needsText == [legacy.id] && replacement.masks.isEmpty)
+            let repair = NSHostingView(rootView: KeyboardMacroEditor(controller: replacement, macro: legacy))
+            window.contentView = repair
+            await settle()
+            let blank = descendants(repair).compactMap { $0 as? NSSecureTextField }
+            precondition(blank.count == 1 && blank[0].stringValue.isEmpty, "old F12 opens directly in a blank secure field")
+            print("Existing F12 rule opens for local re-entry without reading previous contents")
             window.orderOut(nil)
             window.close()
             prefs.removePersistentDomain(forName: suite)

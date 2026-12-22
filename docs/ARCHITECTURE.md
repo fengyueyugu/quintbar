@@ -31,7 +31,7 @@ quintbar/
 ├── WindowGather/                 # 多显示器窗口汇聚、工作区模板、恢复撤销与重开自动归组
 ├── Gestures/                     # 触控板多指手势（Rust 识别核心 + C MultitouchSupport 采集进程）
 ├── Selection/                    # 屏幕划词（AX 文本提取 + 兼容策略 + 悬浮动作条）
-├── Keyboard/                     # 键盘发现、按设备改键、可视化多步操作与本机钥匙串
+├── Keyboard/                     # 键盘发现、按设备改键、可视化多步操作与本机加密文件
 ├── QuickTools/                   # 应用与项目启动器、文件名索引、Quick Look 和系统指令
 ├── Shortcuts/                    # 全局/应用快捷键索引、Electron 菜单扫描与前台应用速查
 ├── Finder/                       # FinderSync 右键扩展（QuintBarFinder.appex）与文件传输宿主
@@ -80,7 +80,7 @@ flowchart LR
 | 风扇控制助手/服务 | `Contents/Helpers/QuintBarFan{,Service}` | ObjC/C + Swift | 构建期将 SHA-256 封入 `Info.plist`，XPC 核对调用方 CDHash 与热安全上限 |
 | 用户插件页面 | 运行时加载于 `WKWebView` | HTML/JS/CSS | 插件独立存储目录、显式能力声明、宿主托管提醒与音频播放 |
 
-[键盘管理](designs/001-keyboard-management.md)在主应用内使用 IOKit 发现设备。仅在用户启用、辅助功能已授权且有活动规则时安装 Quartz 事件回调。独立线程处理按键，钥匙串和操作执行在回调之外进行。偏好与配置导出不保存文字内容。
+[键盘管理](designs/001-keyboard-management.md)在主应用内使用 IOKit 发现设备。仅在用户启用、辅助功能已授权且有活动规则时安装 Quartz 事件回调。独立线程处理按键，文件读取、文字解密和操作执行在回调之外进行。每条规则有独立的本机密钥和密文文件，均限当前账户读取。快捷输入不访问钥匙串，偏好与配置导出不保存文字内容。
 
 [快捷工具](designs/002-quick-tools.md)通过内置动作分发器接入菜单、全局快捷键和手势。应用发现复用 `AppShortcutScan` 的程序包清单。文件搜索只索引用户选择的目录，在后台生成 SQLite 快照，原子替换同范围索引。FSEvents 合并变更，搜索时刷新。系统指令使用固定操作，应用和卷在执行前再次校验身份。
 

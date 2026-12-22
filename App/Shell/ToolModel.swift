@@ -2,7 +2,6 @@ import AppKit
 import ApplicationServices
 import Combine
 import FinderSync
-import Security
 import ServiceManagement
 import UserNotifications
 
@@ -240,8 +239,6 @@ enum WorkbenchRoute: Equatable {
     let identity = PermissionIdentity.current()
     private let permissions: PermissionProbe
     private var permissionRefresh: Task<Void, Never>?
-    private var signingTrustTask: Task<Void, Never>?
-    private var lastSigningTrustCheck: TimeInterval = 0
     private var notificationRefreshTask: Task<Void, Never>?
     var onTrustChange: (() -> Void)?
     var permissionStatus: PermissionStatus { PermissionStatus(trusted: trusted, screenAllowed: screenAllowed) }
@@ -435,7 +432,6 @@ enum WorkbenchRoute: Equatable {
         if finderEnabled != finder { finderEnabled = finder }
         let login = SMAppService.mainApp.status
         if loginStatus != login { loginStatus = login }
-        refreshSigningCertificateTrust()
         refreshNotificationStatus()
     }
 
@@ -565,116 +561,6 @@ enum WorkbenchRoute: Equatable {
                     self.permissionResetMessage = "已清除旧授权记录，请点击上方「申请」重新授权。"
                 } else {
                     self.permissionResetMessage = "部分记录清除失败（\(failedServices.joined(separator: ", "))），请尝试在系统设置中手动移除。"
-                }
-            }
-        }
-    }
-
-    @Published var signingCertificateTrusted = true
-
-    /// Returns the bundled signing certificate URL only when it actually signed the running executable.
-    /// Ad-hoc or `local-signing.py` builds never prompt the user to trust an unrelated certificate.
-    private nonisolated static func activeBundledSigningCertificateURL() -> URL? {
-        guard let url = Bundle.main.url(forResource: "QuintBarSigning", withExtension: "cer"),
-              let bundledDER = try? Data(contentsOf: url),
-              SecCertificateCreateWithData(nil, bundledDER as CFData) != nil else {
-            return nil
-        }
-        var selfCode: SecCode?
-        var staticCode: SecStaticCode?
-        var signingInfo: CFDictionary?
-        guard SecCodeCopySelf([], &selfCode) == errSecSuccess, let selfCode,
-              SecCodeCopyStaticCode(selfCode, [], &staticCode) == errSecSuccess, let staticCode,
-              SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &signingInfo) == errSecSuccess,
-              let info = signingInfo as? [String: Any],
-              let certs = info[kSecCodeInfoCertificates as String] as? [SecCertificate],
-              let leaf = certs.first else {
-            return nil
-        }
-        let leafDER = SecCertificateCopyData(leaf) as Data
-        return leafDER == bundledDER ? url : nil
-    }
-
-    var hasBundledSigningCertificate: Bool {
-        Self.activeBundledSigningCertificateURL() != nil
-    }
-
-    private nonisolated static func evaluateBundledCertificateTrust(_ url: URL) -> Bool {
-        guard let data = try? Data(contentsOf: url),
-              let cert = SecCertificateCreateWithData(nil, data as CFData) else {
-            return true
-        }
-        let policy = SecPolicyCreateWithProperties(kSecPolicyAppleCodeSigning, nil)
-        var trust: SecTrust?
-        let status = SecTrustCreateWithCertificates(cert, policy, &trust)
-        guard status == errSecSuccess, let trust else { return false }
-        var error: CFError?
-        return SecTrustEvaluateWithError(trust, &error)
-    }
-
-    func refreshSigningCertificateTrust(force: Bool = false) {
-        guard let url = Self.activeBundledSigningCertificateURL() else {
-            if !signingCertificateTrusted { signingCertificateTrusted = true }
-            return
-        }
-        let now = ProcessInfo.processInfo.systemUptime
-        if !force {
-            if signingTrustTask != nil { return }
-            if lastSigningTrustCheck > 0, now - lastSigningTrustCheck < 15 { return }
-        }
-        signingTrustTask?.cancel()
-        lastSigningTrustCheck = now
-        signingTrustTask = Task.detached(priority: .utility) { [url] in
-            let isTrusted = Self.evaluateBundledCertificateTrust(url)
-            guard !Task.isCancelled else { return }
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.signingTrustTask = nil
-                if self.signingCertificateTrusted != isTrusted {
-                    self.signingCertificateTrusted = isTrusted
-                }
-            }
-        }
-    }
-
-    func trustBundledSigningCertificate() {
-        guard let certURL = Self.activeBundledSigningCertificateURL() else {
-            permissionResetMessage = "当前构建未使用内置开发者证书，无需导入。"
-            return
-        }
-        permissionResetMessage = "请在系统弹窗中验证密码或触控 ID 以信任代码签名证书…"
-        let keychainPath = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Keychains/login.keychain-db").path
-        Task.detached {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-            process.arguments = [
-                "add-trusted-cert", "-d", "-r", "trustRoot",
-                "-p", "codeSign", "-k", keychainPath, certURL.path
-            ]
-            var succeeded = false
-            do {
-                try process.run()
-                process.waitUntilExit()
-                succeeded = (process.terminationStatus == 0)
-            } catch {
-                succeeded = false
-            }
-            let didSucceed = succeeded
-            let isTrustedNow = Self.evaluateBundledCertificateTrust(certURL)
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.lastSigningTrustCheck = ProcessInfo.processInfo.systemUptime
-                self.signingCertificateTrusted = isTrustedNow
-                #if !QUINTBAR_DISABLE_FINDER
-                FinderBridge.invalidateCachedPeer()
-                #endif
-                if didSucceed && isTrustedNow {
-                    self.permissionResetMessage = "已按代码签名策略信任开发者证书，后续版本更新将自动保留授权。"
-                } else if didSucceed {
-                    self.permissionResetMessage = "证书已导入，请重新检查确认信任状态。"
-                } else {
-                    self.permissionResetMessage = "证书信任已取消或失败，可稍后重试。"
                 }
             }
         }
@@ -829,7 +715,6 @@ enum WorkbenchRoute: Equatable {
         keyboard.stop()
         plugins.stop()
         permissionRefresh?.cancel()
-        signingTrustTask?.cancel()
         notificationRefreshTask?.cancel()
         windowGather.stop()
         powerSleep.shutdown()

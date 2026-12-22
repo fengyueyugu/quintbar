@@ -16,6 +16,7 @@ struct KeyboardTests {
         try routingMatrix()
         try recording()
         try await vaultTests()
+        try await localFileTests()
         try await playbackTests()
         try await controllerTests()
         print("Keyboard management checks passed")

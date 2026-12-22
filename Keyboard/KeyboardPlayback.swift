@@ -19,7 +19,7 @@ enum KeyboardPlayback {
                                             testingText: Bool = false,
                                             now: () -> ContinuousClock.Instant = { .now }) async throws {
         try Task.checkCancellation()
-        // Bound only the handoff to the worker. A cold keychain/AX lookup
+        // Bound only the handoff to the worker. A cold local storage/AX lookup
         // must not make a promptly handled key look like a stale queued key.
         guard receivedAt.duration(to: now()) < .milliseconds(800) else {
             throw KeyboardIssue("键盘操作排队时间过长，请重新按键。")

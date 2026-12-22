@@ -1,63 +1,13 @@
 import Foundation
-import LocalAuthentication
-import Security
 
 protocol KeyboardSecretStorage: Sendable {
-    func read(_ id: UUID, interactive: Bool) throws -> Data
+    func contains(_ id: UUID) -> Bool
+    func read(_ id: UUID) throws -> Data
     func write(_ data: Data, for id: UUID) throws
     func remove(_ id: UUID) throws
 }
 
-/// Use the user's local login keychain. QuintBar also supports local/ad-hoc
-/// signing without the entitlements required for the data protection keychain.
-struct KeyboardKeychain: KeyboardSecretStorage {
-    var service = (Bundle.main.bundleIdentifier ?? "local.quintbar.app") + ".keyboard.v1"
-
-    private func query(_ id: UUID) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: id.uuidString,
-         kSecAttrSynchronizable as String: false]
-    }
-
-    func read(_ id: UUID, interactive: Bool) throws -> Data {
-        var request = query(id)
-        request[kSecReturnData as String] = true
-        request[kSecMatchLimit as String] = kSecMatchLimitOne
-        if !interactive {
-            let context = LAContext()
-            context.interactionNotAllowed = true
-            request[kSecUseAuthenticationContext as String] = context
-        }
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(request as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else {
-            throw KeyboardIssue("无法从钥匙串读取文字。请解锁钥匙串，或编辑规则重新录入。")
-        }
-        return data
-    }
-
-    func write(_ data: Data, for id: UUID) throws {
-        var item = query(id)
-        item[kSecValueData as String] = data
-        item[kSecAttrLabel as String] = "QuintBar · 键盘管理"
-        var status = SecItemAdd(item as CFDictionary, nil)
-        if status == errSecDuplicateItem {
-            // Never delete a working item before the new value has been accepted.
-            status = SecItemUpdate(query(id) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        }
-        guard status == errSecSuccess else { throw KeyboardIssue("钥匙串未能保存文字，原规则未更改。") }
-    }
-
-    func remove(_ id: UUID) throws {
-        let status = SecItemDelete(query(id) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw KeyboardIssue("钥匙串未能删除文字，原规则已保留。请解锁钥匙串后重试。")
-        }
-    }
-}
-
-/// All of a rule's text steps share one atomic keychain update. A reference
+/// All of a rule's text steps share one atomic local update. A reference
 /// copied into another rule (or a changed trigger/action in preferences) cannot
 /// replay the secret. Only the on/off switch is independent of the binding.
 actor KeyboardVault {
@@ -67,16 +17,20 @@ actor KeyboardVault {
     }
 
     private let storage: KeyboardSecretStorage
-    init(storage: KeyboardSecretStorage = KeyboardKeychain()) { self.storage = storage }
+    init(storage: KeyboardSecretStorage = KeyboardFileStorage()) { self.storage = storage }
 
-    func values(for rule: KeyboardMacro, interactive: Bool = false) throws -> [UUID: String] {
+    func missingRecords(in rules: [KeyboardMacro]) -> Set<UUID> {
+        Set(rules.compactMap { !$0.textIDs.isEmpty && !storage.contains($0.id) ? $0.id : nil })
+    }
+
+    func values(for rule: KeyboardMacro) throws -> [UUID: String] {
         guard !rule.textIDs.isEmpty else { return [:] }
-        let data = try storage.read(rule.id, interactive: interactive)
+        let data = try storage.read(rule.id)
         var binding = rule
         binding.enabled = true
         guard let item = try? PropertyListDecoder().decode(Item.self, from: data),
               item.rule == binding, Set(rule.textIDs) == Set(item.values.keys) else {
-            throw KeyboardIssue("钥匙串内容与规则不匹配，请重新录入文字。")
+            throw KeyboardIssue("本机文字与规则不匹配，请重新录入。")
         }
         for value in item.values.values { try KeyboardMacro.validateText(value) }
         return item.values
@@ -96,7 +50,7 @@ actor KeyboardVault {
         }
         var next = drafts.filter { ids.contains($0.key) }
         if let original, next.count < ids.count {
-            let existing = try values(for: original, interactive: true)
+            let existing = try values(for: original)
             for id in ids where next[id] == nil { next[id] = existing[id] }
         }
         guard next.count == ids.count else { throw KeyboardIssue("请先完成文字录入。") }
