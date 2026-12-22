@@ -39,6 +39,7 @@ python3 -B Scripts/ResourceScenarios/test-thresholds.py
 
 ### 系统监控的空闲与查看状态
 
+- 主程序通过 `Info.plist` 的 `LSEnvironment` 请求 `MallocSpaceEfficient=1`。该选项由系统分配器在进程启动时读取，效果随系统和工作负载变化。对比安装版时请都通过 Finder 或 `open` 启动，直接执行 Mach-O 文件的环境可能不同。
 - 用 `bash App/Tests/SystemMonitor/run.sh --cadence` 实时检查刷新间隔。普通图标且界面收起时不采样，只显示内存时约 30 秒一次，打开监控界面后立即采样并约每 3 秒更新。CPU、网速和磁盘读写需要两个计数点，刚打开时可先补一次短采样。
 - 用 `bash Fans/Tests/run.sh` 检查风扇数据管道。内存回归使用合成数据，每条回复驱动下一次读取。先预热 128 次，再读取 4,096 次，在管道关闭前检查进程物理占用增量，防止临时缓冲区累积。
 - 安装在系统应用目录的副本可用 `python3 -B Scripts/resource-profile.py --bundle /Applications/QuintBar.app --scenario idle-closed --rounds 10 --seconds 60 --output build/performance/idle.json` 实测。分别记录启动后未打开工作台和使用后关窗两个阶段，核对顶部指标、进程清单与前台状态。若两次采样间系统重启了 Finder 扩展，或用户打开了工具，应标明差异并单独查看各轮数据。

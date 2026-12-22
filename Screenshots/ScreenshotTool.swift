@@ -161,6 +161,7 @@ enum CaptureOutput {
     private let pasteboard: () -> NSPasteboard
     private let customSnapshot: ((CGRect) async throws -> CGImage)?
     private var work: Task<Void, Never>?
+    private var recallTask: Task<Void, Never>?
     private var process: Process?
     private var areaEditor: AreaCaptureEditor?
     private var scrolling: ScrollingCaptureSession?
@@ -406,6 +407,8 @@ enum CaptureOutput {
         guard !busy else { return }
         if let recent, ocrController.activeRequest?.source == .result(recent.id) { ocrController.cancel() }
         presentation.dismissCard()
+        recallTask?.cancel()
+        recallTask = nil
         recent = nil
         lastRegion = nil
         status = "上次截图和选区已清除。钉图、暂存架与已保存文件不会删除。"
@@ -437,9 +440,9 @@ enum CaptureOutput {
             folder: verifiedDirectory(), board: nil, cachedPNG: result.encodedPNG)
         guard let file = output.0 else { throw CocoaError(.fileWriteUnknown) }
         status = "已保存 " + file.lastPathComponent
-        if recent?.revision == result.revision {
-            let updated = result.saving(to: file)
-            recent = updated
+        if let current = recent, current.revision == result.revision {
+            let updated = current.saving(to: file)
+            remember(updated)
             presentation.updateCard(for: updated)
         }
     }
@@ -489,7 +492,7 @@ enum CaptureOutput {
             try await self.presentation.updatePin(next)
             if self.ocrController.activeRequest?.source == .result(next.id) { self.ocrController.cancel() }
             self.onRevision?(next)
-            if self.recent?.id == result.id { self.recent = next }
+            if self.recent?.id == result.id { self.remember(next) }
             updated = next
         }
         busy = true
@@ -858,8 +861,27 @@ enum CaptureOutput {
         }
     }
 
+    private func remember(_ result: CaptureResult) {
+        recallTask?.cancel()
+        recallTask = nil
+        let latest = (try? result.compactForRecall()) ?? result
+        recent = latest
+        guard latest.needsBaseCompression else { return }
+        // Delivery and immediate re-editing stay on the fast path. A replacement
+        // or explicit clear cancels this work and must never restore a stale image.
+        recallTask = Task(priority: .utility) { [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(2))
+                let compact = try await CaptureWorker.shared.run { try latest.compressingBaseForRecall() }
+                guard let compact, !Task.isCancelled, let self,
+                      self.recent?.revision == latest.revision, self.recent?.file == latest.file else { return }
+                self.recent = compact
+            } catch { /* Keep the existing editable copy. */ }
+        }
+    }
+
     private func accept(_ result: CaptureResult) {
-        recent = (try? result.compactForRecall()) ?? result
+        remember(result)
         status = result.file.map { "已保存 " + $0.lastPathComponent } ?? "截图已复制"
     }
 }

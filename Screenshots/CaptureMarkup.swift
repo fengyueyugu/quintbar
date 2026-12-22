@@ -205,7 +205,7 @@ struct CaptureMark: Equatable {
 }
 
 struct CaptureEditDocument {
-    let image: CGImage
+    private(set) var image: CGImage
     let size: CGSize
     let marks: [CaptureMark]
     let shadow: Bool
@@ -229,6 +229,22 @@ struct CaptureEditDocument {
             }
             return mark
         }.reversed()
+    }
+
+    // Encode the already redacted base, never the original unredacted source.
+    // Preserve sealed flags and editable annotations without replaying them.
+    func compressedBase(limit: Int) throws -> Self? {
+        guard image.width * image.height >= 1_000_000 else { return nil }
+        try Task.checkCancellation()
+        let bytes = try CaptureRaster.encode(image, format: "png")
+        try Task.checkCancellation()
+        guard bytes.count <= limit, bytes.count < image.bytesPerRow * image.height,
+              let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              let lazy = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary),
+              lazy.width == image.width, lazy.height == image.height else { return nil }
+        var result = self
+        result.image = lazy
+        return result
     }
 
     func rendered() throws -> CGImage {

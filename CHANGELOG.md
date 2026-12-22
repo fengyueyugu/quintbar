@@ -2,6 +2,12 @@
 
 All notable changes to QuintBar are documented in this file.
 
+## [0.2.37](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.37) - 2026-12-22
+
+- 主程序通过 Launch Services 启用节省内存的分配选项，减少关窗后保留的空闲内存。启动时从进程环境移除该选项，避免传给其他程序。
+- 上次截图复用已生成的 PNG。大幅标注截图交付后，在后台尝试无损压缩已脱敏的底图，保留可编辑标注和阴影。清除或替换截图会取消旧任务。
+- 鼠标和窗口沿一个方向移动时，跳过不可能构成往返晃动的重复计算。手势触发次数和移动距离保持不变。
+
 ## [0.2.35](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.35) - 2026-12-22
 
 - 键盘文字改用本机加密文件，按键、预览、保存和删除都无需访问钥匙串。旧规则保留触发键、步骤和生效应用，原文字在「键盘管理」中重新录入一次。旧钥匙串条目不会被读取或删除。

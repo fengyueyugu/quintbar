@@ -2,6 +2,12 @@ import AppKit
 import ApplicationServices
 import Foundation
 
+// libmalloc reads the host's Launch Services preference before main. Keep
+// independent child tools and user-launched processes on their own defaults.
+if let value = getenv("MallocSpaceEfficient"), strcmp(value, "1") == 0 {
+    unsetenv("MallocSpaceEfficient")
+}
+
 // LaunchServices can start a read-only diagnostic instance of the signed app for release verification.
 if CommandLine.arguments.dropFirst().elementsEqual(["--access-status"]) {
     let identity = PermissionIdentity.current()

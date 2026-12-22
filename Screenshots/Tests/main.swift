@@ -112,6 +112,40 @@ private func pixel(_ image: CGImage, x: Int, bottomY: Int) -> [UInt8] {
 
 private func isRed(_ p: [UInt8]) -> Bool { p[0] > 185 && p[1] < 100 && p[2] < 95 && p[3] == 255 }
 
+private func checkCompressedRecall() throws {
+    let base = bitmap(width: 1920, height: 1080, color: CGColor(red: 0.2, green: 0.4, blue: 0.8, alpha: 1))
+    let size = CGSize(width: 960, height: 540)
+    let box = CaptureMark(tool: .rectangle, start: CGPoint(x: 20, y: 20), end: CGPoint(x: 100, y: 100))
+    let covered = CaptureMark(tool: .text, start: CGPoint(x: 302, y: 300), end: CGPoint(x: 302, y: 300), caption: "sample")
+    let cover = CaptureMark(tool: .cover, start: CGPoint(x: 200, y: 200), end: CGPoint(x: 500, y: 400))
+    let document = try CaptureEditDocument(image: base, size: size, marks: [box, covered, cover])
+    let output = try document.rendered()
+    let bytes = try CaptureRaster.encode(output, format: "png")
+    let snapshot = CaptureResult(encodedPNG: bytes, image: output, mode: .area, format: "png",
+                                 file: nil, displayID: nil, editDocument: document)
+    let latest = try snapshot.compactForRecall()
+    guard let compact = try latest.compressingBaseForRecall(), let doc = compact.editDocument else {
+        fatalError("large edited screenshot was not compacted")
+    }
+    precondition(compact.id == snapshot.id && compact.revision == snapshot.revision && compact.encodedPNG == bytes)
+    precondition(doc.image !== document.image && doc.size == size && doc.marks == document.marks)
+    precondition(doc.marks[1].isSealed && !doc.marks[0].isSealed)
+    let redacted = pixel(doc.image, x: 600, bottomY: 600)
+    precondition(redacted == [0, 0, 0, 255], "recalled base must not contain previously covered pixels")
+    let rendered = try doc.rendered()
+    for (x, y) in [(40, 80), (600, 600), (900, 0)] {
+        precondition(pixel(rendered, x: x, bottomY: y) == pixel(output, x: x, bottomY: y))
+    }
+    let tooLarge = try document.compressedBase(limit: 1)
+    precondition(tooLarge == nil, "keep original on over-budget compression")
+    let shadow = try CaptureEditDocument(image: base, size: size, shadow: true)
+    let compactShadow = try shadow.compressedBase(limit: 8 * 1024 * 1024)
+    precondition(compactShadow?.shadow == true && compactShadow?.size == size)
+    print("Lossless recall preserves covered pixels, editable geometry, shadow, revision and exported PNG")
+}
+
+try checkCompressedRecall()
+
 private func checkMarkup() throws {
     let leftScreen = CGRect(x: -120, y: -15, width: 120, height: 100)
     let rightScreen = CGRect(x: 0, y: 15, width: 160, height: 110)

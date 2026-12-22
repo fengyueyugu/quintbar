@@ -54,7 +54,9 @@ struct WindowShakeGesture {
         var mean = CGPoint.zero
         var xx: CGFloat = 0, yy: CGFloat = 0, xy: CGFloat = 0
         var distance: CGFloat = 0
-        var previous = trail[trail.count - 1].point
+        let end = trail[trail.count - 1].point
+        let requiredTravel = CGFloat(requiredStrokes) * Self.travel
+        var previous = end
         for i in trail.indices.reversed() {
             let p = trail[i].point
             distance += hypot(p.x - previous.x, p.y - previous.y)
@@ -66,7 +68,7 @@ struct WindowShakeGesture {
             xx += dx * (p.x - mean.x)
             yy += dy * (p.y - mean.y)
             xy += dx * (p.y - mean.y)
-            guard count > CGFloat(requiredStrokes), distance >= CGFloat(requiredStrokes) * Self.travel else { continue }
+            guard count > CGFloat(requiredStrokes), distance >= requiredTravel else { continue }
 
             // A near-circle has similar variance along both principal axes.
             let spread = xx + yy
@@ -74,6 +76,11 @@ struct WindowShakeGesture {
             guard spread > 0, contrast >= 0.48 * spread else { continue }
             let angle = atan2(2 * xy, xx - yy) / 2
             let axis = CGPoint(x: cos(angle), y: sin(angle))
+            // Each round trip needs travel in both directions. Total path length
+            // bounds projected travel, including the net distance along the axis.
+            // Skip the inner scan for ordinary one-way pointer movements.
+            let net = abs((end.x - p.x) * axis.x + (end.y - p.y) * axis.y)
+            guard distance + 0.000001 >= requiredTravel + net else { continue }
             if hasStrokes(from: i, along: axis) { return true }
         }
         return false

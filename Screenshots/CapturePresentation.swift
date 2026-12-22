@@ -97,6 +97,7 @@ import SwiftUI
         pauseTimer()
         (card?.contentView as? CaptureCardView)?.dragView.cancelPreparation()
         card?.close()
+        card?.contentView = nil
         card = nil
         cardResult = nil
         hovering = false

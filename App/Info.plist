@@ -12,6 +12,10 @@
   <key>CFBundleVersion</key><string>1</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSEnvironment</key>
+  <dict>
+    <key>MallocSpaceEfficient</key><string>1</string>
+  </dict>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAppleEventsUsageDescription</key><string>按你的操作在 iTerm 填入选中文字，或通过 Finder 和系统事件执行程序坞自动隐藏、废纸篓、注销、重启与关机等快捷指令。</string>
   <key>NSDocumentsFolderUsageDescription</key><string>按你的选择索引文稿中已选目录的文件名。</string>

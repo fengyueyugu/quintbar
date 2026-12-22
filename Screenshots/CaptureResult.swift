@@ -31,7 +31,7 @@ struct CaptureResult: Identifiable {
 
     // Preserve the immutable PNG already created for delivery. Never persist a screenshot for this.
     func compactForRecall() throws -> Self {
-        guard let encodedPNG, image.width * image.height >= 1_000_000,
+        guard let encodedPNG,
               let source = CGImageSourceCreateWithData(encodedPNG as CFData, nil),
               let lazy = CGImageSourceCreateImageAtIndex(source, 0,
                 [kCGImageSourceShouldCache: false] as CFDictionary),
@@ -41,6 +41,18 @@ struct CaptureResult: Identifiable {
         if let doc = editDocument, doc.marks.isEmpty, !doc.shadow {
             result.editDocument = try CaptureEditDocument(image: lazy, size: doc.size)
         }
+        return result
+    }
+
+    var needsBaseCompression: Bool {
+        guard let doc = editDocument, doc.image.width * doc.image.height >= 1_000_000 else { return false }
+        return !doc.marks.isEmpty || doc.shadow
+    }
+
+    func compressingBaseForRecall() throws -> Self? {
+        guard needsBaseCompression, let doc = try editDocument?.compressedBase(limit: Self.cacheLimit) else { return nil }
+        var result = self
+        result.editDocument = doc
         return result
     }
 
