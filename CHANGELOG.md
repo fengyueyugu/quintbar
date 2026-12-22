@@ -2,6 +2,12 @@
 
 All notable changes to QuintBar are documented in this file.
 
+## [0.2.31](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.31) - 2026-12-22
+
+- 修复使用 macOS 15.5 SDK 构建系统监控时，趋势图坐标计算触发的 Swift 类型推断错误。为单点、空数据、越界值和全零趋势补充回归检查。
+- 移除 OCR 文本行对 `CGRect` 可哈希性的依赖，兼容未提供该能力的旧 SDK。
+- Finder 扩展沿用主程序的 SDK 能力开关，避免用较新的 Swift 编译器构建旧 SDK 时误用新版菜单接口。
+
 ## [0.2.30](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.30) - 2026-12-22
 
 [对比 GitHub 上一次源码发布 v0.2.11](https://github.com/fengyueyugu/quintbar/compare/v0.2.11...v0.2.30) · [功能图解与安装说明](README.md)

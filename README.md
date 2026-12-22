@@ -181,7 +181,7 @@ QuintBar 只为选定目录建立本机文件名和路径索引，不索引正�
 
 ## 安装与更新
 
-GitHub Releases 提供**带构建来源证明的源码包**，需要在 Mac 上编译。请准备 macOS 13 或更新版本、Xcode 或 Command Line Tools（含 macOS 13 及以上 SDK）和 Python 3。触控板手势另需 Rust 1.85 或更新版本，缺少 Rust 时构建会自动跳过手势模块。
+GitHub Releases 提供**带构建来源证明的源码包**，需要在 Mac 上编译。应用最低运行系统为 macOS 13。构建需要 Xcode 或 Command Line Tools 和 Python 3，建议使用随工具链提供的 macOS 15.4 或更新版本 SDK。触控板手势另需 Rust 1.85 或更新版本，缺少 Rust 时构建会自动跳过手势模块。
 
 ### 首次安装
 
@@ -261,6 +261,8 @@ python3 Scripts/local-signing.py verify
 | 14、15 | 支持 SCScreenshotManager，保留兼容路径 |
 | 26 | 支持 Liquid Glass，菜单栏可使用 QuintBar 图标和顶部备用入口 |
 | 27 | 可在「状态栏图标」设置中接管系统菜单栏双箭头 |
+
+如果使用 macOS 15 SDK 编译 0.2.30 时遇到 `MonitorDesign.swift` 的 `ambiguous use of operator '+'` 报错，请使用 [0.2.31 或更新版本的源码](https://github.com/fengyueyugu/quintbar/releases/latest)重新构建。给旧系统构建时，使用 `--min-macos 13.0` 设置部署目标，保留编译器配套的 SDK。手动混用新编译器和旧 SDK 可能导致 SwiftUI 导入失败。
 
 ## 权限边界
 

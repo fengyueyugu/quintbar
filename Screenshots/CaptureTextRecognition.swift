@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import Vision
 
-struct CaptureTextLine: Equatable, Hashable, Sendable {
+struct CaptureTextLine: Equatable, Sendable {
     let text: String
     let boundingBox: CGRect
     let confidence: Float

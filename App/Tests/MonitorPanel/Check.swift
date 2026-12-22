@@ -1,6 +1,19 @@
 import SwiftUI
 
 @main struct MonitorPanelCheck {
+    @MainActor static func checkTrace() {
+        let trace = MonitorTrace(series: [], colors: [], ceiling: 10)
+        let size = CGSize(width: 107, height: 56)
+        precondition(trace.points(for: [], in: size).isEmpty)
+        precondition(trace.points(for: [5], in: size) == [CGPoint(x: 103, y: 28)])
+        precondition(trace.points(for: [-1, 5, 12], in: size) == [
+            CGPoint(x: 3, y: 53), CGPoint(x: 53, y: 28), CGPoint(x: 103, y: 3)
+        ])
+        let flat = MonitorTrace(series: [], colors: [], ceiling: 0)
+        precondition(flat.points(for: [0, 0], in: size) == [CGPoint(x: 3, y: 53), CGPoint(x: 103, y: 53)])
+        print("Trend coordinates verified for empty, single, clipped and flat series")
+    }
+
     @MainActor static func checkRings() {
         let memory = [3.52, 11.58, 4.65]
         for (values, total) in [(memory, 24.0), ([0.02, 23.9, 0.08], 24.0)] {
@@ -91,6 +104,7 @@ import SwiftUI
 
     @MainActor static func main() async {
         _ = NSApplication.shared
+        checkTrace()
         checkRings()
         let suite = "monitor.ui." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!

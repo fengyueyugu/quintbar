@@ -57,6 +57,18 @@ struct MonitorTrace: View {
     var grid = true
     var cursor: Int?
 
+    // Keep samples in Double until the normalized value enters the drawing space.
+    func points(for values: [Double], in size: CGSize) -> [CGPoint] {
+        let dx = (size.width - 7) / CGFloat(max(1, values.count - 1))
+        let height = size.height - 6
+        let limit = max(ceiling, 0.0001)
+        return values.enumerated().map { i, value in
+            let x: CGFloat = values.count == 1 ? size.width - 4 : 3 + CGFloat(i) * dx
+            let fraction = min(1, max(0, value / limit))
+            return CGPoint(x: x, y: 3 + height * CGFloat(1 - fraction))
+        }
+    }
+
     var body: some View {
         Canvas { context, size in
             let w = size.width, h = size.height - 6
@@ -75,11 +87,7 @@ struct MonitorTrace: View {
                 context.stroke(mesh, with: .color(.primary.opacity(0.09)), lineWidth: 0.6)
             }
             for (values, color) in zip(series, colors) where !values.isEmpty {
-                let dx = (w - 7) / CGFloat(max(1, values.count - 1))
-                let points = values.enumerated().map { i, value in
-                    CGPoint(x: values.count == 1 ? w - 4 : 3 + CGFloat(i) * dx,
-                            y: 3 + h * (1 - min(1, max(0, value / max(ceiling, 0.0001)))))
-                }
+                let points = self.points(for: values, in: size)
                 guard let first = points.first, let last = points.last else { continue }
                 var path = Path()
                 path.move(to: first)
@@ -116,7 +124,7 @@ struct MonitorCapacityBar: View {
             Canvas { context, size in
                 var x: CGFloat = 0
                 for segment in segments {
-                    let width = box.size.width * max(0, segment.value / max(1, total))
+                    let width = box.size.width * CGFloat(max(0, segment.value / max(1, total)))
                     let bar = CGRect(x: x, y: 0, width: max(0, width - 1), height: size.height)
                     context.fill(Path(bar), with: .color(segment.color))
                     x += width

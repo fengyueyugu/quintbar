@@ -5,7 +5,7 @@
 ## 开发环境要求
 
 - **操作系统**：macOS 13.0 (Ventura) 或更高版本
-- **编译工具链**：Xcode 或 Command Line Tools（支持 macOS 13 / 14 / 15 / 26 / 27 SDK）
+- **编译工具链**使用 Xcode 或 Command Line Tools，建议保留配套的 macOS 15.4 或更新版本 SDK。通过部署目标支持旧系统。
 - **Python 3**：用于构建打包与校验脚本
 - **Rust 1.85+（可选）**：仅在启用「触控板手势」核心（`Gestures/Core`）时需要；未安装时 `./build.sh` 会自动降级禁用手势模块并正常构建其余全部功能。
 

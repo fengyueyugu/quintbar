@@ -43,7 +43,7 @@ quintbar/
 
 ## 2. 多版本 macOS / SDK 兼容架构
 
-QuintBar 支持 **macOS 13.0 (Ventura) – macOS 27** 运行，并可在 **macOS 13 / 14 / 15 / 26 / 27 SDK** 上无警告编译：
+QuintBar 的最低部署目标为 **macOS 13.0 (Ventura)**。测试脚本使用当前工具链模拟 **13 / 14 / 15 / 26 / 27** 五组 SDK 能力开关，检查各分支能否无警告编译。实际构建请使用与编译器匹配的 SDK，详见[安装与更新](../README.md#安装与更新)。
 
 ```mermaid
 flowchart LR

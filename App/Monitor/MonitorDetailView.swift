@@ -45,7 +45,9 @@ struct MonitorDetailView: View {
         GeometryReader { geometry in
             Color.clear.contentShape(Rectangle()).onContinuousHover { phase in
                 switch phase {
-                case .active(let point): position = min(1, max(0, (point.x - 3) / max(1, geometry.size.width - 7)))
+                case .active(let point):
+                    let fraction = (point.x - 3) / max(1, geometry.size.width - 7)
+                    position = Double(min(1, max(0, fraction)))
                 case .ended: position = nil
                 }
             }
@@ -372,7 +374,7 @@ private struct MonitorRanking: View {
         .background(alignment: .leading) {
             GeometryReader { geo in
                 RoundedRectangle(cornerRadius: 7).fill(ink.accent(metric).opacity(0.11))
-                    .frame(width: geo.size.width * row.amount / max(1, maximum))
+                    .frame(width: geo.size.width * CGFloat(row.amount / max(1, maximum)))
             }.padding(.vertical, 2)
         }
         .help("\(app?.localizedName ?? row.name) · PID \(row.id.pid)")

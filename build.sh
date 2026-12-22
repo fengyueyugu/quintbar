@@ -79,7 +79,7 @@ if [[ "$QUINTBAR_ENABLE_GESTURES" == "1" ]]; then
     bash Scripts/sign-code.sh --identifier QuintBarTouch "$app/Contents/Helpers/QuintBarTouch"
 fi
 if [[ "$QUINTBAR_ENABLE_FINDER" == "1" ]]; then
-    bash Finder/build.sh "$app"
+    bash Finder/build.sh "$app" "${QUINTBAR_SWIFT_COMPAT_FLAGS[@]}"
 fi
 if [[ "$QUINTBAR_ENABLE_FANS" == "1" ]]; then
     bash Fans/build.sh "$app"
