@@ -61,12 +61,15 @@ struct MenuBarExpansionLayout {
     private var generation = 0
     private var localMonitor: Any?
     private var globalMonitor: Any?
+    private var releasePanel: Task<Void, Never>?
     var monitorSection: (() -> MenuBarMonitorSection?)?
+    var monitorVisibilityChanged: ((Bool) -> Void)?
 
     func refreshMonitor() {
         guard placement != nil else { return }
         _ = state.monitor?.closeDetail()
         state.monitor = monitorSection?()
+        monitorVisibilityChanged?(state.monitor != nil)
         layoutPanel()
     }
 
@@ -96,6 +99,7 @@ struct MenuBarExpansionLayout {
 
     func stop() {
         close()
+        discardPanel()
         overflowMonitor.stop()
     }
 
@@ -157,12 +161,31 @@ struct MenuBarExpansionLayout {
         reader = nil
         _ = state.monitor?.closeDetail()
         panel?.orderOut(nil)
+        if state.monitor != nil { monitorVisibilityChanged?(false) }
         state.monitor = nil
+        state.phase = .loading
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
         localMonitor = nil
         globalMonitor = nil
         placement = nil
+        // Reuse the glass panel for immediate reopens, then release its backing
+        // surfaces, SwiftUI tree and cached application icons while idle.
+        if panel != nil && releasePanel == nil {
+            releasePanel = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                guard let self, self.placement == nil else { return }
+                self.discardPanel()
+            }
+        }
+    }
+
+    private func discardPanel() {
+        releasePanel?.cancel()
+        releasePanel = nil
+        panel?.contentView = nil
+        panel?.close()
+        panel = nil
     }
 
     private func screenAtMenubar(_ point: CGPoint) -> MenuBarDisplay? {
@@ -174,6 +197,8 @@ struct MenuBarExpansionLayout {
 
     private func show(at placement: Placement, notice: String? = nil) {
         close()
+        releasePanel?.cancel()
+        releasePanel = nil
         self.placement = placement
         state.displayName = placement.display.name
         state.scope = preferences.settings(for: placement.display.id).scope

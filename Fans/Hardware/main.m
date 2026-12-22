@@ -75,7 +75,7 @@ static int telemetry(bool stream) {
         printf(",\"temperature\":");
         thermal_number(stdout, temperature);
         puts("}"); fflush(stdout);
-    } while (stream && poll(&control, 1, 2500) == 0);
+    } while (stream && poll(&control, 1, 3000) == 0);
     IOServiceClose(c); return 0;
 }
 

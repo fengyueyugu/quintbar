@@ -22,7 +22,8 @@ MainActor.assumeIsolated {
     _ = preflightTx.recoverBeforeLaunch()
     let app = NSApplication.shared
     let delegate = AppDelegate()
-    app.setActivationPolicy(.regular)
+    let resumeInMenuBar = CommandLine.arguments.dropFirst().elementsEqual(["--resume-menu-bar"])
+    app.setActivationPolicy(resumeInMenuBar ? .accessory : .regular)
     app.delegate = delegate
     withExtendedLifetime(delegate) { app.run() }
 }

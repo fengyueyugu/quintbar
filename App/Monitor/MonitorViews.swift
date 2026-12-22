@@ -13,7 +13,7 @@ struct MonitorSettingsView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("启用系统监控").font(.headline)
-                            Text("点按菜单栏查看应用与监控，右键打开工具菜单。")
+                            Text("查看时每 3 秒刷新。收起后只更新顶部指标，每 30 秒一次。")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         Spacer()

@@ -25,6 +25,11 @@ check(hits((0...500).map { CGPoint(x: 3 * $0, y: $0 % 9) }, step: 0.01).isEmpty,
 // Timestamps are seconds since boot. Rounding a nominal 60 Hz interval
 // down by a fraction of a millisecond must not discard each turning point.
 var shortStrokes = PointerShakeGesture()
+check(shortStrokes.needsSample(at: 1), "first movement")
+_ = shortStrokes.observe(.mouseMoved, at: .zero, time: 1, buttons: 0)
+check(!shortStrokes.needsSample(at: 1.001) && shortStrokes.needsSample(at: 1.017), "drop high-rate duplicates before AppKit lookups")
+_ = shortStrokes.observe(.scrollWheel, at: .zero, time: 1.002, buttons: 0)
+check(!shortStrokes.trackingMotion && shortStrokes.needsSample(at: 1.003), "scroll immediately cancels sampling")
 let shortHits = (0...74).filter { i in
     let t = Double(i) / 60
     let angle = t * 2 * .pi / 0.208

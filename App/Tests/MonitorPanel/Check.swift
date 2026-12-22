@@ -11,6 +11,12 @@ import SwiftUI
         ])
         let flat = MonitorTrace(series: [], colors: [], ceiling: 0)
         precondition(flat.points(for: [0, 0], in: size) == [CGPoint(x: 3, y: 53), CGPoint(x: 103, y: 53)])
+        let mixed = MonitorTimeline(times: [10, 40, 43])
+        let variable = MonitorTrace(series: [], colors: [], timeline: mixed)
+        let positions = variable.points(for: [0, 0.5, 1], in: size)
+        precondition(abs(positions[1].x - (3 + 100 * CGFloat(30.0 / 33))) < 0.001)
+        precondition(mixed.nearest(to: 0.4) == 0 && mixed.nearest(to: 0.9) == 1 && mixed.nearest(to: 1) == 2)
+        precondition(mixed.span == 33 && MonitorTimeline().nearest(to: 0.5) == nil)
         print("Trend coordinates verified for empty, single, clipped and flat series")
     }
 

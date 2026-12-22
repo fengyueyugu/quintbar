@@ -57,3 +57,5 @@ print('Fan packaging, authorization script, digest tamper rejection, input bound
 PY
 xcrun swiftc -swift-version 5 -warnings-as-errors Fans/FanTemperature.swift Fans/FanReceipt.swift Fans/FanController.swift Fans/Tests/Receipt/main.swift -o "$tmp/check-receipt"
 "$tmp/check-receipt"
+xcrun swiftc -swift-version 5 -warnings-as-errors Fans/FanTemperature.swift Fans/FanReceipt.swift Fans/FanController.swift Fans/Tests/Telemetry/main.swift -o "$tmp/check-telemetry"
+"$tmp/check-telemetry"

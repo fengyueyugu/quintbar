@@ -50,20 +50,39 @@ struct MonitorTapStyle: ButtonStyle {
     }
 }
 
+// Menu-bar and dashboard samples have different spacing. Use one time axis
+// for drawing, hover selection and the age label.
+struct MonitorTimeline {
+    var times: [TimeInterval] = []
+    var span: TimeInterval { max(0, (times.last ?? 0) - (times.first ?? 0)) }
+
+    func fraction(at index: Int, count: Int) -> Double {
+        guard count > 1 else { return 1 }
+        guard times.count == count, span > 0 else { return Double(index) / Double(count - 1) }
+        return (times[index] - times[0]) / span
+    }
+
+    func nearest(to position: Double) -> Int? {
+        guard !times.isEmpty else { return nil }
+        let target = times[0] + position * span
+        return times.indices.min { abs(times[$0] - target) < abs(times[$1] - target) }
+    }
+}
+
 struct MonitorTrace: View {
     let series: [[Double]]
     let colors: [Color]
     var ceiling: Double = 1
     var grid = true
     var cursor: Int?
+    var timeline = MonitorTimeline()
 
     // Keep samples in Double until the normalized value enters the drawing space.
     func points(for values: [Double], in size: CGSize) -> [CGPoint] {
-        let dx = (size.width - 7) / CGFloat(max(1, values.count - 1))
         let height = size.height - 6
         let limit = max(ceiling, 0.0001)
         return values.enumerated().map { i, value in
-            let x: CGFloat = values.count == 1 ? size.width - 4 : 3 + CGFloat(i) * dx
+            let x: CGFloat = 3 + (size.width - 7) * CGFloat(timeline.fraction(at: i, count: values.count))
             let fraction = min(1, max(0, value / limit))
             return CGPoint(x: x, y: 3 + height * CGFloat(1 - fraction))
         }
@@ -203,16 +222,17 @@ extension SystemSample {
     }
 
     func cpuGraph(_ ink: MenuBarPalette, cursor: Int? = nil) -> some View {
-        MonitorTrace(series: [history.map(\.user), history.map(\.system)], colors: [ink.blue, ink.pink], cursor: cursor)
+        MonitorTrace(series: [history.map(\.user), history.map(\.system)], colors: [ink.blue, ink.pink],
+                     cursor: cursor, timeline: .init(times: history.map(\.time)))
     }
     func diskGraph(_ ink: MenuBarPalette, cursor: Int? = nil) -> some View {
         let peak = ioHistory.map { max($0.read, $0.write) }.max() ?? 1
         return MonitorTrace(series: [ioHistory.map(\.read), ioHistory.map(\.write)], colors: [ink.aqua, ink.purple],
-                            ceiling: max(1000, peak * 1.05), cursor: cursor)
+                            ceiling: max(1000, peak * 1.05), cursor: cursor, timeline: .init(times: ioHistory.map(\.time)))
     }
     func trafficGraph(_ ink: MenuBarPalette, grid: Bool = true, cursor: Int? = nil) -> some View {
         let peak = transfers.map { max($0.down, $0.up) }.max() ?? 1
         return MonitorTrace(series: [transfers.map(\.down), transfers.map(\.up)], colors: [ink.blue, ink.aqua],
-                            ceiling: max(1000, peak * 1.05), grid: grid, cursor: cursor)
+                            ceiling: max(1000, peak * 1.05), grid: grid, cursor: cursor, timeline: .init(times: transfers.map(\.time)))
     }
 }

@@ -2,6 +2,12 @@
 
 All notable changes to QuintBar are documented in this file.
 
+## [0.2.34](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.34) - 2026-12-22
+
+- 监控面板和系统监控页可见时每 3 秒更新。收起后只每 30 秒采集顶部已选的指标，保留普通图标时暂停采样。趋势图按真实采样时间显示。
+- 修复风扇监控长期运行时临时读缓冲区持续累积的问题。收起下拉面板后释放图标与渲染资源，保留短时间内快速重开的能力。
+- 关闭工作台时解除视图引用，滚动和拖动时减少对窗口位置的重复查询。手动原地升级前若应用只在菜单栏运行，升级后维持相同状态。
+
 ## [0.2.31](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.31) - 2026-12-22
 
 - 修复使用 macOS 15.5 SDK 构建系统监控时，趋势图坐标计算触发的 Swift 类型推断错误。为单点、空数据、越界值和全零趋势补充回归检查。

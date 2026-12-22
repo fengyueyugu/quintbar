@@ -25,6 +25,30 @@ struct FanSnapshot: Decodable {
     var cpuTemperature: Double? = nil
 }
 
+enum FanTelemetryReader {
+    static func read(from handle: FileHandle, receive: (FanSnapshot) -> Void) {
+        var pending = Data()
+        let decoder = JSONDecoder()
+        while true {
+            // The enclosing dispatch block may live for days. Drain Foundation's
+            // temporary pipe buffers after each read, keeping only a partial line.
+            let received = autoreleasepool { () -> Bool in
+                let bytes = handle.availableData
+                guard !bytes.isEmpty else { return false }
+                pending.append(bytes)
+                while let newline = pending.firstIndex(of: 10) {
+                    if let sample = try? decoder.decode(FanSnapshot.self, from: pending[..<newline]) {
+                        receive(sample)
+                    }
+                    pending.removeSubrange(...newline)
+                }
+                return true
+            }
+            if !received { return }
+        }
+    }
+}
+
 enum FanAuthorizationMode: String, CaseIterable {
     case administrator, touchID, remembered
 }
@@ -159,19 +183,8 @@ struct FanOperation {
         readError = nil
         // A blocking pipe reader sleeps between samples and is shared by the monitor, fan page and control sessions.
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            var pending = Data()
-            let handle = output.fileHandleForReading
-            while true {
-                let bytes = handle.availableData
-                if bytes.isEmpty { break }
-                pending.append(bytes)
-                while let newline = pending.firstIndex(of: 10) {
-                    let line = pending[..<newline]
-                    if let sample = try? JSONDecoder().decode(FanSnapshot.self, from: line) {
-                        DispatchQueue.main.async { [weak self] in self?.accept(sample, version: version) }
-                    }
-                    pending.removeSubrange(...newline)
-                }
+            FanTelemetryReader.read(from: output.fileHandleForReading) { sample in
+                DispatchQueue.main.async { [weak self] in self?.accept(sample, version: version) }
             }
             let detail = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)

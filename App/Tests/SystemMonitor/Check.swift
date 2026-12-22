@@ -1,7 +1,105 @@
 import AppKit
+import Combine
 
 @main struct MonitorCheck {
+    // Opt in to a real-time run so the default regression suite stays fast.
+    @MainActor static func checkCadence() async {
+        let suite = "monitor.cadence." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(MonitorMetric.memory.bit, forKey: "monitor.metrics")
+        var streaming = false
+        let monitor = SystemMonitor(defaults: defaults, setFanMonitoring: { streaming = $0 })
+        defer { monitor.stop() }
+        var statusTimes = [TimeInterval]()
+        var dashboardTimes = [TimeInterval]()
+        let observer = monitor.$sample.sink { sample in
+            guard sample.memory != nil else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            if sample.memoryBreakdown == nil {
+                precondition(!streaming && sample.storage.devices.isEmpty && sample.address == nil)
+                precondition(sample.disk == nil && sample.history.isEmpty && sample.transfers.isEmpty)
+                statusTimes.append(now)
+            } else {
+                precondition(streaming)
+                dashboardTimes.append(now)
+            }
+        }
+        defer { observer.cancel() }
+        monitor.enabled = true
+        try? await Task.sleep(for: .seconds(4))
+        precondition(statusTimes.isEmpty && dashboardTimes.isEmpty)
+        monitor.replaceIcon = true
+        try? await Task.sleep(for: .seconds(64), tolerance: .milliseconds(200))
+        precondition(statusTimes.count == 3 && dashboardTimes.isEmpty)
+        let intervals = zip(statusTimes.dropFirst(), statusTimes).map { $0 - $1 }
+        precondition(intervals.allSatisfy { (29...32).contains($0) })
+        let opening = ProcessInfo.processInfo.systemUptime
+        monitor.setVisible(.menu, true)
+        try? await Task.sleep(for: .seconds(4))
+        monitor.setVisible(.settings, true)
+        monitor.setVisible(.menu, false)
+        try? await Task.sleep(for: .seconds(5))
+        precondition(streaming && dashboardTimes.count >= 3 && dashboardTimes[0] - opening < 2)
+        let last = dashboardTimes.count - 1
+        let foreground = dashboardTimes[last] - dashboardTimes[last - 1]
+        precondition((2.7...3.6).contains(foreground))
+        monitor.setVisible(.settings, false)
+        let count = dashboardTimes.count
+        try? await Task.sleep(for: .seconds(4))
+        precondition(!streaming && dashboardTimes.count == count && statusTimes.count == 3)
+        monitor.replaceIcon = false
+        precondition(monitor.plan == .stopped)
+        print("Real-time status intervals \(intervals), dashboard \(foreground), first sample \(dashboardTimes[0] - opening)s")
+    }
+
+    @MainActor static func checkSampling() async {
+        let suite = "monitor.demand." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var fans = false
+        let monitor = SystemMonitor(defaults: defaults, setFanMonitoring: { fans = $0 })
+        monitor.enabled = true
+        precondition(monitor.plan == .stopped && !fans)
+        monitor.replaceIcon = true
+        precondition(monitor.plan == .status(monitor.mask) && monitor.plan.interval == 30 && !fans)
+        monitor.toggle(.memory)
+        precondition(monitor.plan.includes(.memory) && !monitor.plan.includes(.disk))
+        monitor.setVisible(.menu, true)
+        precondition(monitor.plan == .dashboard && monitor.plan.interval == 3 && fans)
+        monitor.setVisible(.settings, true)
+        monitor.setVisible(.menu, false)
+        precondition(monitor.plan == .dashboard && fans)
+        monitor.setVisible(.settings, false)
+        precondition(monitor.plan == .status(monitor.mask) && !fans)
+        monitor.replaceIcon = false
+        precondition(monitor.plan == .stopped && !fans)
+        monitor.setVisible(.menu, true)
+        monitor.enabled = false
+        precondition(monitor.plan == .stopped && !fans)
+        monitor.stop()
+        monitor.setVisible(.menu, false)
+        monitor.setVisible(.settings, true)
+        precondition(monitor.plan == .stopped && !fans)
+
+        let sampler = SystemSampler()
+        let memory = await sampler.sample(.status(MonitorMetric.memory.bit))
+        precondition(memory.memory != nil && memory.memoryBreakdown == nil)
+        precondition(memory.disk == nil && memory.storage.devices.isEmpty && memory.address == nil)
+        let disk = await sampler.sample(.status(MonitorMetric.disk.bit))
+        precondition(disk.disk != nil && disk.io == nil && disk.storage.devices.isEmpty)
+        precondition(disk.memory == nil && disk.network == nil && disk.address == nil)
+        let inactive = await sampler.sample(.stopped)
+        precondition(inactive.memory == nil && inactive.disk == nil && inactive.storage.devices.isEmpty)
+        print("Dashboard 3s, selected status metrics 30s, no consumers stopped, independent surfaces verified")
+    }
+
     @MainActor static func main() async {
+        if CommandLine.arguments.contains("--cadence") {
+            await checkCadence()
+            return
+        }
+        await checkSampling()
         let suite = "monitor.test." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }

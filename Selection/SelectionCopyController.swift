@@ -253,7 +253,7 @@ final class SelectionCopyController: NSObject {
         guard phase != .committing else { return }
         if event.type == .leftMouseDragged {
             let now = ProcessInfo.processInfo.systemUptime
-            guard let pressedWindow, now - lastDragCheck >= 0.045 else { return }
+            guard let pressedWindow, now - lastDragCheck >= 0.10 else { return }
             lastDragCheck = now
             // The window may be back at exactly its original location by mouse-up.
             if pressedWindow.currentFrame() != pressedWindow.frame {
@@ -279,6 +279,13 @@ final class SelectionCopyController: NSObject {
             } else if displayed != nil || nativeSelection != nil || pending != nil || busy || delay != nil || expiry != nil {
                 invalidate()
             }
+            return
+        }
+        if event.type == .rightMouseDown || event.type == .scrollWheel {
+            keyboardSelectionUntil = -.infinity
+            mouseDown = nil
+            pressedWindow = nil
+            if displayed != nil || nativeSelection != nil || pending != nil || busy || delay != nil { invalidate() }
             return
         }
         guard let desktop = NSScreen.screens.first else { return }
@@ -311,10 +318,6 @@ final class SelectionCopyController: NSObject {
             if dragged || event.clickCount >= 2 || event.modifierFlags.contains(.shift) {
                 schedule(hint: nil, mouse: end, modifiers: event.modifierFlags)
             }
-        case .rightMouseDown, .scrollWheel:
-            mouseDown = nil
-            pressedWindow = nil
-            if displayed != nil || nativeSelection != nil || pending != nil || busy || delay != nil { invalidate() }
         default:
             break
         }
@@ -333,7 +336,7 @@ final class SelectionCopyController: NSObject {
         nativePress = nil
         displayedVerificationID = nil
         phase = .observing
-        if hidePanel { panel?.orderOut(nil) }
+        if hidePanel, panel?.isVisible == true { panel?.orderOut(nil) }
     }
 
     func cancelWindowDrag() {

@@ -5,6 +5,7 @@ check_only=0
 online_build=""
 if [[ "${1:-}" == --check ]]; then check_only=1; shift; fi
 require_closed=0
+resume_mode=""
 if [[ "${1:-}" == --online || "${1:-}" == --online-closed ]]; then
     if [[ "$1" == --online-closed ]]; then require_closed=1; fi
     online_build="${2:-}"
@@ -93,7 +94,7 @@ if [[ -e "$destination" ]]; then
     elif [[ -n "$online_build" ]]; then
         xcrun swift Scripts/StopForUpdate.swift "$destination" --online-version "$version"
     else
-        xcrun swift Scripts/StopForUpdate.swift "$destination"
+        resume_mode=$(xcrun swift Scripts/StopForUpdate.swift "$destination")
     fi
     mv "$destination" "$stage/previous.bundle"
 fi
@@ -113,7 +114,11 @@ if [[ -d "$destination/Contents/PlugIns/QuintBarFinder.appex" ]]; then
 fi
 /System/Library/CoreServices/pbs -flush 2>/dev/null || true
 /System/Library/CoreServices/pbs -update || echo "系统服务待刷新" >&2
-if ! open "$destination"; then
+launch=("$destination")
+if [[ "$resume_mode" == resume-menu-bar ]]; then
+    launch=(-g "$destination" --args --resume-menu-bar)
+fi
+if ! open "${launch[@]}"; then
     if [[ -d "$stage/previous.bundle" ]]; then
         mv "$destination" "$stage/failed.bundle"
         mv "$stage/previous.bundle" "$destination"

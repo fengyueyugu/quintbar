@@ -8,7 +8,33 @@ enum MonitorMetric: Int, CaseIterable {
     var bit: Int { 1 << rawValue }
 }
 
+enum MonitorSamplingPlan: Equatable, Sendable {
+    case stopped
+    case status(Int)
+    case dashboard
+
+    static let foregroundSeconds = 3
+    static let backgroundSeconds = 30
+
+    var interval: Int? {
+        switch self {
+        case .stopped: nil
+        case .status: Self.backgroundSeconds
+        case .dashboard: Self.foregroundSeconds
+        }
+    }
+
+    func includes(_ metric: MonitorMetric) -> Bool {
+        switch self {
+        case .stopped: false
+        case .status(let mask): mask & metric.bit != 0
+        case .dashboard: true
+        }
+    }
+}
+
 @MainActor final class SystemMonitor: ObservableObject {
+    enum Surface { case menu, settings }
     static let shared = SystemMonitor()
     @Published private(set) var sample = SystemSample()
     var layoutChanged: (() -> Void)?
@@ -25,16 +51,28 @@ enum MonitorMetric: Int, CaseIterable {
     @Published var collapsed: Bool {
         didSet { defaults.set(collapsed, forKey: "monitor.collapsed"); layoutChanged?() }
     }
-    @Published var replaceIcon: Bool { didSet { defaults.set(replaceIcon, forKey: "monitor.replace"); render() } }
+    @Published var replaceIcon: Bool {
+        didSet { defaults.set(replaceIcon, forKey: "monitor.replace"); render(); reschedule() }
+    }
     @Published var inline: Bool { didSet { defaults.set(inline, forKey: "monitor.inline"); render() } }
-    @Published private(set) var mask: Int { didSet { defaults.set(mask, forKey: "monitor.metrics"); render() } }
+    @Published private(set) var mask: Int {
+        didSet { defaults.set(mask, forKey: "monitor.metrics"); render(); reschedule() }
+    }
     private let defaults: UserDefaults
+    private var surfaces = Set<Surface>()
+    private var started = false
+    private var sampler: SystemSampler?
+    private(set) var plan = MonitorSamplingPlan.stopped
     private var task: Task<Void, Never>?
+    private let setFanMonitoring: @MainActor (Bool) -> Void
     var updateIcon: ((NSImage?, Bool) -> Void)?
     var metrics: [MonitorMetric] { MonitorMetric.allCases.filter { mask & $0.bit != 0 } }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, setFanMonitoring: @escaping @MainActor (Bool) -> Void = { active in
+        if QuintBarCapabilities.isFansBuilt { FanController.shared.setMonitorActive(active) }
+    }) {
         self.defaults = defaults
+        self.setFanMonitoring = setFanMonitoring
         first = defaults.bool(forKey: "monitor.first")
         collapsed = defaults.bool(forKey: "monitor.collapsed")
         enabled = defaults.bool(forKey: "monitor.enabled")
@@ -49,32 +87,77 @@ enum MonitorMetric: Int, CaseIterable {
         if next != 0 { mask = next }
     }
 
+    func setVisible(_ surface: Surface, _ visible: Bool) {
+        if visible { surfaces.insert(surface) } else { surfaces.remove(surface) }
+        reschedule()
+    }
+
     func stop() {
+        started = false
         task?.cancel()
         task = nil
-        if QuintBarCapabilities.isFansBuilt { FanController.shared.setMonitorActive(false) }
+        sampler = nil
+        plan = .stopped
+        setFanMonitoring(false)
     }
 
     func restart() {
         stop()
         sample = SystemSample()
         render()
-        guard enabled else { return }
-        if QuintBarCapabilities.isFansBuilt { FanController.shared.setMonitorActive(true) }
-        task = Task { [weak self] in
-            let sampler = SystemSampler()
+        started = true
+        reschedule()
+    }
+
+    private func reschedule() {
+        let next: MonitorSamplingPlan
+        if !started || !enabled { next = .stopped }
+        else if !surfaces.isEmpty { next = .dashboard }
+        else { next = replaceIcon ? .status(mask) : .stopped }
+        guard next != plan else { return }
+
+        let leavingDashboard = plan == .dashboard
+        plan = next
+        task?.cancel()
+        task = nil
+        setFanMonitoring(next == .dashboard)
+        guard let seconds = next.interval else {
+            sampler = nil
+            sample = SystemSample()
+            lastImage = nil
+            lastStatus = nil
+            return
+        }
+        let sampler = self.sampler ?? SystemSampler()
+        self.sampler = sampler
+        task = Task(priority: next == .dashboard ? .userInitiated : .utility) { [weak self] in
+            let clock = ContinuousClock()
+            let interval = Duration.seconds(seconds)
+            let tolerance = Duration.milliseconds(next == .dashboard ? 75 : 400)
+            // Schedule relative to the previous deadline, not the end of a read.
+            // Closing already leaves a current reading in the status item.
+            var deadline = leavingDashboard ? clock.now + interval : clock.now
+            var first = true
             while !Task.isCancelled {
-                var value = await sampler.sample()
+                if deadline > clock.now {
+                    do { try await clock.sleep(until: deadline, tolerance: tolerance) } catch { return }
+                }
+                var value = await sampler.sample(next)
                 guard !Task.isCancelled, let self else { return }
-                if QuintBarCapabilities.isFansBuilt, FanController.shared.readError == nil,
+                if QuintBarCapabilities.isFansBuilt, next.includes(.thermal), FanController.shared.readError == nil,
                    let fan = FanController.shared.snapshot {
-                    value.cpuTemperature = fan.cpuTemperature.flatMap { FanTemperatureReport.valid($0) ? $0 : nil }
-                    value.temperature = fan.temperature.flatMap { FanTemperatureReport.valid($0) ? $0 : nil }
-                    value.speeds = fan.fans.map(\.rpm).filter { $0 >= 0 }
+                    value.apply(fan)
                 }
                 self.sample = value
                 self.render()
-                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                // Rates need a pair of counters. Prime once on launch/open, not on every tick.
+                let prime = first && !leavingDashboard && ((next.includes(.cpu) && value.cpu == nil) ||
+                    (next.includes(.network) && value.network == nil) ||
+                    (next == .dashboard && value.io == nil && !value.storage.devices.isEmpty))
+                first = false
+                deadline += prime ? .milliseconds(650) : interval
+                // Never replay missed ticks in a burst after sleep or a stalled probe.
+                if deadline <= clock.now { deadline = clock.now + interval }
             }
         }
     }

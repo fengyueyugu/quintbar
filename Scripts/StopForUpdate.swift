@@ -18,6 +18,7 @@ func runningCopies() -> [NSRunningApplication] {
 
 let processes = runningCopies()
 let originalPIDs = processes.map(\.processIdentifier)
+let wasInMenuBar = !processes.isEmpty && processes.allSatisfy { $0.activationPolicy == .accessory }
 if CommandLine.arguments.contains("--require-closed") {
     if !processes.isEmpty {
         FileHandle.standardError.write(Data("请先保存内容，并完全退出旧版 QuintBar。\n".utf8))
@@ -87,3 +88,4 @@ if originalPIDs.contains(where: exists) || !runningCopies().isEmpty {
     FileHandle.standardError.write(Data("请退出正在运行的 QuintBar 后重试安装。\n".utf8))
     exit(1)
 }
+if wasInMenuBar { print("resume-menu-bar") }

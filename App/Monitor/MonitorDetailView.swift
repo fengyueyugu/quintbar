@@ -9,17 +9,17 @@ struct MonitorDetailView: View {
     private var ink: MenuBarPalette { MenuBarPalette(scheme) }
     private var sample: SystemSample { monitor.sample }
     @State private var position: Double?
-    private var count: Int {
+    private var timeline: MonitorTimeline {
         switch metric {
-        case .network: return sample.transfers.count
-        case .disk: return sample.ioHistory.count
-        default: return sample.history.count
+        case .network: return .init(times: sample.transfers.map(\.time))
+        case .disk: return .init(times: sample.ioHistory.map(\.time))
+        default: return .init(times: sample.history.map(\.time))
         }
     }
     private var diskRate: SystemSample.DiskRate? { index.map { sample.ioHistory[$0] } ?? sample.io }
     private var diskDuration: String {
-        if count == 60 { return "近 2 分钟" }
-        if count > 1 { return "近 \((count - 1) * 2) 秒" }
+        if timeline.span >= 117 { return "近 2 分钟" }
+        if timeline.span > 0 { return "近 \(Int(timeline.span.rounded())) 秒" }
         return sample.storage.devices.isEmpty && sample.memory != nil ? "暂无读数" : "正在采样…"
     }
     private var diskHealth: String {
@@ -30,14 +30,14 @@ struct MonitorDetailView: View {
         }
     }
     private var index: Int? {
-        guard let position, count > 0 else { return nil }
-        return Int((position * Double(count - 1)).rounded())
+        position.flatMap { timeline.nearest(to: $0) }
     }
     private var cpu: SystemSample.CPU? { index.map { sample.history[$0] } ?? sample.cpu }
     private var network: SystemSample.Traffic? { index.map { sample.transfers[$0] } ?? sample.network }
     private var age: String? {
-        guard let index else { return nil }
-        let seconds = (count - index - 1) * 2
+        let times = timeline.times
+        guard let index, let end = times.last else { return nil }
+        let seconds = Int((end - times[index]).rounded())
         return seconds == 0 ? "现在" : "约 \(seconds) 秒前"
     }
 
@@ -112,7 +112,7 @@ struct MonitorDetailView: View {
                 HStack {
                     Text(SystemSample.percent(cpu?.load)).font(.system(size: 24, weight: .semibold, design: .rounded))
                     Spacer()
-                    Text(age ?? "\(ProcessInfo.processInfo.activeProcessorCount) 个逻辑核 · 近 \(sample.history.count * 2) 秒")
+                    Text(age ?? "\(ProcessInfo.processInfo.activeProcessorCount) 个逻辑核 · 近 \(Int(timeline.span.rounded())) 秒")
                         .font(.caption).foregroundStyle(ink.muted)
                 }
                 sample.cpuGraph(ink, cursor: index).overlay { scrubbing }
@@ -329,7 +329,8 @@ private struct MonitorRanking: View {
                     }
                     reading = next
                 }
-                do { try await Task.sleep(for: .milliseconds(initial && metric != .memory ? 850 : 2000)) }
+                let delay: Duration = initial && metric != .memory ? .milliseconds(850) : .seconds(MonitorSamplingPlan.foregroundSeconds)
+                do { try await Task.sleep(for: delay) }
                 catch { break }
                 initial = false
             }

@@ -10,6 +10,7 @@ import Combine
     lazy var shakeMonitor = WindowShakeMonitor(controller: model.windowGather)
     let pointerShakeMenu = PointerShakeMenu()
     private var pointerShakeObservation: AnyCancellable?
+    private var monitorRouteObservation: AnyCancellable?
     var statusMenu: NSMenu?
     var window: NSWindow?
     private var launched = false
@@ -109,6 +110,11 @@ import Combine
         SystemMonitor.shared.layoutChanged = { [weak self] in
             self?.menuBarExpansion.refreshMonitor()
         }
+        menuBarExpansion.monitorVisibilityChanged = { SystemMonitor.shared.setVisible(.menu, $0) }
+        monitorRouteObservation = model.$route.map { $0 == .builtin(.fans) }
+            .removeDuplicates().sink { [weak self] selected in
+                self?.updateMonitorVisibility(selected: selected)
+            }
         SystemMonitor.shared.restart()
 
         model.toggleMenuBar = { [weak self] in self?.toggleMenuBar() }
@@ -375,9 +381,20 @@ import Combine
 
     func windowDidBecomeKey(_ notification: Notification) {
         model.refresh()
+        updateMonitorVisibility()
         if let screen = window?.screen {
             model.windowGather.updateTargetScreen(screen)
         }
+    }
+
+    private func updateMonitorVisibility(selected: Bool? = nil) {
+        let visible = window?.isVisible == true && window?.isMiniaturized == false &&
+            window?.occlusionState.contains(.visible) == true
+        SystemMonitor.shared.setVisible(.settings, visible && (selected ?? (model.page == .fans)))
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        updateMonitorVisibility()
     }
 
     func windowDidChangeScreen(_ notification: Notification) {
@@ -389,8 +406,16 @@ import Combine
     func windowWillClose(_ notification: Notification) {
         guard let closed = notification.object as? NSWindow, closed === window else { return }
         window = nil
+        updateMonitorVisibility()
         model.windowGather.closeStagePreview()
         NSApp.setActivationPolicy(.accessory)
+        // AppKit or an accessibility client can keep a closed NSWindow alive.
+        // Detach the old view hierarchy after the current close event unwinds.
+        DispatchQueue.main.async {
+            guard !closed.isVisible else { return }
+            closed.delegate = nil
+            closed.contentView = nil
+        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -422,6 +447,7 @@ import Combine
         actions.close()
         quickToolsPanel.close()
         notices.close()
+        monitorRouteObservation = nil
         SystemMonitor.shared.stop()
         statusItem.stop()
         shakeMonitor.stop()

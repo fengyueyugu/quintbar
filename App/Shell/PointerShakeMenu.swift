@@ -7,6 +7,12 @@ struct PointerShakeGesture {
     private var lastEvent = -TimeInterval.infinity
     private var lastSample = -TimeInterval.infinity
 
+    var trackingMotion: Bool { lastEvent.isFinite }
+
+    func needsSample(at time: TimeInterval) -> Bool {
+        !time.isFinite || time < lastEvent || time - lastSample >= 0.016
+    }
+
     mutating func observe(_ type: NSEvent.EventType, at point: CGPoint, time: TimeInterval, buttons: Int) -> Bool {
         guard type == .mouseMoved, buttons == 0, time.isFinite else {
             self = Self()
@@ -78,11 +84,17 @@ struct PointerShakeGesture {
 
     private func handle(_ event: NSEvent) {
         guard tracking == nil else { return }
-        guard event.type == .mouseMoved, canPresent(), let point = event.cgEvent?.location else {
-            cancel()
+        guard event.type == .mouseMoved else {
+            if gesture.trackingMotion || pending != nil { cancel() }
             return
         }
-        guard gesture.observe(event.type, at: point, time: event.timestamp, buttons: NSEvent.pressedMouseButtons) else { return }
+        // Drop oversampled motion before reading AppKit state or bridging the
+        // CGEvent. Button, drag and wheel events above always interrupt a shake.
+        let time = event.timestamp
+        guard gesture.needsSample(at: time) else { return }
+        guard let point = event.cgEvent?.location else { cancel(); return }
+        guard gesture.observe(.mouseMoved, at: point, time: time, buttons: NSEvent.pressedMouseButtons),
+              canPresent() else { return }
         // Leave AppKit's event monitor before entering the menu tracking loop.
         pending = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
