@@ -48,34 +48,36 @@ enum MenuBarScope: String, CaseIterable, Codable {
 
     init(from decoder: Decoder) throws {
         let value = try decoder.singleValueContainer().decode(String.self)
-        self = value == "visible" ? .hidden : Self(rawValue: value) ?? .all
+        self = value == "visible" ? .hidden : Self(rawValue: value) ?? .hidden
     }
 
     var title: String {
         switch self {
-        case .hidden: "仅当前不可见"
-        case .all: "全部图标"
+        case .hidden: "仅被遮挡"
+        case .all: "全部用户应用"
         }
     }
 }
 
 struct MenuBarDisplaySettings: Codable, Equatable {
-    var scope = MenuBarScope.all
+    var scope = MenuBarScope.hidden
     var replacesSystemOverflow = true
 
     private enum CodingKeys: String, CodingKey {
-        case scope
+        // Legacy "scope" covered system items too. Start the user-app list in
+        // hidden mode once, then persist explicit selections per display.
+        case scope = "userApplicationScope"
         case replacesSystemOverflow = "followsSystemOverflow"
     }
 
-    init(scope: MenuBarScope = .all, replacesSystemOverflow: Bool = true) {
+    init(scope: MenuBarScope = .hidden, replacesSystemOverflow: Bool = true) {
         self.scope = scope
         self.replacesSystemOverflow = replacesSystemOverflow
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        scope = try container.decodeIfPresent(MenuBarScope.self, forKey: .scope) ?? .all
+        scope = try container.decodeIfPresent(MenuBarScope.self, forKey: .scope) ?? .hidden
         replacesSystemOverflow = try container.decodeIfPresent(Bool.self, forKey: .replacesSystemOverflow) ?? true
     }
 }

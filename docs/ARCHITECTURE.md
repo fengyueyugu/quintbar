@@ -20,6 +20,7 @@ quintbar/
 ├── App/                          # 宿主应用层（按领域分包）
 │   ├── Shell/                    # 入口、AppDelegate、工作台主壳、全局快捷命令与鼠标晃动菜单
 │   ├── MenuBar/                  # 状态栏图标、刘海区溢出检测与 macOS 27 系统双箭头接管
+│   ├── Monitor/                  # CPU、内存、网络、启动盘及风扇采样，点击详情、按需进程 I/O 排行与快捷控制
 │   ├── Shelf/                    # 持久化暂存架与原生 AppKit 多文件拖拽
 │   ├── Plugins/                  # 本地网页插件运行时（WKWebView 沙箱、存储、提醒与音频）
 │   ├── Updates/                  # 在线源码更新控制器、Sigstore 验签桥接与空闲更新守卫
@@ -29,7 +30,9 @@ quintbar/
 ├── Screenshots/                  # 区域/窗口/滚动截图、标注编辑器、短录屏与离线 Vision OCR
 ├── WindowGather/                 # 多显示器窗口汇聚、工作区模板、恢复撤销与重开自动归组
 ├── Gestures/                     # 触控板多指手势（Rust 识别核心 + C MultitouchSupport 采集进程）
-├── Selection/                    # 全局划词复制（AX 文本提取 + 兼容策略 + 悬浮动作条）
+├── Selection/                    # 屏幕划词（AX 文本提取 + 兼容策略 + 悬浮动作条）
+├── Keyboard/                     # 键盘发现、按设备改键、可视化多步操作与本机钥匙串
+├── QuickTools/                   # 应用与项目启动器、文件名索引、Quick Look 和系统指令
 ├── Shortcuts/                    # 全局/应用快捷键索引、Electron 菜单扫描与前台应用速查
 ├── Finder/                       # FinderSync 右键扩展（QuintBarFinder.appex）与文件传输宿主
 ├── Fans/                         # AppleSMC 温度/转速遥测与签名隔离的限时散热助手/服务
@@ -76,6 +79,10 @@ flowchart LR
 | Finder 扩展 | `Contents/PlugIns/QuintBarFinder.appex` | Swift (`FinderSync`) | 沙箱扩展进程，通过自定义 URL Scheme 与宿主协作 |
 | 风扇控制助手/服务 | `Contents/Helpers/QuintBarFan{,Service}` | ObjC/C + Swift | 构建期将 SHA-256 封入 `Info.plist`，XPC 核对调用方 CDHash 与热安全上限 |
 | 用户插件页面 | 运行时加载于 `WKWebView` | HTML/JS/CSS | 插件独立存储目录、显式能力声明、宿主托管提醒与音频播放 |
+
+[键盘管理](designs/001-keyboard-management.md)在主应用内使用 IOKit 发现设备。仅在用户启用、辅助功能已授权且有活动规则时安装 Quartz 事件回调。独立线程处理按键，钥匙串和操作执行在回调之外进行。偏好与配置导出不保存文字内容。
+
+[快捷工具](designs/002-quick-tools.md)通过内置动作分发器接入菜单、全局快捷键和手势。应用发现复用 `AppShortcutScan` 的程序包清单。文件搜索只索引用户选择的目录，在后台生成 SQLite 快照，原子替换同范围索引。FSEvents 合并变更，搜索时刷新。系统指令使用固定操作，应用和卷在执行前再次校验身份。
 
 ## 4. 构建、测试与发布流水线
 

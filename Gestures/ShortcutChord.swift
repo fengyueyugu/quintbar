@@ -2,7 +2,7 @@ import AppKit
 import Carbon
 import SwiftUI
 
-/// Physical macOS virtual key plus the modifiers carried by a single key event.
+/// Effective macOS virtual key and modifiers, after any active keyboard mappings.
 struct ShortcutChord: Hashable, Codable {
     let keyCode: UInt16
     private let modifierBits: UInt
@@ -149,6 +149,7 @@ struct ShortcutRecorder: View {
     @State private var recordingHint: String?
 
     static var isRecording: Bool { ChordRecorderButton.activeRecorder != nil }
+    static let recordingDidChange = Notification.Name("QuintBar.ShortcutRecorder.recordingDidChange")
 
     /// The Carbon handler runs on the application event target's main thread.
     nonisolated static func handleRegisteredHotKey(_ chord: ShortcutChord, isDown: Bool, timestamp: TimeInterval) -> Bool {
@@ -264,7 +265,9 @@ private struct ShortcutInput: NSViewRepresentable {
 }
 
 final class ChordRecorderButton: NSButton {
-    fileprivate static weak var activeRecorder: ChordRecorderButton?
+    fileprivate static weak var activeRecorder: ChordRecorderButton? {
+        didSet { NotificationCenter.default.post(name: ShortcutRecorder.recordingDidChange, object: activeRecorder?.tap) }
+    }
     var value: ShortcutChord?
     var onRecordingChange: ((Bool) -> Void)?
     var onRecord: ((ShortcutChord) -> Void)?
@@ -352,15 +355,17 @@ final class ChordRecorderButton: NSButton {
         }
 
         Self.activeRecorder?.endRecording()
-        Self.activeRecorder = self
         let capture = ShortcutCaptureSession()
         session = capture
-        if !announced { onRecordingChange?(true) }
         let priority = ShortcutCaptureTap(session: capture) { [weak self, weak capture] decision in
             guard let capture else { return }
             self?.apply(decision, from: capture)
         }
         tap = priority
+        // Synchronous notification lets an already-running remapper supply the
+        // effective events before we decide whether to install a standalone tap.
+        Self.activeRecorder = self
+        if !announced { onRecordingChange?(true) }
         priorityActive = priority.start()
         if priorityActive && AXIsProcessTrusted() && hasFocus && !IsSecureEventInputEnabled() {
             // This stack affects system symbolic shortcuts only, while our app is frontmost.

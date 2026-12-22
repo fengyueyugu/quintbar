@@ -1,76 +1,18 @@
-### 0.4.1 · 跨版本系统兼容与架构重构
+### 这次可以试试
 
-- **老系统与多版本 SDK 全面兼容（macOS 13.0 – macOS 27）**。最低运行版本从 macOS 14.0 降至 **macOS 13.0 (Ventura)**，同一套源码支持在 **macOS 13 / 14 / 15 / 26 / 27 SDK** 上直接编译，无需升级到最新版 Xcode 即可构建与安装。
-- **自动降级与构建期按需裁剪**。旧系统或低版本 SDK 自动回退为原生毛玻璃、`SCStream` 单帧截图与兼容导航，不报错、不崩溃；缺少 Rust 1.85+ 时自动禁用触控板手势模块并继续构建其余全部功能，也支持 `./build.sh --without-gestures --without-fans --without-finder --min-macos 13.0` 显式裁剪。通用设置新增「系统兼容与构建能力」面板。
-- **分层架构与开源社区规范升级**。建立 `Core/Compatibility/` 与 `Core/DesignSystem/` 跨模块基础层，按领域重组 `App/` 子包并拆解 5 个核心超大文件；补齐 MIT `LICENSE`、`CHANGELOG.md`、`CONTRIBUTING.md`、`SECURITY.md`、`docs/ARCHITECTURE.md` 与 GitHub Actions CI。
+- **⇧⌘K 快捷工具**。在工作台搜应用、文件、`~/workspace` 下的项目和 18 条系统指令。先选文件夹，输入 `\季度 ppt` 找演示文稿，按 ⌘Y 预览，回车在 Finder 中定位。
+- **按键映射与多步操作**。选一把键盘互换 Option 和 Command，或把组合键、等待和输入文字排成一条规则。例如只在 Safari 中按 F1，定位地址栏并填入常用地址。可先用固定样本试按，保存的文字在界面脱敏。锁屏和系统安全输入期间暂停。
+- **菜单栏与系统监控**。按显示器找回被遮挡的应用。开启监控后，点按卡片查看趋势和进程排行。磁盘详情显示启动盘读写、可用的 SMART 信息，以及所有磁盘上读写最活跃的 5 或 10 个进程。可自定义五个快捷入口，按需管理亮屏、休眠和散热。
+- **截图、划词与快捷键查询**。选区可直接吸附下拉菜单、子菜单和弹窗，默认能截取 QuintBar 自身。屏幕划词提供复制、剪切、搜索、粘贴、链接、词典和终端。快捷键查询先展示本应用的绑定，录入组合键后再检查外部占用。
 
-### 安装与升级
+[查看完整功能图解](https://github.com/fengyueyugu/quintbar#核心能力) · [键盘规则示例](https://github.com/fengyueyugu/quintbar/blob/main/docs/designs/001-keyboard-management.md) · [快捷工具指令表](https://github.com/fengyueyugu/quintbar/blob/main/docs/designs/002-quick-tools.md)
 
-- **从 0.3.2 或 0.3.3 升级**，点击「通用设置」旁的版本号，再点「检查更新」和「在线更新至 v0.4.1 并重新打开」。
-- **从 0.1.x、0.2.x 或 0.3.1 升级**，请保存工作并完全退出旧版，下载新版 [QuintBar-Upgrade.zip](https://github.com/fengyueyugu/quintbar/releases/latest/download/QuintBar-Upgrade.zip)，解压后在终端进入解压目录，运行 `bash QuintBar-Upgrade.command`。
-- **首次安装**，下载 [QuintBar-Source.zip](https://github.com/fengyueyugu/quintbar/releases/latest/download/QuintBar-Source.zip)，解压后进入 quintbar 目录，执行 `./build.sh && ./Scripts/install.sh`。需要 macOS 13.0+、Xcode 或 Command Line Tools（macOS 13+ SDK）和 Python 3；Rust 1.85+ 为可选依赖（无 Rust 时自动跳过触控板手势模块）。建议先执行 `python3 Scripts/local-signing.py setup` 保持本机签名一致。
+### 下载与升级
 
-本次为带 GitHub 构建证明的源码发布。在线升级需要访问 GitHub 和 Sigstore，适用于安装在 `~/Applications/QuintBar.app` 的本地源码版。升级助手会验证来源、在本机编译并重新启动。未提供 Apple 公证的预编译二进制包。
+这是带 GitHub 构建来源证明的**源码版**。请在 macOS 13 或更新版本上准备 Xcode 或 Command Line Tools 和 Python 3。触控板手势另需 Rust 1.85 或更新版本，缺少 Rust 时其余模块仍可构建。
 
-<details>
-<summary>此前版本的更新记录</summary>
+- **首次安装**请下载本页附件 `QuintBar-Source.zip`，解压后在终端进入 `quintbar` 目录。建议首次构建前运行 `python3 Scripts/local-signing.py setup` 配置本机持久签名。执行 `./build.sh && ./Scripts/install.sh` 安装到 `~/Applications`。
+- **已安装在 `~/Applications`** 的本地源码版可点击工作台左下角版本号检查更新。旧版无法检查时，退出应用，解压 `QuintBar-Upgrade.zip` 并运行 `bash QuintBar-Upgrade.command`。两种在线更新方式都需要访问 GitHub 和 Sigstore。
+- **已安装在 `/Applications`** 的用户请在新源码目录中运行 `./build.sh && QUINTBAR_INSTALL_ROOT=/Applications ./Scripts/install.sh`，沿用原位置和签名。首次从临时签名迁移时，macOS 可能要求重新授权。
 
-### 0.3.3 · 用户插件支持自定义 MP3 铃声
-
-- **宿主受控自定义铃声**。声明 `notifications.weekly` 能力的插件现可调用 `weekly.sound.{pick,list,preview,stop,remove}`，通过原生文件选择器导入本地 `MP3 / M4A / WAV / AIFF / CAF` 音频（单文件 ≤ 10 MiB、≤ 10 分钟，单插件最多 8 个 / 总计 ≤ 32 MiB），按插件隔离存储，不向网页暴露任何本机文件路径。
-- **后台原生播放与防双响**。每周提醒规则新增可选 `sound` 字段：省略时沿用 macOS 系统默认通知；绑定自定义音频后，由 QuintBar 宿主在后台按上海时间原生播放，同时弹出带「停止铃声」按钮的非抢焦点悬浮卡片，不受投屏/屏幕镜像暂停通知影响，也不会与系统提示音叠加双响。需保持 QuintBar 后台运行且 Mac 未睡眠。
-- **官方示例与离线文档同步升级**。内置 `PluginKit` 与「上课铃」示例已支持选择本地 MP3、试听、删除和按上下课分别绑定铃声，生成给 AI Agent 的提示词已同步指向新版文档与示例。[开发文档](https://github.com/fengyueyugu/quintbar/blob/v0.3.3/docs/plugins/v1/README.md) · [上课铃示例](https://github.com/fengyueyugu/quintbar/tree/v0.3.3/docs/plugins/v1/examples/class-bell)
-
-### 0.3.2 · 支持跨主版本在线升级
-
-- 更新器现在能识别 `0.4.0`、`1.0.0`、`1.0.1` 和 `2.0.0` 这类正式版本号。这些是格式示例。
-- 应用、升级助手和源码构建脚本采用一致的版本比较规则。保留旧版构建号、发布来源校验和防降级检查。
-- 如果仍在运行 0.3.1，当前可直接在线升级。日后若跳过此版本并遇到「版本号格式不受支持」，请下载当时最新的升级助手。
-
-### 0.3.1 · 用户插件与鼠标快捷菜单
-
-- **用自己的话开发插件**。在「通用设置 → 用户插件开发说明」输入需求，预览并复制包含开发文档、示例和安装命令的提示词，交给这台 Mac 上的 Codex 或 Antigravity。优化了中文首行和多行显示。默认在 `~/QuintBar-Plugins/` 保留源码和插件包。
-- **随装随用**。安装后「用户自定义」分组会自动刷新，无需重启。侧栏最多显示 3 项，支持置顶 2 项，也可折叠。用 ⌘K 搜索已启用的插件。在「通用设置 → 插件管理」中可从文件安装、停用或卸载。
-- **独立页面与本机能力**。插件可以自行设计界面和交互，支持按插件隔离的本地存储和需本人确认的每周提醒。请只安装可信来源的插件。[开发文档](https://github.com/fengyueyugu/quintbar/blob/v0.3.1/docs/plugins/v1/README.md) · [灵感配色](https://github.com/fengyueyugu/quintbar/tree/v0.3.1/docs/plugins/v1/examples/palette) · [上课铃](https://github.com/fengyueyugu/quintbar/tree/v0.3.1/docs/plugins/v1/examples/class-bell)
-- **晃动鼠标打开快捷菜单**。松开所有按键，在 4 秒内往返晃动 6 次，在指针旁选择截图、录屏、取字等操作。按 Esc 可取消框选并返回原应用。可在「通用设置 → 快捷操作」关闭。
-
-### 0.2.28 更新
-
-- **应用重开后自动归组**。退出再打开应用，窗口会回到原显示器、桌面和分区。整组应用退出后，位置仍会保留。可在「窗口汇聚 → 管理分组」移除待归组的应用。跨桌面移动需要系统支持。
-- 同一应用在多组留有记录时，优先回到本次运行期间确认它退出的分组。无法区分多个实例时保留位置，其他成员照常恢复。
-- 修复「手势测试」和 Finder「文件传输结果」窗口的玻璃背景未覆盖标题栏的问题，调整窗口高度和内容间距。感谢 [Anothers](https://github.com/Anothers) 提交 [PR #1](https://github.com/fengyueyugu/quintbar/pull/1)。
-
-### 0.2.13 改进
-
-- 修复在线更新时旧版已经退出，安装器仍报告超时的问题。安装器会确认原进程已结束，并在替换前复查是否有新实例启动。不会强制结束应用。
-
-### 0.2.12 改进
-
-- 后台安装器独立运行。若系统拒绝退出旧版，更新页会提示安装未完成并允许重试。
-
-### 0.2.11 改进
-
-- 修复「版本与更新」弹窗拦截正常退出、导致安装超时的问题。安装前自动关闭更新弹窗，保留其他对话框和进行中的任务。
-- 从旧版首次在线升级时，如果旧版没有辅助功能权限，请在开始下载后关闭「版本与更新」弹窗，保持 QuintBar 运行。
-
-### 0.2.10 改进
-
-- 新增「电源与休眠」。出行时可检查阻止休眠的应用，确认后按应用退出关联进程，稍后可恢复暂停的常驻服务。
-- 服务器常驻支持自动息屏、内建屏黑屏和合盖管理。开启合盖不休眠需要管理员授权。切换模式、拔掉电源或触发低电量保护时会按设置撤销请求。请在收纳前确认系统已休眠。
-- 黑屏前检查键盘唤醒和亮度控制。工作台可重试恢复原亮度。系统自带的电源状态读取替代定时启动命令行工具。更新会等待电源会话结束。
-- 修复指定应用忽略双击时误触发单击、连续独立轻点漏发，以及同名状态栏图标错误配对。
-- Finder 原图被改写后，旧钉图仍可单独暂存。关闭暂存架会取消未完成的钉图。截图入架复用 PNG 数据，截图结束后恢复其他工具窗口。
-
-### 0.2.6 改进
-
-- Finder 扩展将已勾选的模板和操作平铺到右键菜单。状态栏 « 面板优先显示全部图标，合并系统与应用提供的项目，并在点击时重新定位。
-- 窗口汇聚使用完整可用桌面。补充双指、三指和五指轻点双击、内置工具动作和快捷键预设。
-- 截图、屏幕 OCR 和录屏会隐藏工作台。截图工具栏增加钉图与暂存架，支持收起到屏幕侧边、空格预览、再次钉图和关闭前暂存。
-
-### 自 0.2.1 起
-
-- 修复临时签名升级后同一次运行无法再次申请权限的问题。工作台分开显示两项状态。
-- 右键点击 Dock 中的 QuintBar，选择「状态栏图标」。macOS 27 上可使用系统双箭头，备用按钮仅在入口不可用时出现。可在工作台侧栏的同名页面设置快捷键和备用按钮。
-- 相比 0.1.26，已包含工作区、OCR、录屏、暂存架与快捷操作。发行包自带版本信息。
-
-</details>
+[详细安装与权限检查](https://github.com/fengyueyugu/quintbar#安装与更新) · [历史更新](https://github.com/fengyueyugu/quintbar/blob/main/CHANGELOG.md)

@@ -19,6 +19,8 @@ extension AppDelegate {
         }
         addMain("打开 QuintBar 工具面板", #selector(showPanel), symbol: "square.grid.2x2", key: ",")
         addMain("快捷操作…", #selector(quickActions), symbol: "command", key: "k")
+        addMain("快捷工具…", #selector(quickTools), symbol: "magnifyingglass", key: "k")
+            .keyEquivalentModifierMask = [.command, .shift]
         addMain("检查更新…", #selector(showUpdatesFromMenu), symbol: "arrow.triangle.2.circlepath")
         commands.addItem(.separator())
         addMain("开始截图", #selector(capture), symbol: "camera.viewfinder")
@@ -31,6 +33,7 @@ extension AppDelegate {
         addMain("显示器清晰放大…", #selector(showDisplay), symbol: "display")
         addMain(MenuBarLabels.feature, #selector(toggleMenuBar), symbol: "menubar.rectangle")
         addMain(MenuBarLabels.options + "…", #selector(showMenuBarSettings), symbol: "slider.horizontal.3")
+        addMain("键盘管理…", #selector(showKeyboard), symbol: "keyboard")
         addMain("当前应用快捷键…", #selector(showFrontAppShortcuts), symbol: "command.square")
         if QuintBarCapabilities.isGesturesBuilt {
             addMain("测试手势…", #selector(showTest), symbol: "hand.tap")
@@ -69,6 +72,7 @@ extension AppDelegate {
         let shots = model.screenshots
         add("打开 QuintBar 工作台", #selector(showPanelFromMenu), symbol: "square.grid.2x2")
         add("快捷操作…", #selector(quickActions), symbol: "command")
+        add("快捷工具…", #selector(quickTools), symbol: "magnifyingglass")
         menu.addItem(.separator())
         add(shots.busy ? "取消截图" : "开始截图", #selector(capture), symbol: "camera.viewfinder")
         if !shots.busy {
@@ -107,6 +111,7 @@ extension AppDelegate {
 
         add("打开 QuintBar 工作台", #selector(showPanelFromMenu), symbol: "square.grid.2x2")
         add("快捷操作…", #selector(quickActions), symbol: "command")
+        add("快捷工具…", #selector(quickTools), symbol: "magnifyingglass")
 
         section("截图、录屏与取字")
         add(shots.busy ? "取消截图" : "开始截图", #selector(capture), symbol: "camera.viewfinder")
@@ -152,21 +157,26 @@ extension AppDelegate {
         section("输入")
         add(model.wantsGestures && !model.trusted ? "触控板手势（等待授权）" : "触控板手势", #selector(toggleGestures),
             symbol: "hand.tap").state = model.wantsGestures ? .on : .off
-        add(model.wantsSelection && !model.trusted ? "划词复制（等待授权）" : "划词复制", #selector(toggleSelection),
+        add(model.wantsSelection && !model.trusted ? "屏幕划词（等待授权）" : "屏幕划词", #selector(toggleSelection),
             symbol: "text.cursor").state = model.wantsSelection ? .on : .off
-        add("快捷键查询…", #selector(showShortcuts), symbol: "keyboard")
+        add("键盘管理…", #selector(showKeyboard), symbol: "keyboard")
+        if model.keyboard.rules.active {
+            add(model.keyboard.enabled ? "暂停键盘规则" : "启用键盘规则", #selector(toggleKeyboard),
+                symbol: model.keyboard.enabled ? "pause.circle" : "play.circle")
+        }
+        add("快捷键查询…", #selector(showShortcuts), symbol: "command")
         add("当前应用速查", #selector(showFrontAppShortcuts), symbol: "command.square")
 
         section("文件与设备")
         add("Finder 扩展…", #selector(showFinder), symbol: "folder")
-        add("风扇控制…", #selector(showFans), symbol: "fanblades")
+        add("系统监控…", #selector(showFans), symbol: "waveform.path.ecg")
         add("电源与休眠（\(model.powerSleep.mode.title)）…", #selector(showPower), symbol: "bolt.shield")
 
         menu.addItem(.separator())
         add("权限与签名…", #selector(showPermissions), symbol: "lock.shield")
         add(model.onlineUpdater.phase.hasNewVersion ? "版本与更新（有新版本）…" : "版本与更新…",
             #selector(showUpdatesFromMenu), symbol: "arrow.triangle.2.circlepath")
-        if !model.trusted && (model.wantsGestures || model.wantsSelection) {
+        if !model.trusted && (model.wantsGestures || model.wantsSelection || model.keyboard.enabled) {
             add("打开辅助功能设置…", #selector(openPermissions), symbol: "hand.raised")
         }
         add("退出 QuintBar", #selector(quit), symbol: "power", key: "q")
@@ -230,6 +240,11 @@ extension AppDelegate {
         showPanel()
         model.showingPluginManager = true
     }
+    @objc func showKeyboard() { model.page = .keyboard; showPanel() }
+    @objc func toggleKeyboard() {
+        model.keyboard.setEnabled(!model.keyboard.enabled)
+        if model.keyboard.enabled && !model.keyboard.running { showKeyboard() }
+    }
     @objc func showShortcuts() { model.query(nil); showPanel() }
     var externalApp: NSRunningApplication? {
         if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() { return app }
@@ -237,7 +252,27 @@ extension AppDelegate {
         return nil
     }
 
+    @objc func quickTools() {
+        _ = model.dispatch(.quickTools, source: .menu)
+    }
+
+    func toggleQuickTools() {
+        if quickToolsPanel.visible { quickToolsPanel.close(); return }
+        guard !model.shortcutsSuspended, !model.isMigratingConfiguration, NSApp.modalWindow == nil else { return }
+        let screen = currentInteractionScreen()
+        actions.close()
+        menuBarExpansion.close()
+        frontAppShortcutPanel.close(restoreFocus: false)
+        quickToolsPanel.show(store: model.quickTools, screen: screen, settings: { [weak self] in
+            self?.model.page = .quickTools
+            self?.presentPanel(on: screen)
+        }, failure: { [weak self] message in
+            self?.model.showFailure?(message, .quickTools)
+        })
+    }
+
     @objc func quickActions() {
+        quickToolsPanel.close()
         actions.toggle(model: model, screen: currentInteractionScreen(), external: externalApp,
             navigate: { [weak self] destination in
                 self?.model.navigate(destination)

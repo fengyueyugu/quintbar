@@ -21,7 +21,7 @@ enum AppShortcutScan {
     private static let applicationRoots = ["/Applications", "/System/Applications", NSHomeDirectory() + "/Applications",
                                            "/System/Library/CoreServices/Applications"]
 
-    private static func discoverInstalledApps() -> [URL] {
+    static func standardApplicationURLs() -> [URL] {
         let fm = FileManager.default, roots = applicationRoots
         var candidates: [URL] = []
         candidates.append(URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"))
@@ -33,7 +33,11 @@ enum AppShortcutScan {
                 if url.pathExtension.lowercased() == "app" { candidates.append(url); files.skipDescendants() }
             }
         }
-        candidates += ShortcutScanLocations.additionalApps()
+        return candidates
+    }
+
+    static func discoverInstalledApps() -> [URL] {
+        var candidates = standardApplicationURLs() + ShortcutScanLocations.additionalApps()
         // Include applications installed outside standard roots if the volume is indexed by Spotlight.
         if !Task.isCancelled, let query = MDQueryCreate(nil, "kMDItemContentType == 'com.apple.application-bundle'" as CFString, nil, nil),
            MDQueryExecute(query, CFOptionFlags(kMDQuerySynchronous.rawValue)) {

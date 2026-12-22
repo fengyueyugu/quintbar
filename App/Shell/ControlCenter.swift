@@ -6,17 +6,19 @@ private extension ToolPage {
         switch self {
         case .overview: ""
         case .settings: "快捷操作、启动选项、用户插件与可携带配置。"
+        case .quickTools: "搜索应用、文件和项目，或直接执行系统指令。"
         case .windowGather: "把应用汇聚到不同桌面，按布局平铺或在顶部浮动栏切换。"
         case .display: "保持 3440×1440 原生输出，用 2× HiDPI 放大界面；在原生与清晰放大之间一键切换。"
-        case .menuBar: "查看菜单栏中被遮挡的图标，或按显示器浏览全部图标。"
+        case .menuBar: "按显示器管理被遮挡的用户应用，自动过滤系统图标。"
         case .gestures: "为触控板手势绑定快捷键，按应用分别生效。"
+        case .keyboard: "为不同键盘改键，或用一个按键执行多步操作。"
         case .shortcuts: "查询任意组合键的归属与冲突，或打开当前应用速查。"
         case .finder: "把文件操作放进 Finder 的上下文菜单。"
         case .selection: "选择划词方向、工具栏外观和文本操作。"
         case .screenshots: "框选、标注与交付截图。"
         case .recording: "区域录制视频，结束后拖拽剪辑。"
         case .ocr: "框选屏幕区域，离线识别文字。"
-        case .fans: "查看芯片温度、风扇转速与散热记录。"
+        case .fans: "查看网络、CPU、内存、磁盘与温度，管理风扇转速。"
         case .power: "在出行休眠与服务器常驻间一键切换，体检阻止休眠应用并支持远程防偷窥黑屏与合盖常驻。"
         }
     }
@@ -32,7 +34,7 @@ struct ControlCenter: View {
 
     private let groups: [(String, [ToolPage])] = [
         ("捕获与识别", [.screenshots, .recording, .ocr]),
-        ("输入", [.gestures, .shortcuts, .selection]),
+        ("输入", [.quickTools, .gestures, .keyboard, .shortcuts, .selection]),
         ("窗口与桌面", [.windowGather, .display, .menuBar]),
         ("文件与设备", [.finder, .fans, .power])
     ]
@@ -146,7 +148,9 @@ struct ControlCenter: View {
                 } else if model.page != .overview { Text(model.page.summary).font(.callout).workbenchSecondaryText() }
             }
             Spacer()
-            if (model.page == .gestures && QuintBarCapabilities.isGesturesBuilt) || model.page == .selection {
+            if model.page == .keyboard {
+                KeyboardEnableToggle(controller: model.keyboard)
+            } else if (model.page == .gestures && QuintBarCapabilities.isGesturesBuilt) || model.page == .selection {
                 let page = model.page
                 Toggle("启用" + page.title, isOn: Binding(
                     get: { page == .gestures ? model.wantsGestures : model.wantsSelection },
@@ -259,6 +263,11 @@ struct ControlCenter: View {
         switch model.page {
         case .overview:
             WorkbenchHome(model: model)
+        case .quickTools:
+            QuickToolsSettingsView(store: model.quickTools, show: { _ = model.dispatch(.quickTools, source: .menu) }) {
+                ToolCommandHotKeyRow(hotKeys: model.toolCommandHotKeys, title: "全局快捷键",
+                                     caption: "在任意应用中呼出或收起搜索框", symbol: "keyboard", command: .quickTools)
+            }
         case .settings:
             SettingsCard(title: "快捷操作", caption: "工作台中按 ⌘K 即可搜索。另设全局键，即可从其他应用直接呼出。") {
                 SettingsRow(title: "全局快捷键", symbol: "command.square") {
@@ -306,6 +315,8 @@ struct ControlCenter: View {
                                      caption: "在任意应用中打开或收起图标面板", symbol: "menubar.rectangle",
                                      command: .toggleMenuBar)
             }
+        case .keyboard:
+            KeyboardSettingsView(controller: model.keyboard, authorize: model.requestAccessibility)
         case .gestures:
             if QuintBarCapabilities.isGesturesBuilt {
                 HStack {
@@ -372,11 +383,7 @@ struct ControlCenter: View {
         case .ocr:
             OCRSettingsView(tool: model.screenshots, hotKeys: model.toolCommandHotKeys, inspect: model.query)
         case .fans:
-            if QuintBarCapabilities.isFansBuilt {
-                FanControlView()
-            } else {
-                QuintBarDisabledFeatureView(feature: .fans)
-            }
+            MonitorSettingsView(controls: model.monitorControls, menuBar: model.menuBarPreferences)
         case .power: PowerSleepView(controller: model.powerSleep)
         case .shortcuts: EmptyView()
         }

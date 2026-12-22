@@ -23,6 +23,7 @@ bool fan_write(io_connect_t c, const FanKey *key, double value) {
 int fan_list(io_connect_t c, Fan fans[FAN_LIMIT]) {
     (void)c; fans[0] = (Fan){0}; strcpy(fans[0].mode.name, "F0md"); return 1;
 }
+bool fan_find_monitor_sensors(io_connect_t c, DieSensors *s) { (void)c; (void)s; return false; }
 bool fan_find_die_sensors(io_connect_t c, DieSensors *s) { (void)c; (void)s; return false; }
 double fan_hottest_die(io_connect_t c, const DieSensors *s) { (void)c; (void)s; return -1; }
 

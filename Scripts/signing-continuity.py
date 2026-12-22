@@ -30,10 +30,6 @@ def identifier(bundle):
     return match.group(1).strip() if match else ""
 
 
-def is_non_devid_req(req):
-    return "apple generic" not in req and "subject.OU" not in req
-
-
 def compare(old, new, migration=False):
     local_migration_allowed = (migration
                                and identifier(old) == "local.quintbar.app"
@@ -47,14 +43,11 @@ def compare(old, new, migration=False):
         if not b.exists(): raise ValueError("候选包缺少组件 " + relative)
         new_req=requirement(b, allow_untrusted_local=False)
         if code("--verify", "--strict", "-R", "="+req, b, check=False).returncode:
-            if migration and req.startswith("cdhash ") and identifier(a) == identifier(b):
-                print((relative or "QuintBar") + "：旧版本为按构建绑定的临时签名，此次需要迁移。")
-                continue
-            if (local_migration_allowed
-                    and identifier(a) == identifier(b)
-                    and is_non_devid_req(req)
-                    and is_non_devid_req(new_req)):
-                print((relative or "QuintBar") + "：本地源码签名证书已变更（本机重编译迁移），升级后若权限未继承请重新确认。")
+            # Never let a routine update rotate a pinned certificate or revert to ad hoc.
+            if local_migration_allowed and req.startswith("cdhash ") and identifier(a) == identifier(b):
+                if new_req.startswith("cdhash "):
+                    raise ValueError("临时签名随构建变化，已停止覆盖。请先运行 python3 Scripts/local-signing.py setup 后重新构建。")
+                print((relative or "QuintBar") + "：从临时签名迁移至持久签名，可能需要重新授权。")
                 continue
             raise ValueError("候选包未满足旧版身份要求 " + (relative or "QuintBar"))
         print((relative or "QuintBar") + "：系统签名要求匹配")

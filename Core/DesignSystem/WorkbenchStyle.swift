@@ -20,7 +20,7 @@ struct PermissionPanel: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    row("辅助功能", detail: "手势、窗口控制、划词和展开其他应用的菜单栏图标", allowed: model.trusted,
+                    row("辅助功能", detail: "手势、键盘改键与快捷输入、快捷工具锁屏、窗口控制、划词和展开其他应用的菜单栏图标", allowed: model.trusted,
                         alreadyAsked: model.accessPromptIssued, path: "辅助功能",
                         request: model.requestAccessibility, settings: model.openAccessibilitySettings)
                     Divider()

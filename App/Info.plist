@@ -13,5 +13,9 @@
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSAccessibilityUsageDescription</key><string>用于触控板手势、划词复制，以及打开菜单栏图标。</string>
+  <key>NSAppleEventsUsageDescription</key><string>按你的操作在 iTerm 填入选中文字，或通过 Finder 和系统事件执行程序坞自动隐藏、废纸篓、注销、重启与关机等快捷指令。</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>按你的选择索引文稿中已选目录的文件名。</string>
+  <key>NSDesktopFolderUsageDescription</key><string>按你的选择索引桌面中已选目录的文件名。</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>按你的选择索引下载中已选目录的文件名。</string>
+  <key>NSAccessibilityUsageDescription</key><string>用于触控板手势、键盘改键与快捷输入、快捷工具锁屏、屏幕划词，以及打开菜单栏图标。</string>
 </dict></plist>

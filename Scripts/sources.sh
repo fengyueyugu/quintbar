@@ -42,6 +42,8 @@ quintbar_collect_all_sources() {
     quintbar_collect_dir_sources "Finder/Shared" 0
     quintbar_collect_dir_sources "Finder/Host" 0
     quintbar_collect_dir_sources "Selection" 0
+    quintbar_collect_dir_sources "Keyboard" 0
+    quintbar_collect_dir_sources "QuickTools" 0
     quintbar_collect_dir_sources "Shortcuts" 0
     quintbar_collect_dir_sources "Fans" 0
     quintbar_collect_dir_sources "Power" 0

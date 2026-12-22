@@ -18,7 +18,7 @@ struct CaptureOptions {
 
     var waitNanoseconds: UInt64 {
         let delay = UInt64(max(0, min(60, self.delay))) * 1_000_000_000
-        // Region captures exclude our process. System screenshots need the menu to disappear.
+        // Region captures filter the picker. System screenshots need the menu to disappear.
         return delay + (mode.usesSelection ? 0 : 220_000_000)
     }
 
@@ -137,6 +137,7 @@ enum CaptureOutput {
     @Published var shadow: Bool { didSet { prefs.set(shadow, forKey: "capture.shadow") } }
     @Published var cursor: Bool { didSet { prefs.set(cursor, forKey: "capture.cursor") } }
     @Published var directory: URL { didSet { prefs.set(directory.path, forKey: "capture.directory") } }
+    @Published var hideWorkbench: Bool { didSet { prefs.set(hideWorkbench, forKey: "capture.hideWorkbench") } }
     @Published var showsResultCard: Bool {
         didSet {
             prefs.set(showsResultCard, forKey: "capture.showResultCard")
@@ -158,7 +159,7 @@ enum CaptureOutput {
     var externalHotKeyConflict: ((ShortcutChord) -> String?)?
     private let prefs: UserDefaults
     private let pasteboard: () -> NSPasteboard
-    private let snapshot: (CGRect) async throws -> CGImage
+    private let customSnapshot: ((CGRect) async throws -> CGImage)?
     private var work: Task<Void, Never>?
     private var process: Process?
     private var areaEditor: AreaCaptureEditor?
@@ -166,7 +167,9 @@ enum CaptureOutput {
     @Published private(set) var requestedScreenAccess = false
     enum Attention { case capture, recording, recognition }
     var onNeedsAttention: ((Attention) -> Void)?
-    var onBeginScreenOperation: (() -> Void)?
+    /// The host closes transient UI and returns the workbench only for still captures that keep it visible.
+    var onBeginScreenOperation: ((_ keepWorkbench: Bool) -> NSWindow?)?
+    var onDismissCaptureMenus: (() -> Void)?
     var isOnShelf: ((CaptureResult) -> Bool)?
     var onRevision: ((CaptureResult) -> Void)?
     var onStageCaptureToShelf: ((CaptureResult, String?) async throws -> Void)?
@@ -201,12 +204,11 @@ enum CaptureOutput {
     )
 
     init(prefs: UserDefaults = .standard, pasteboard: @escaping () -> NSPasteboard = { .general },
-         snapshot: @escaping (CGRect) async throws -> CGImage = {
-             try await CaptureRaster.capture($0, excludingApp: ProcessInfo.processInfo.processIdentifier)
-         }) {
+         snapshot: ((CGRect) async throws -> CGImage)? = nil) {
         self.prefs = prefs
         self.pasteboard = pasteboard
-        self.snapshot = snapshot
+        customSnapshot = snapshot
+        hideWorkbench = prefs.bool(forKey: "capture.hideWorkbench")
         mode = CaptureMode(rawValue: prefs.string(forKey: "capture.mode") ?? "") ?? .area
         let savedFormat = prefs.string(forKey: "capture.format") ?? "png"
         format = ["png", "jpg", "tiff"].contains(savedFormat) ? savedFormat : "png"
@@ -384,11 +386,20 @@ enum CaptureOutput {
         try presentation.pin(result, preview: preview)
     }
 
-    private func beginScreenOperation() {
+    @discardableResult
+    private func beginScreenOperation(keepWorkbench: Bool = false, preserveMenus: Bool = false) -> Set<CGWindowID> {
         busy = true
-        onBeginScreenOperation?()
+        let window = onBeginScreenOperation?(keepWorkbench)
+        if !preserveMenus { onDismissCaptureMenus?() }
         ocrController.cancel()
         presentation.suspendForCapture()
+        return keepWorkbench ? CaptureSnapTargets.workbenchIDs(window) : []
+    }
+
+    private func snapshotter(including ownWindows: Set<CGWindowID> = []) -> (CGRect) async throws -> CGImage {
+        customSnapshot ?? { rect in
+            try await CaptureRaster.capture(rect, excludingApp: getpid(), including: ownWindows)
+        }
     }
 
     func clearRecent() {
@@ -522,6 +533,8 @@ enum CaptureOutput {
         if shadow != nextShadow { shadow = nextShadow }
         let nextCursor = prefs.bool(forKey: "capture.cursor")
         if cursor != nextCursor { cursor = nextCursor }
+        let nextHideWorkbench = prefs.bool(forKey: "capture.hideWorkbench")
+        if hideWorkbench != nextHideWorkbench { hideWorkbench = nextHideWorkbench }
         let nextShowsCard = (prefs.object(forKey: "capture.showResultCard") as? Bool) ?? true
         if showsResultCard != nextShowsCard { showsResultCard = nextShowsCard }
     }
@@ -604,7 +617,7 @@ enum CaptureOutput {
             }
             do {
                 let region = try await CaptureRegionSelection.pick(purpose: .text)
-                let image = try await snapshot(region.rect)
+                let image = try await snapshotter()(region.rect)
                 try Task.checkCancellation()
                 guard NSApp.isActive || NSWorkspace.shared.frontmostApplication?.processIdentifier == previousApp?.processIdentifier else {
                     throw CancellationError()
@@ -681,10 +694,14 @@ enum CaptureOutput {
         let folder = directory
         let previousApp = NSWorkspace.shared.frontmostApplication
         needsPermission = false
-        beginScreenOperation()
-        // The host has already hidden its workbench. Restore only the remaining
-        // windows this capture temporarily orders out (e.g. gesture practice).
-        let hidden = NSApp.windows.filter { $0.isVisible && $0.canBecomeMain && $0.styleMask.contains(.titled) }
+        let preserveMenus = captureMode == .area && !hideWorkbench
+        let keptWindows = beginScreenOperation(keepWorkbench: !hideWorkbench, preserveMenus: preserveMenus)
+        let snapshot = snapshotter(including: keptWindows)
+        // Preserve the workbench and its sheet without exposing temporary panels.
+        let hidden = NSApp.windows.filter {
+            $0.isVisible && $0.canBecomeMain && $0.styleMask.contains(.titled) &&
+                !keptWindows.contains(CGWindowID(clamping: $0.windowNumber))
+        }
         status = options.delay == 0 ? "准备截屏…" : "\(options.delay) 秒后截屏…"
         hidden.forEach { $0.orderOut(nil) }
         work = Task { [self] in
@@ -716,6 +733,13 @@ enum CaptureOutput {
                 try Task.checkCancellation()
                 if options.mode.usesSelection {
                     let displays = CaptureDisplay.current
+                    let scene: CaptureScene?
+                    if captureMode == .area {
+                        defer { if preserveMenus { onDismissCaptureMenus?() } }
+                        scene = customSnapshot == nil ? try await CaptureScene.prepare(
+                            displays: displays, including: keptWindows, includeOwnMenus: preserveMenus) : nil
+                        try Task.checkCancellation()
+                    } else { scene = nil }
                     let initial = region?.rect(for: displays)
                     let guidance = region != nil && initial == nil ? "显示器布局已变化，请重新框选。" : nil
                     var seed: (CGImage, CaptureRegion)?
@@ -748,10 +772,10 @@ enum CaptureOutput {
                             NSSound(contentsOf: url, byReference: true)?.play()
                         }
                     }
-                    let editor = AreaCaptureEditor(initialSelection: initial, initialMessage: guidance,
-                                                   choosesScrollRegion: captureMode == .scroll,
-                                                   fileFormat: options.format,
-                                                   snapshot: snapshot) { [weak self] image, document, destination in
+                    let editor = AreaCaptureEditor(windowFrames: { top in
+                        await CaptureSnapTargets.visibleWindows(primaryTop: top, including: keptWindows)
+                    }, scene: scene, initialSelection: initial, initialMessage: guidance, choosesScrollRegion: captureMode == .scroll,
+                       fileFormat: options.format, snapshot: snapshot) { [weak self] image, document, destination in
                         guard let editor = self?.areaEditor else { throw CancellationError() }
                         let selection = CaptureRegion(rect: editor.selection, displays: displays)
                         if captureMode == .scroll {

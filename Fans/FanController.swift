@@ -22,6 +22,7 @@ struct FanSnapshot: Decodable {
     let fans: [FanReading]
     var temperature: Double? = nil
     var sensorCount: Int? = nil
+    var cpuTemperature: Double? = nil
 }
 
 enum FanAuthorizationMode: String, CaseIterable {
@@ -122,12 +123,19 @@ struct FanOperation {
     }
 
     private var pageVisible = false
+    private var monitorActive = false
+
+    func setMonitorActive(_ active: Bool) {
+        guard monitorActive != active else { return }
+        monitorActive = active
+        setPageVisible(pageVisible)
+    }
 
     static func needsSamples(visible: Bool, controlling: Bool) -> Bool { visible || controlling }
 
     func setPageVisible(_ visible: Bool) {
         pageVisible = visible
-        if Self.needsSamples(visible: visible, controlling: busy || mayStop) {
+        if Self.needsSamples(visible: visible || monitorActive, controlling: busy || mayStop) {
             observe()
         } else if observation != nil { stopObserving() }
     }
@@ -149,7 +157,7 @@ struct FanOperation {
         observation = task
         observationInput = input.fileHandleForWriting
         readError = nil
-        // A blocking pipe reader sleeps between samples and exists only while this page is visible.
+        // A blocking pipe reader sleeps between samples and is shared by the monitor, fan page and control sessions.
         DispatchQueue.global(qos: .utility).async { [weak self] in
             var pending = Data()
             let handle = output.fileHandleForReading

@@ -202,8 +202,15 @@ enum MenuBarItems {
         guard AXIsProcessTrusted() else { return Snapshot(items: [], hidden: []) }
         let hosted = agent.map { hostedItems($0, display: display) } ?? Hosted()
         var found: [MenuBarItem] = []
-        let owners = Set(processes).union(hosted.byOwner.keys).union(hosted.slots.map(\.owner))
-        for pid in owners.sorted() where pid != ownPID {
+        // Keep all physical slots for overlap detection, even system-owned slots.
+        // An accessory app may only appear in the host's tree.
+        let candidates = Set(processes)
+        let hostedOnly = Set(hosted.byOwner.keys).union(hosted.slots.map(\.owner)).subtracting(candidates)
+        let owners = candidates.union(hostedOnly.filter { pid in
+            guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
+            return MenuBarApplicationFilter.accepts(app)
+        })
+        for pid in owners.sorted() where pid != ownPID && pid != agent {
             if Task.isCancelled { break }
             let application = AXUIElementCreateApplication(pid)
             _ = AXUIElementSetMessagingTimeout(application, 0.15)
@@ -213,7 +220,7 @@ enum MenuBarItems {
             // slot at a time; two items from the same process are not duplicates.
             let combined = merge(direct: direct, hosted: hosted.byOwner[pid, default: []])
             found.append(contentsOf: combined.filter {
-                $0.owner != agent || SystemMenuBarOverflow.action(identifier: $0.identifier, label: $0.title) == nil
+                !MenuBarApplicationFilter.isSystemIdentifier($0.identifier)
             })
         }
         let sorted = found.sorted {
@@ -232,10 +239,7 @@ enum MenuBarItems {
         } else {
             hidden = Set(sorted.indices.filter { index in
                 guard !Task.isCancelled, let frame = sorted[index].frame else { return false }
-                let center = CGPoint(x: frame.midX, y: frame.midY)
-                // Older macOS can report only the coordinates of one copy
-                // of an icon. Coordinates on another display are ambiguous.
-                guard displays.count == 1 || display.bar.contains(center) else { return false }
+                guard MenuBarVisibility.matchesFallbackBar(frame, on: display, displays: displays) else { return false }
                 return !isOnMenuBar(sorted[index], on: display.statusArea)
             })
         }

@@ -92,7 +92,7 @@ xcrun swiftc -j "$jobs" -O -swift-version 5 -target "$QUINTBAR_TARGET" \
     "${QUINTBAR_SOURCES[@]}" \
     -o "$app/Contents/MacOS/QuintBar"
 
-bash Scripts/sign-code.sh --options runtime "$app"
+bash Scripts/sign-code.sh --options runtime --entitlements App/QuintBar.entitlements "$app"
 codesign --verify --deep --strict "$app"
 
 archive="$PWD/build/QuintBar.zip"

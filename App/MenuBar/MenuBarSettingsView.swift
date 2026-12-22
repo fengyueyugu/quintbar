@@ -128,7 +128,7 @@ struct MenuBarSettingsView: View {
                     ForEach(MenuBarScope.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-            Text("仅当前不可见会显示这块屏幕上被遮挡或挤出的图标。全部图标包括系统可读取的项目。")
+            Text("仅列出用户应用，不含系统图标。这块屏幕没有被遮挡的用户应用时，自动收起整个应用区。")
                 .font(.caption).workbenchSecondaryText()
             if #available(macOS 27.0, *) {
                 Divider()
@@ -145,7 +145,7 @@ struct MenuBarSettingsView: View {
                         }))
                         .toggleStyle(.switch).labelsHidden().accessibilityLabel(title)
                 }
-                Text("接管后点击 « 按上方「图标显示范围」打开面板，面板内也可随时切换。按住 ⌥ 点击仍使用系统展开。")
+                Text("接管后点击 « 打开面板。在应用区可切换显示范围。按住 ⌥ 点击仍使用系统展开。")
                     .font(.caption).workbenchSecondaryText()
                 if trusted && preferences.settings(for: display.id).replacesSystemOverflow && !preferences.systemOverflowInputActive {
                     Text("当前双箭头使用 macOS 展开。可用「在此屏幕预览」打开 QuintBar 面板。")

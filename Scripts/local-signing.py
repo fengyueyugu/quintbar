@@ -47,6 +47,14 @@ def secret(login):
     return p.stdout.decode().strip() if p.returncode == 0 else None
 
 
+def register_keychain():
+    # codesign may ignore even an explicit --keychain outside the user search list.
+    args = [SECURITY, "list-keychains", "-d", "user"]
+    paths = shlex.split(command(args).stdout.decode())
+    if not any(pathlib.Path(path).resolve() == CHAIN.resolve() for path in paths):
+        command([*args, "-s", *paths, CHAIN])
+
+
 def prepare():
     if not CONFIG.is_file() or not CHAIN.is_file():
         raise RuntimeError("本机专用签名尚未配置。")
@@ -59,6 +67,7 @@ def prepare():
     if not password:
         raise RuntimeError("请先解锁登录钥匙串，无法取得专用钥匙串的解锁凭据。")
     private_security(["unlock-keychain", "-p", password, CHAIN])
+    register_keychain()
     return identity
 
 
@@ -116,7 +125,9 @@ def create():
                 command([openssl,"req","-x509","-newkey","rsa:3072","-nodes","-sha256","-days","3650","-config",spec,
                          "-keyout",d/"private.pem","-out",d/"certificate.pem"])
                 ver = command([openssl,"version"]).stdout
-                legacy = ["-legacy"] if ver.startswith(b"OpenSSL 3") else []
+                # Keychain import needs the compatible PKCS#12 export on OpenSSL 3 and later.
+                major = re.match(rb"OpenSSL (\d+)\.", ver)
+                legacy = ["-legacy"] if major and int(major[1]) >= 3 else []
                 command([openssl,"pkcs12","-export",*legacy,"-inkey",d/"private.pem","-in",d/"certificate.pem",
                          "-out",d/"identity.p12","-passout","stdin"], data=(wrapping+"\n").encode())
                 identity = command([openssl,"x509","-in",d/"certificate.pem","-noout","-fingerprint","-sha1"]).stdout.decode().split("=")[-1].strip().replace(":","")
@@ -125,6 +136,7 @@ def create():
                 private_security(["unlock-keychain","-p",password,CHAIN])
                 private_security(["import",d/"identity.p12","-k",CHAIN,"-P",wrapping,"-x","-T","/usr/bin/codesign"])
                 private_security(["set-key-partition-list","-S","apple-tool:,apple:","-s","-k",password,CHAIN])
+                register_keychain()
                 verify_pair(identity)
                 private_security(["add-generic-password","-s",SERVICE,"-a",ACCOUNT,"-w",password,"-T",SECURITY,login])
                 created_secret = True

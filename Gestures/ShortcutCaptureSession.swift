@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 
-/// One physical non-modifier key, from its initial press through its release.
+/// One logical non-modifier key, from its initial press through its release.
 /// The Quartz callback and the in-process Carbon/AppKit handlers share this session.
 final class ShortcutCaptureSession: @unchecked Sendable {
     enum Result: Equatable {
@@ -116,6 +116,15 @@ final class ShortcutTapStartup: @unchecked Sendable {
     var isPreparing: Bool { lock.withLock { stage == .preparing } }
     var isActive: Bool { lock.withLock { stage == .active } }
 
+    /// The keyboard manager already has a verified, running Quartz source.
+    func acceptExistingSource() -> Bool {
+        lock.withLock {
+            guard stage == .preparing else { return false }
+            stage = .active
+            return true
+        }
+    }
+
     func publishReady() -> Bool {
         lock.withLock {
             guard stage == .preparing else { return false }
@@ -144,8 +153,8 @@ final class ShortcutTapStartup: @unchecked Sendable {
     }
 }
 
-/// An active tap exists only for the visible recorder's fixed-duration session.
-/// Its run loop is separate from the UI so a modal panel or slow layout cannot stall input.
+/// The visible recorder borrows the keyboard manager's post-mapping events
+/// when available. Otherwise it owns a short-lived priority tap.
 final class ShortcutCaptureTap: @unchecked Sendable {
     private let session: ShortcutCaptureSession
     private let ownerPID = ProcessInfo.processInfo.processIdentifier
@@ -159,7 +168,17 @@ final class ShortcutCaptureTap: @unchecked Sendable {
         self.finish = finish
     }
 
+    func useMappedInput() -> Bool { startup.acceptExistingSource() }
+
+    func mappedInputEnded(_ reason: String = "键盘映射已中断，请重新录入组合键。") {
+        guard startup.close() else { return }
+        complete(session.interrupt(reason))
+    }
+
     func start() -> Bool {
+        // Installing a second head-insert tap would see the physical key first.
+        if startup.isActive { return true }
+        guard startup.isPreparing else { return false }
         let timeout = DispatchTime.now() + .milliseconds(120)
         Thread.detachNewThread { [self] in installAndRun() }
         guard startup.accept(until: timeout) else { stop(); return false }
@@ -232,7 +251,7 @@ final class ShortcutCaptureTap: @unchecked Sendable {
         CFRunLoopRunInMode(.defaultMode, remaining, false)
     }
 
-    private func receive(_ type: CGEventType, _ event: CGEvent) -> Bool {
+    func receive(_ type: CGEventType, _ event: CGEvent) -> Bool {
         guard startup.isActive else {
             if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput { stop() }
             return false

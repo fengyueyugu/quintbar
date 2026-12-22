@@ -45,12 +45,29 @@ struct DragSourceWindow: Equatable {
 enum SelectionResult {
     case copied, verified, dictionary, changed, unavailable, failed, verificationEnded, superseded, noNativeText
 
-    var success: Bool { self == .copied || self == .verified || self == .dictionary }
+    case cut, pasted, searched, openedLink, staged, cannotEdit, noLink, invalidInput, missingTerminal, automationDenied
+
+    var success: Bool {
+        switch self {
+        case .copied, .verified, .dictionary, .cut, .pasted, .searched, .openedLink, .staged: true
+        default: false
+        }
+    }
     var message: String {
         switch self {
         case .copied: return "已复制"
         case .verified: return "验证板已写入"
         case .dictionary: return "已打开词典"
+        case .cut: return "已剪切"
+        case .pasted: return "已粘贴"
+        case .searched: return "已打开搜索"
+        case .openedLink: return "已打开链接"
+        case .staged: return "已填入 iTerm，请手动按回车"
+        case .cannotEdit: return "当前选区无法执行此编辑操作"
+        case .noLink: return "未找到网页链接"
+        case .invalidInput: return "请选择不含控制字符的单行文字"
+        case .missingTerminal: return "未找到 iTerm"
+        case .automationDenied: return "请在系统设置的自动化中允许控制 iTerm"
         case .changed: return "选区已变化"
         case .unavailable: return "无法复核选区"
         case .failed: return "操作失败"
@@ -349,7 +366,7 @@ final class SelectionCopyController: NSObject {
                               desktopTop: desktop.frame.maxY, copy: copy, action: action, press: preflight)
         if mouse != nil { request.pointerWindow = pressedWindow }
         if copy != nil {
-            if verification == nil && action != .dictionary { request.boardGeneration = runtime.normalBoard().changeCount }
+            if verification == nil && [.copy, .cut, .paste].contains(action) { request.boardGeneration = runtime.normalBoard().changeCount }
             phase = .committing
             if let preflight, preflight.ready(within: 20) {
                 complete(request, selection: preflight.result())
@@ -406,7 +423,7 @@ final class SelectionCopyController: NSObject {
             if request.copy != nil { finish(.verificationEnded) }
             return
         }
-        let acceptedCopy = request.copy != nil && request.verificationID == nil && request.action != .dictionary
+        let acceptedCopy = request.copy != nil && request.verificationID == nil && request.action == .copy
         guard runtime.authorized(), acceptedCopy || runtime.frontPID() == request.pid else {
             if request.copy != nil { finish(.unavailable) }
             return
@@ -485,7 +502,7 @@ final class SelectionCopyController: NSObject {
     }
 
     private func presentToolbar(near point: CGPoint, style: SelectionStyle) {
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) else { return }
+        guard !style.actions.isEmpty, let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) else { return }
         if panelStyle != style { panel?.orderOut(nil); panel = nil; panelStyle = style }
         let panel = self.panel ?? SelectionPanel(target: self, action: #selector(copySelection(_:)), style: style)
         self.panel = panel
@@ -554,7 +571,10 @@ private struct SelectionSnapshot {
     @discardableResult
     func copyIfUnchanged(since original: Self, to board: NSPasteboard, action: SelectionAction = .copy) -> SelectionResult {
         guard matches(original) else { return .changed }
-        return action.perform(on: text, to: board)
+        return action.perform(on: text, to: board, edit: {
+            guard let focus else { return false }
+            return NativeSelectionCopy.edit(pid: pid, focus: focus, cut: action == .cut)
+        })
     }
 
     private func matches(_ other: Self) -> Bool {
@@ -574,30 +594,6 @@ private struct SelectionSnapshot {
         case let (lhs?, rhs?): return CFEqual(lhs, rhs)
         default: return false
         }
-    }
-}
-
-private extension SelectionAction {
-    func perform(on text: String, to board: NSPasteboard, didCopy: ((String) -> Void)? = nil) -> SelectionResult {
-        let output: String
-        switch self {
-        case .copy: output = text
-        case .uppercase: output = text.uppercased()
-        case .lowercase: output = text.lowercased()
-        case .dictionary:
-            var link = URLComponents()
-            link.scheme = "dict"
-            link.host = ""
-            link.path = "/" + text
-            guard let url = link.url, NSWorkspace.shared.open(url) else { return .failed }
-            return .dictionary
-        }
-        let item = NSPasteboardItem()
-        guard item.setString(output, forType: .string) else { return .failed }
-        board.clearContents()
-        guard board.writeObjects([item]), board.string(forType: .string) == output else { return .failed }
-        didCopy?(output)
-        return .copied
     }
 }
 
@@ -634,7 +630,9 @@ final class SelectionPracticePresenter: NSObject {
         self.source = source
         range = selection.range
         text = selection.text
-        let popup = SelectionPanel(target: self, action: #selector(activate(_:)), style: SelectionStyle())
+        let style = SelectionStyle()
+        guard !style.actions.isEmpty else { return }
+        let popup = SelectionPanel(target: self, action: #selector(activate(_:)), style: style)
         panel = popup
         window.addChildWindow(popup, ordered: .above)
         popup.present(near: point, within: screen.visibleFrame)
@@ -672,7 +670,7 @@ final class SelectionPracticePresenter: NSObject {
         var copied: String?
         let result: SelectionResult
         if let current = Self.currentSelection(in: source), current.range == range, current.text == text {
-            result = action.perform(on: text, to: board) { copied = $0 }
+            result = action.perform(on: text, to: board, editor: source) { copied = $0 }
         } else {
             result = .changed
         }

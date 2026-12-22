@@ -126,22 +126,47 @@ import AppKit
         }
     }
 
+    private var monitorImage: NSImage?
+    private var monitoring = false
+
+    func setMonitor(_ image: NSImage?, enabled: Bool) {
+        guard image !== monitorImage || monitoring != enabled else { return }
+        if let image, monitoring == enabled, monitorImage?.size == image.size,
+           let button = item?.button, button.target === self {
+            // Ordinary samples do not affect menu placement or the recording indicator.
+            monitorImage = image
+            button.image = image
+            describe(button)
+            return
+        }
+        monitorImage = image
+        monitoring = enabled
+        render()
+    }
+
     private func render() {
         guard let item, let button = item.button else { return }
         let chevrons = preferences.showChevrons
-        button.image = Self.icon(chevrons: chevrons)
+        button.image = monitorImage ?? Self.icon(chevrons: chevrons)
         button.imagePosition = showDot ? .imageLeading : .imageOnly
-        item.length = showDot ? NSStatusItem.variableLength : NSStatusItem.squareLength
+        item.length = showDot || monitorImage != nil ? NSStatusItem.variableLength : NSStatusItem.squareLength
         button.attributedTitle = showDot ? NSAttributedString(string: "●", attributes: [.foregroundColor: NSColor.systemRed])
                                          : NSAttributedString(string: "")
-        button.toolTip = recording ? "QuintBar · 正在录制，右键停止" : "QuintBar · 点击打开\(MenuBarLabels.feature) · 右键打开工具菜单"
-        button.setAccessibilityLabel(recording ? "QuintBar 正在录制视频" : "QuintBar · \(MenuBarLabels.feature)")
+        describe(button)
         button.target = self
         button.action = #selector(press(_:))
         button.sendAction(on: [.leftMouseUp, .rightMouseDown])
         button.isEnabled = true
         button.needsDisplay = true
         assess()
+    }
+
+    private func describe(_ button: NSStatusBarButton) {
+        let name = monitoring ? "菜单栏应用和系统监控" : MenuBarLabels.feature
+        let hint = recording ? "正在录制，右键停止" : "点击查看" + name + " · 右键打开工具菜单"
+        let values = monitorImage?.accessibilityDescription
+        button.toolTip = ["QuintBar · " + hint, values].compactMap { $0 }.joined(separator: "\n")
+        button.setAccessibilityLabel(["QuintBar", recording ? "正在录制视频" : name, values].compactMap { $0 }.joined(separator: "，"))
     }
 
     @objc private func press(_ sender: NSStatusBarButton) { clicked?(sender) }

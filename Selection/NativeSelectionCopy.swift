@@ -74,7 +74,7 @@ struct NativeSelectionCopy {
               let number = frontWindow(at: point, pid: pid) else { return nil }
         let reader = Reader(pid: pid, within: 0.55)
         guard let source = reader.source(at: point) else { return nil }
-        let menu = Reader(pid: pid, within: 0.18).copyMenu()
+        let menu = Reader(pid: pid, within: 0.18).editMenu(named: ["copy","复制","拷贝","複製","拷貝"])
         guard Self.allowed,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
         return Self(pid: pid, bundleID: bundleID, windowNumber: number, point: point, source: source, copyMenu: menu)
@@ -191,6 +191,16 @@ struct NativeSelectionCopy {
         }
     }
 
+    static func edit(pid: pid_t, focus: AXUIElement, cut: Bool) -> Bool {
+        let reader = Reader(pid: pid, within: 0.25)
+        let names: Set<String> = cut ? ["cut", "剪切", "剪下"] : ["paste", "粘贴", "贴上", "貼上"]
+        guard let item = reader.editMenu(named: names),
+              reader.attribute(item, kAXEnabledAttribute) as? Bool == true,
+              let current = reader.attribute(reader.app, kAXFocusedUIElementAttribute), CFEqual(current, focus),
+              allowed, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
+        return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
+    }
+
     private struct Reader {
         let app: AXUIElement
         let deadline: TimeInterval
@@ -275,7 +285,7 @@ struct NativeSelectionCopy {
             return false
         }
 
-        func copyMenu() -> AXUIElement? {
+        func editMenu(named names: Set<String>) -> AXUIElement? {
             guard let bar = element(attribute(app,kAXMenuBarAttribute)),
                   let groups = attribute(bar,kAXChildrenAttribute) as? [AXUIElement] else { return nil }
             for entry in groups.prefix(24) {
@@ -288,7 +298,7 @@ struct NativeSelectionCopy {
                     for item in items.prefix(50) {
                         guard withinBudget else { return nil }
                         let name = (attribute(item,kAXTitleAttribute) as? String)?.lowercased() ?? ""
-                        if ["copy","复制","拷贝","複製","拷貝"].contains(name) { return item }
+                        if names.contains(name) { return item }
                     }
                 }
             }

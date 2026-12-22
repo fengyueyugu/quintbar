@@ -95,7 +95,7 @@ enum ShortcutInventory {
     private var generation = UUID()
     private var workspaceObserver: NSKeyValueObservation?
     private var pendingChange: Task<Void,Never>?
-    private var visible = false
+    private var searching = false
 
     init(running: (() -> [ShortcutRunningApp])? = nil, trusted: (() -> Bool)? = nil,
          extraLocations: @escaping () -> [String] = { ShortcutScanLocations.paths },
@@ -108,18 +108,18 @@ enum ShortcutInventory {
     }
 
     func enter() {
-        guard !visible else { return }
-        visible = true
+        guard !searching else { return }
+        searching = true
         if scanner == nil {
             workspaceObserver = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _,_ in
                 Task { @MainActor [weak self] in self?.scheduleChange() }
             }
         }
-        select(.running)
+        select(scope)
     }
 
     private func scheduleChange() {
-        guard visible else { return }
+        guard searching else { return }
         pendingChange?.cancel()
         pendingChange = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds:350_000_000)
@@ -129,12 +129,17 @@ enum ShortcutInventory {
     }
 
     func leave() {
-        visible = false
+        endSearch()
+        scope = .running
+    }
+
+    func endSearch() {
+        guard searching else { return }
+        searching = false
         workspaceObserver = nil
         pendingChange?.cancel()
         pendingChange = nil
         cancelScan()
-        scope = .running
         report = ShortcutReport()
         completed = nil
     }
@@ -151,7 +156,7 @@ enum ShortcutInventory {
         scope = requested
         report = ShortcutReport()
         completed = nil
-        guard visible else { return }
+        guard searching else { return }
         let context = indexContext()
         if let snapshot = cache[scope], snapshot.context == context {
             reconcile(snapshot, with:running())
@@ -161,7 +166,7 @@ enum ShortcutInventory {
     }
 
     func refresh(deep: Bool = false) {
-        guard visible else { return }
+        guard searching else { return }
         refresh(context: indexContext(), deep: deep)
     }
 
@@ -181,7 +186,7 @@ enum ShortcutInventory {
     }
 
     func syncRunning() {
-        guard visible else { return }
+        guard searching else { return }
         let context = indexContext()
         if let snapshot = cache[scope], snapshot.context == context {
             reconcile(snapshot, with: running())
@@ -237,7 +242,7 @@ enum ShortcutInventory {
             }
             guard !Task.isCancelled else { return }
             await MainActor.run { [weak self] in
-                guard let self, self.visible, self.scope == chosenScope, self.generation == token else { return }
+                guard let self, self.searching, self.scope == chosenScope, self.generation == token else { return }
                 let current = self.indexContext()
                 guard context == current else {
                     self.refresh(context: current, deep: deep)
@@ -317,6 +322,7 @@ extension ShortcutReviewTarget {
         case .toggleRecording: .recording
         case .openShelf: .shelf
         case .quickActions: .actions
+        case .quickTools: .quickTools
         case .restoreWorkspace: .workspace(command.workspaceID)
         }
     }
@@ -335,6 +341,7 @@ struct ShortcutInspectorView: View {
     @AppStorage("toolCommands.hotkeys.v1") private var commandData: Data?
     @AppStorage("actions.shortcut") private var actionsBinding: Data?
     @State private var query: ShortcutQuery
+    @State private var menuShortcuts: [ShortcutFact] = []
     @State private var showCoverage = false
     @State private var locations = false
 
@@ -348,37 +355,82 @@ struct ShortcutInspectorView: View {
         _query = State(initialValue:ShortcutQuery(seed:initialChord))
     }
 
-    private var matches: [ShortcutFact] {
-        guard let chord = query.lookup else { return [] }
-        let filter = query.filter
-        var original = model.report.facts.filter { $0.chord == chord }
-        let all = model.scope == .all
-        let running = model.report.runningIDs
-        let ownID = Bundle.main.bundleIdentifier ?? "local.quintbar.app"
-        if (all || running.contains(ownID) || running.contains("local.quintbar.app")), let data = captureBinding, let capture = try? JSONDecoder().decode(ShortcutChord.self, from:data), capture == chord {
-            original.insert(ShortcutFact(chord:chord,scope:.globalPreference,owner:ownID,name:"QuintBar",
-                action:"启动截图", source:"截图快捷键配置", localTarget: .screenshots))
+    // Read our own menu directly. No process enumeration, AX access or hotkey probe.
+    @MainActor static func menuBindings(_ menu: NSMenu?) -> [ShortcutFact] {
+        guard let menu else { return [] }
+        let map = ShortcutKeyMap()
+        return menu.items.compactMap(\.submenu).flatMap { group in
+            group.items.compactMap { item -> ShortcutFact? in
+                guard !item.isHidden, !item.keyEquivalent.isEmpty,
+                      let chord = map.chord(item.keyEquivalent, modifiers: item.keyEquivalentModifierMask) else { return nil }
+                return ShortcutFact(chord: chord, scope: .app, owner: Bundle.main.bundleIdentifier ?? "local.quintbar.app",
+                                    name: "QuintBar", action: item.title, source: group.title)
+            }
         }
-        if (all || running.contains(ownID) || running.contains("local.quintbar.app")), let data = recordingBinding, let rec = try? JSONDecoder().decode(ShortcutChord.self, from:data), rec == chord {
-            original.insert(ShortcutFact(chord:chord,scope:.globalPreference,owner:ownID,name:"QuintBar",
-                action:"启动/停止录制视频", source:"录屏快捷键配置", localTarget: .recording))
+    }
+
+    private var configuredShortcuts: [ShortcutFact] {
+        let owner = Bundle.main.bundleIdentifier ?? "local.quintbar.app"
+        var rows: [ShortcutFact] = []
+        func append(_ data: Data?, _ action: String, _ source: String, _ target: ShortcutReviewTarget) {
+            guard let data, let chord = try? JSONDecoder().decode(ShortcutChord.self, from: data) else { return }
+            rows.append(ShortcutFact(chord: chord, scope: .globalPreference, owner: owner, name: "QuintBar",
+                                     action: action, source: source, localTarget: target))
         }
-        if let actionsBinding, let bound = try? JSONDecoder().decode(ShortcutChord.self, from: actionsBinding), bound == chord {
-            original.insert(ShortcutFact(chord: chord, scope: .globalPreference, owner: ownID, name: "QuintBar",
-                action: "打开快捷操作", source: "快捷操作配置", localTarget: .actions))
-        }
+        append(captureBinding, "启动截图", "截图快捷键配置", .screenshots)
+        append(recordingBinding, "启动/停止录制视频", "录屏快捷键配置", .recording)
+        append(actionsBinding, "打开快捷操作", "快捷操作配置", .actions)
         struct StoredToolHotKey: Decodable {
             let command: QuintBarCommand
             let chord: ShortcutChord
         }
-        if (all || running.contains(ownID) || running.contains("local.quintbar.app")),
-           let hkData = commandData,
-           let hkBindings = try? JSONDecoder().decode([StoredToolHotKey].self, from: hkData) {
-            for item in hkBindings where item.chord == chord {
-                original.insert(ShortcutFact(chord: chord, scope: .globalPreference, owner: ownID, name: "QuintBar",
+        if let commandData, let bindings = try? JSONDecoder().decode([StoredToolHotKey].self, from: commandData) {
+            for item in bindings {
+                rows.append(ShortcutFact(chord: item.chord, scope: .globalPreference, owner: owner, name: "QuintBar",
                     action: item.command.label, source: "QuintBar 动作热键配置", localTarget: .command(item.command)))
             }
         }
+        return rows
+    }
+
+    private var localList: some View {
+        let bindings = configuredShortcuts
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("QuintBar 快捷键").font(.headline)
+                Text(query.recording ? "正在等待新的组合键…" : "录入组合键后，查询系统和其他应用的快捷键冲突。")
+                    .font(.callout).foregroundStyle(.secondary)
+                localSection("全局快捷键", rows: bindings)
+                localSection("应用内快捷键", rows: menuShortcuts)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 4)
+        }
+    }
+
+    @ViewBuilder private func localSection(_ title: String, rows: [ShortcutFact]) -> some View {
+        if !rows.isEmpty {
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.top, 4)
+            ForEach(rows, id: \.self) { row in
+                HStack {
+                    Text(row.action)
+                    Spacer()
+                    Text(row.chord.displayName).font(.body.monospaced())
+                    if let target = row.localTarget, let openLocalSettings {
+                        Button("设置") { openLocalSettings(target) }.controlSize(.small)
+                    }
+                }
+                Divider()
+            }
+        }
+    }
+
+    private var matches: [ShortcutFact] {
+        guard let chord = query.lookup else { return [] }
+        let filter = query.filter
+        var original = model.report.facts.filter { $0.chord == chord }
+        original.formUnion(configuredShortcuts.filter { $0.chord == chord })
+        let all = model.scope == .all
+        let running = model.report.runningIDs
+        let ownID = Bundle.main.bundleIdentifier ?? "local.quintbar.app"
         for rule in gestureStore.bindings where rule.enabled && (all || running.contains(ownID) || running.contains("local.quintbar.app")) {
             if !all {
                 guard running.contains(where: { id in
@@ -444,13 +496,15 @@ struct ShortcutInspectorView: View {
                 ShortcutRecorder(chord:Binding(get:{ query.chord },set:{ query.select($0) }),
                                  onRecordingChange:{ query.recordingChanged($0) }).frame(minWidth:125,maxWidth:205)
                     .fixedSize(horizontal:false,vertical:true)
-                TextField("筛选应用或动作",text:$query.filter)
-                    .disabled(query.lookup == nil)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth:.infinity)
-                Button { model.refresh() } label: { Image(systemName:"arrow.clockwise") }
-                    .help("重新读取本机快捷键").accessibilityLabel("刷新快捷键")
-                    .disabled(!model.progress.isEmpty)
+                if query.lookup != nil {
+                    TextField("筛选应用或动作",text:$query.filter)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth:.infinity)
+                    Button { model.refresh() } label: { Image(systemName:"arrow.clockwise") }
+                        .help("重新读取本机快捷键").accessibilityLabel("刷新快捷键")
+                        .disabled(!model.progress.isEmpty)
+                    Button("清空") { query.select(nil) }
+                }
             }
             Divider()
             if let chord = query.lookup {
@@ -460,8 +514,7 @@ struct ShortcutInspectorView: View {
                 }
                 HotKeyAvailabilityView(chord: chord, measurement: $measurement).id(chord)
             } else {
-                Text(query.recording ? "正在等待新的组合键…" : "此次未录入新的组合键。请重新录入，或手动选择。")
-                    .font(.callout).foregroundStyle(.secondary)
+                localList
             }
             if !model.progress.isEmpty {
                 HStack { ProgressView().controlSize(.small); Text(model.progress).foregroundStyle(.secondary) }.font(.callout)
@@ -512,14 +565,20 @@ struct ShortcutInspectorView: View {
                     Button("查看扫描范围") { showCoverage = true }.controlSize(.small)
 
                 }
-            } else { Spacer() }
+            } else if query.lookup != nil { Spacer() }
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-        .quintbarOnChange(of: query.lookup) { _,_ in measurement = nil }
-        .onAppear { model.enter() }
+        .quintbarOnChange(of: query.lookup) { _, chord in
+            measurement = nil
+            if chord != nil { model.enter() } else { model.endSearch() }
+        }
+        .onAppear {
+            menuShortcuts = Self.menuBindings(NSApp.mainMenu)
+            if query.lookup != nil { model.enter() }
+        }
         .onDisappear { model.leave() }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in model.syncRunning() }
-        .quintbarOnChange(of: initialChord) { _, value in if let value { query.recordingChanged(false); query.select(value) } }
+        .quintbarOnChange(of: initialChord) { _, value in query = ShortcutQuery(seed: value) }
         .sheet(isPresented: Binding(get: { evidence != nil }, set: { if !$0 { evidence = nil } })) {
             if let evidence {
                 ShortcutEvidenceView(fact: evidence, scope: model.scope, scanned: model.completed,

@@ -4,6 +4,7 @@ import Combine
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     let model = ToolModel()
+    let menuInspector = MonitorInspector()
     lazy var menuBarExpansion = MenuBarExpansion(preferences: model.menuBarPreferences)
     lazy var statusItem = QuintBarStatusItem(model.menuBarPreferences)
     lazy var shakeMonitor = WindowShakeMonitor(controller: model.windowGather)
@@ -20,6 +21,7 @@ import Combine
         persistentDirectory: URL.applicationSupportDirectory.appending(path: "QuintBar/Shelf", directoryHint: .isDirectory)
     ))
     let actions = QuickActionPanel()
+    let quickToolsPanel = QuickToolsPanel()
     let notices = ActionFeedback()
     private var shelfObservation: AnyCancellable?
     private var captureObservation: AnyCancellable?
@@ -63,20 +65,51 @@ import Combine
             self.statusItem.setCapturing(busy)
             self.shelfPanel.setCaptureHidden(busy || self.model.screenshots.shortRecording.state == .recording)
         }
-        model.screenshots.onBeginScreenOperation = { [weak self] in
-            guard let self else { return }
-            self.workbenchDismissedForCapture = true
+        model.screenshots.onBeginScreenOperation = { [weak self] keepWorkbench in
+            guard let self else { return nil }
+            self.workbenchDismissedForCapture = !keepWorkbench || self.window?.isVisible != true
             self.actions.close()
+            self.quickToolsPanel.close()
             self.frontAppShortcutPanel.close(restoreFocus: false)
-            self.menuBarExpansion.close()
             self.shakeMonitor.cancel()
             self.notices.close()
+            if keepWorkbench { return self.window }
             self.window?.orderOut(nil)
+            return nil
+        }
+        model.screenshots.onDismissCaptureMenus = { [weak self] in
+            self?.menuBarExpansion.close()
+            self?.statusMenu?.cancelTracking()
+            NSApp.mainMenu?.cancelTracking()
         }
         let menu = NSMenu(title: "QuintBar")
         menu.delegate = self
         statusMenu = menu
         statusItem.start()
+        SystemMonitor.shared.updateIcon = { [weak self] image, enabled in
+            self?.statusItem.setMonitor(image, enabled: enabled)
+        }
+        let controls = model.monitorControls
+        controls.dismiss = { [weak self] in self?.menuBarExpansion.close() }
+        controls.settings = { [weak self] in
+            self?.menuBarExpansion.close()
+            self?.showFans()
+        }
+        controls.feedback = { [weak self] text in
+            self?.notices.show(text, on: self?.currentInteractionScreen())
+        }
+        menuBarExpansion.monitorSection = { [weak self] in
+            let monitor = SystemMonitor.shared
+            guard let self, monitor.enabled else { return nil }
+            return MenuBarMonitorSection(first: monitor.first, collapsed: monitor.collapsed,
+                header: AnyView(MonitorSectionHeader(collapsed: monitor.collapsed, inspector: self.menuInspector)),
+                content: AnyView(MonitorSectionView(controls: controls, inspector: self.menuInspector)),
+                closeDetail: { [weak self] in self?.menuInspector.close() ?? false })
+        }
+        SystemMonitor.shared.layoutChanged = { [weak self] in
+            self?.menuBarExpansion.refreshMonitor()
+        }
+        SystemMonitor.shared.restart()
 
         model.toggleMenuBar = { [weak self] in self?.toggleMenuBar() }
         model.previewMenuBar = { [weak self] in self?.menuBarExpansion.preview($0) }
@@ -103,6 +136,7 @@ import Combine
         model.onShowFrontAppShortcuts = { [weak self] in self?.showFrontAppShortcuts() }
         model.onOpenShelf = { [weak self] in self?.showShelf() }
         model.showActions = { [weak self] in self?.quickActions() }
+        model.showQuickTools = { [weak self] in self?.toggleQuickTools() }
         model.hasExternalApp = { [weak self] in self?.externalApp != nil }
         model.showFailure = { [weak self] text, page in
             self?.notices.show(text, on: self?.currentInteractionScreen()) { [weak self] in
@@ -114,7 +148,9 @@ import Combine
             self?.model.shelfCount = $0
         }
         model.shelfItemCountProvider = { [weak self] in self?.shelfPanel.store.updateBlockingCount ?? 0 }
-        model.workbenchFocusedProvider = { [weak self] in self?.window?.isKeyWindow == true }
+        model.workbenchFocusedProvider = { [weak self] in
+            self?.window?.isKeyWindow == true || self?.quickToolsPanel.visible == true
+        }
         model.screenshots.onRecordingState = { [weak self] state in
             self?.updateRecordingIndicator(state)
         }
@@ -176,12 +212,17 @@ import Combine
                     )
                     self.lastExternalApp = (item, app)
                 }
-                guard !self.model.trusted || self.model.wantsGestures || self.model.wantsSelection ||
+                guard !self.model.trusted || self.model.wantsGestures || self.model.wantsSelection || self.model.keyboard.enabled ||
                         self.model.windowGather.isActive || self.model.menuBarPreferences.wantsSystemOverflowTakeover else { return }
                 self.model.refreshAccess()
             }
         }
         model.refresh()
+        model.keyboard.onPlaybackIssue = { [weak self] message in
+            guard let self, !self.model.screenshots.busy else { return }
+            self.notices.show(message, on: self.currentInteractionScreen()) { [weak self] in self?.showKeyboard() }
+        }
+        model.keyboard.start(trusted: model.trusted)
         model.windowGather.startGroupProfiles()
         model.windowGather.onShakenWindowFeedback = { [weak self] message in
             self?.notices.show(message, on: self?.currentInteractionScreen())
@@ -198,7 +239,7 @@ import Combine
             let recording = self.model.screenshots.shortRecording.state
             return !self.model.screenshots.busy && (recording == .idle || recording.isReviewing) &&
                 !self.model.isMigratingConfiguration && !self.model.shortcutsSuspended &&
-                !self.actions.visible && !self.frontAppShortcutPanel.isOpen && self.activeStatusMenuScreen == nil
+                !self.actions.visible && !self.quickToolsPanel.visible && !self.frontAppShortcutPanel.isOpen && self.activeStatusMenuScreen == nil
         }
         pointerShakeMenu.isReviewing = { [weak self] in self?.model.screenshots.shortRecording.state.isReviewing == true }
         pointerShakeMenu.willPresent = { [weak self] in
@@ -317,7 +358,8 @@ import Combine
     }
 
     private func restoreWindow() {
-        guard !model.screenshots.busy, !model.screenshots.ownsBackgroundFocus, !model.windowGather.isBusy, !actions.visible, !frontAppShortcutPanel.isOpen else { return }
+        guard !model.screenshots.busy, !model.screenshots.ownsBackgroundFocus, !model.windowGather.isBusy,
+              !actions.visible, !quickToolsPanel.visible, !frontAppShortcutPanel.isOpen else { return }
         let documents = NSApp.orderedWindows.filter { $0.styleMask.contains(.titled) && $0.canBecomeMain }
         if let visible = documents.first(where: {
             $0.isVisible && !$0.isMiniaturized && ($0.isOnActiveSpace || $0 === window)
@@ -353,6 +395,10 @@ import Combine
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard model.onlineUpdater.mayTerminateForInstallation() else { return .terminateCancel }
+        if model.keyboard.saving {
+            notices.show("正在保存键盘规则，请稍后再退出。", on: currentInteractionScreen())
+            return .terminateCancel
+        }
         if shelfPanel.store.hasPendingWrites {
             notices.show("暂存架正在保存，请稍后再退出。", on: currentInteractionScreen())
             return .terminateCancel
@@ -374,7 +420,9 @@ import Combine
     func applicationWillTerminate(_ notification: Notification) {
         if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
         actions.close()
+        quickToolsPanel.close()
         notices.close()
+        SystemMonitor.shared.stop()
         statusItem.stop()
         shakeMonitor.stop()
         pointerShakeObservation?.cancel()

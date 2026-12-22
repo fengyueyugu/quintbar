@@ -68,6 +68,17 @@ struct PowerTestsCLI {
         expect(ctrl.mode == .serverAwake, "switches to serverAwake without admin prompt")
         ctrl.setMode(.travelSleep)
         expect(ctrl.mode == .travelSleep, "switches cleanly back to travelSleep")
+        ctrl.allowDisplayAutoSleep = true
+        ctrl.toggleMonitorDisplay()
+        expect(ctrl.keepingDisplayOn && ctrl.mode == .serverAwake, "menu keeps the display awake")
+        expect(ctrl.allowDisplayAutoSleep, "temporary action does not overwrite saved server preference")
+        ctrl.toggleMonitorDisplay()
+        expect(ctrl.mode == .travelSleep && !ctrl.hasActiveSession, "temporary display session restored")
+        ctrl.setMode(.serverAwake)
+        ctrl.toggleMonitorDisplay()
+        ctrl.toggleMonitorDisplay()
+        expect(ctrl.mode == .serverAwake && ctrl.effectiveDisplayAutoSleep, "existing server session preserved")
+        ctrl.setMode(.travelSleep)
         ctrl.shutdown()
         print("PS-03 passed: serverAwake assertion lifecycle & clean release.")
     }

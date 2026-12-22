@@ -21,3 +21,12 @@ bash Screenshots/Tests/Live/run.sh
 第一个脚本生成受控原生窗口，预热后各做五轮。QuintBar 和系统归档均从系统的指定夹具窗口获取 PNG，QuintBar 另外经过生产文件交付流程。QuintBar 脱敏调用 ScreenCaptureKit 并包含且仅包含该窗口，再通过生产标注绘制、私有测试剪贴板和像素校验。CSV 和摘要写入项目的 `build/screenshot-comparison/`。这里记录的是机器处理和产物检查耗时，不包括用户找窗口、画框、选工具或粘贴的时间。
 
 第二个脚本验证两进程真实选区与覆盖层排除。附加 `--proof /绝对路径/preview.png` 可保存只包含合成窗口和工具栏的界面证明。微信、系统「标记」的人工操作及七日观察仍需用记录页采集；自动测试不会替这些项目填写成绩。
+
+### 菜单自动吸附
+
+```sh
+mkdir -p build/shortcut-menu
+bash Screenshots/Tests/Live/run.sh --menu --proof "$PWD/build/shortcut-menu/Menu.png"
+```
+
+测试进程会在纯色测试窗口上展开原生菜单，先缓存画面，再等菜单关闭后选中原位置。脚本检查高亮边缘、文字对比度和预览与成图的像素差异。输出的 `Menu.preview.png` 显示吸附状态，`Menu.png` 是导出结果。去掉 `--proof` 和文件路径可仅运行校验。

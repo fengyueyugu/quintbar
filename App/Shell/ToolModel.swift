@@ -7,25 +7,27 @@ import ServiceManagement
 import UserNotifications
 
 enum ToolPage: String, CaseIterable, Identifiable {
-    case overview, settings, windowGather, display, menuBar, gestures, shortcuts, finder, selection, screenshots, recording, ocr, fans, power
+    case overview, settings, quickTools, windowGather, display, menuBar, gestures, keyboard, shortcuts, finder, selection, screenshots, recording, ocr, fans, power
     var id: Self { self }
 
     var title: String {
         switch self {
         case .overview: "工作台"
         case .settings: "通用设置"
+        case .quickTools: "快捷工具"
         case .windowGather: "窗口汇聚"
         case .display: "显示器"
         case .menuBar: MenuBarLabels.feature
+        case .keyboard: "键盘管理"
         case .shortcuts: "快捷键查询"
         case .screenshots: "屏幕截图"
         case .recording: "录制视频"
         case .ocr: "屏幕 OCR"
-        case .fans: "风扇控制"
+        case .fans: "系统监控"
         case .power: "电源与休眠"
         case .gestures: "触控板手势"
         case .finder: "Finder 扩展"
-        case .selection: "划词复制"
+        case .selection: "屏幕划词"
         }
     }
 
@@ -33,14 +35,16 @@ enum ToolPage: String, CaseIterable, Identifiable {
         switch self {
         case .overview: "square.grid.2x2"
         case .settings: "gearshape"
+        case .quickTools: "magnifyingglass"
         case .windowGather: "macwindow.on.rectangle"
         case .display: "display"
         case .menuBar: "menubar.rectangle"
-        case .shortcuts: "keyboard"
+        case .keyboard: "keyboard"
+        case .shortcuts: "command.square"
         case .screenshots: "camera.viewfinder"
         case .recording: "record.circle"
         case .ocr: "text.viewfinder"
-        case .fans: "fanblades"
+        case .fans: "waveform.path.ecg"
         case .power: "bolt.shield"
         case .gestures: "hand.tap"
         case .finder: "folder"
@@ -104,6 +108,7 @@ enum WorkbenchRoute: Equatable {
     private var clearHighlight: Task<Void, Never>?
     private let quickActionKey = CaptureHotKey(purpose: .actions)
     var showActions: (() -> Void)?
+    var showQuickTools: (() -> Void)?
     var showFailure: ((String, ToolPage) -> Void)?
     var hasExternalApp: (() -> Bool)?
 
@@ -113,6 +118,7 @@ enum WorkbenchRoute: Equatable {
         case .screenshots, .scrollCapture: return .screenshots
         case .recording: return .recording
         case .actions: return .settings
+        case .quickTools: return .quickTools
         case .frontApp: return .shortcuts
         case .menuBar: return .menuBar
         case .shelf: return .settings
@@ -172,10 +178,13 @@ enum WorkbenchRoute: Equatable {
     var toggleMenuBar: (() -> Void)?
     var previewMenuBar: ((MenuBarDisplay) -> Void)?
     @Published var querySeed: ShortcutChord?
+    let keyboard: KeyboardController
+    let quickTools = QuickToolsStore()
     let screenshots = ScreenshotTool()
     let menuBarPreferences = MenuBarPreferences()
     let windowGather = WindowGatherController()
     let powerSleep = PowerSleepController()
+    lazy var monitorControls = MonitorControls(power: powerSleep, quick: quickTools)
     let displayModes = DisplayModeController()
     let toolCommandDispatcher = ToolCommandDispatcher()
     var shelfItemCountProvider: (() -> Int)?
@@ -252,7 +261,8 @@ enum WorkbenchRoute: Equatable {
     private var gesturesRunning = false
     private var selectionRunning = false
 
-    init(permissions: PermissionProbe = .init(), plugins: PluginLibrary? = nil) {
+    init(permissions: PermissionProbe = .init(), plugins: PluginLibrary? = nil, keyboard: KeyboardController? = nil) {
+        self.keyboard = keyboard ?? KeyboardController()
         self.plugins = plugins ?? PluginLibrary()
         self.permissions = permissions
         pointerShakeMenuEnabled = settings.object(forKey: "actions.shakeMenu") as? Bool ?? true
@@ -338,6 +348,7 @@ enum WorkbenchRoute: Equatable {
             case .toggleRecording: self.screenshots.startShortRecording()
             case .openShelf: self.onOpenShelf?()
             case .quickActions: self.showActions?()
+            case .quickTools: self.showQuickTools?()
             default: return .blocked("此操作不受支持。")
             }
             return .dispatched(QuintBarCommand(kind: kind).label)
@@ -449,6 +460,7 @@ enum WorkbenchRoute: Equatable {
             trusted = access
             onTrustChange?()
         }
+        keyboard.setTrusted(access)
         if access && accessPromptIssued { accessPromptIssued = false }
         let allowGestures = QuintBarCapabilities.isGesturesBuilt && wantsGestures && access
         if gesturesRunning != allowGestures {
@@ -482,7 +494,8 @@ enum WorkbenchRoute: Equatable {
 
     func status(for tool: ToolPage) -> String {
         switch tool {
-        case .overview, .settings, .menuBar, .shortcuts, .screenshots, .recording, .ocr, .fans: return ""
+        case .overview, .settings, .quickTools, .menuBar, .shortcuts, .screenshots, .recording, .ocr, .fans: return ""
+        case .keyboard: return keyboard.running ? "运行中" : (keyboard.enabled ? "已暂停" : "已关闭")
         case .display: return displayModes.summaryStatus
         case .power: return powerSleep.summaryStatus
         case .windowGather:
@@ -812,6 +825,8 @@ enum WorkbenchRoute: Equatable {
     }
 
     func stop() {
+        quickTools.stop()
+        keyboard.stop()
         plugins.stop()
         permissionRefresh?.cancel()
         signingTrustTask?.cancel()

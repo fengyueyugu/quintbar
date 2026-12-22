@@ -197,6 +197,57 @@ private final class ScanGate: @unchecked Sendable {
     return view.subviews.lazy.compactMap { recorder(in:$0) }.first
 }
 
+@MainActor private func idleInspectorTest(open: ShortcutInstalledApp, closed: ShortcutInstalledApp, live: ShortcutRunningApp) async {
+    let main = NSMenu()
+    let item = NSMenuItem()
+    main.addItem(item)
+    let commands = NSMenu(title: "QuintBar")
+    item.submenu = commands
+    commands.addItem(withTitle: "快捷操作", action: nil, keyEquivalent: "k")
+    commands.addItem(withTitle: "未绑定", action: nil, keyEquivalent: "")
+    let rows = ShortcutInspectorView.menuBindings(main)
+    require(rows.count == 1 && rows.first?.action == "快捷操作" && rows.first?.chord == ShortcutChord(keyCode: 40, modifiers: .command),
+            "default list must use the application's actual key equivalents")
+
+    let gate = ScanGate(open, closed)
+    var reads = 0
+    let model = ShortcutInspectorModel(running: { reads += 1; return [live] }, trusted: { false },
+        scan: { scope, apps, trusted, deep in gate.scan(scope, apps, trusted, deep) })
+    let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 700, height: 500),
+                          styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.alphaValue = 0
+    window.ignoresMouseEvents = true
+    let host = NSHostingView(rootView: ShortcutInspectorView(model: model))
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.contentView = nil; window.close() }
+    host.layoutSubtreeIfNeeded()
+    try? await Task.sleep(nanoseconds: 150_000_000)
+    guard let button = recorder(in: host) else { fatalError("missing query recorder") }
+    require(button.value == nil, "empty query must not invent a shortcut")
+    model.select(.all)
+    model.syncRunning()
+    model.refresh()
+    model.select(.running)
+    button.onRecordingChange?(true)
+    try? await Task.sleep(nanoseconds: 100_000_000)
+    require(reads == 0 && model.progress.isEmpty && !gate.firstAllStarted, "idle inspector enumerated other apps")
+    button.onRecord?(ShortcutChord(keyCode: 1, modifiers: [.control, .command]))
+    try? await Task.sleep(nanoseconds: 100_000_000)
+    require(reads == 0, "recording started a scan before confirmation")
+    button.onRecordingChange?(false)
+    await eventually("confirmed chord did not trigger lookup") { model.completed != nil }
+    require(gate.runningBatches.count == 1, "first lookup scanned more than once")
+    button.onRecordingChange?(true)
+    button.onRecordingChange?(false)
+    await eventually("clearing shortcut did not return to local list") { model.completed == nil }
+    let previous = reads
+    model.syncRunning()
+    require(reads == previous && model.progress.isEmpty, "cleared query restarted a scan")
+    print("Idle inspector stayed local until chord confirmation and stopped on clear.")
+}
+
 @MainActor private func modelAndViewTests(open: ShortcutInstalledApp, closed: ShortcutInstalledApp, live: ShortcutRunningApp) async {
     let gate = ScanGate(open, closed)
     var liveList = [live]
@@ -259,6 +310,7 @@ MainActor.assumeIsolated {
         do {
             let root = URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
             let (open,closed,live) = try inventoryAndServiceTests(root:root,layout:ShortcutKeyMap())
+            await idleInspectorTest(open:open,closed:closed,live:live)
             await modelAndViewTests(open:open,closed:closed,live:live)
             await cacheReentryTests(open:open,closed:closed,live:live)
             exit(0)

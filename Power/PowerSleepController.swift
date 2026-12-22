@@ -17,10 +17,60 @@ final class PowerSleepController: ObservableObject {
 
     @Published var allowDisplayAutoSleep: Bool {
         didSet {
+            monitorDisplayOverride = nil
             defaults.set(allowDisplayAutoSleep, forKey: "power.allowDisplayAutoSleep")
             if mode == .serverAwake { refreshAssertion() }
         }
     }
+    // Menu-bar actions are temporary. Preserve the user's saved server-mode preference.
+    @Published private var monitorDisplayOverride: Bool?
+    private var monitorStartedServer = false
+    var effectiveDisplayAutoSleep: Bool { monitorDisplayOverride ?? allowDisplayAutoSleep }
+    var keepingDisplayOn: Bool { mode == .serverAwake && !effectiveDisplayAutoSleep }
+
+    func toggleMonitorDisplay() {
+        guard !stopped else { return }
+        if keepingDisplayOn {
+            monitorDisplayOverride = true
+            if !finishMonitorServerIfIdle() { refreshAssertion() }
+        } else {
+            monitorDisplayOverride = false
+            if mode == .travelSleep {
+                monitorStartedServer = true
+                setMode(.serverAwake)
+            } else { refreshAssertion() }
+        }
+    }
+
+    @discardableResult private func finishMonitorServerIfIdle() -> Bool {
+        guard monitorStartedServer, !keepingDisplayOn, !clamshell.isActive, leaseTask == nil,
+              !blackout.needsRestore else { return false }
+        setMode(.travelSleep)
+        return true
+    }
+
+    func toggleMonitorClamshell() async {
+        guard !stopped, !clamshell.isBusy, leaseTask == nil else { return }
+        if clamshell.isActive {
+            setClamshellKeepAwake(false)
+            finishMonitorServerIfIdle()
+            return
+        }
+        if mode == .travelSleep {
+            monitorDisplayOverride = true
+            monitorStartedServer = true
+            setMode(.serverAwake)
+        }
+        guard mode == .serverAwake else { return }
+        setClamshellKeepAwake(true)
+        await leaseTask?.value
+        if !clamshell.isActive, mode == .serverAwake {
+            let warning = statusIsWarning ? statusBanner : nil
+            finishMonitorServerIfIdle()
+            if let warning { warn(warning) }
+        }
+    }
+
     @Published var privacyBlackoutEnabled: Bool {
         didSet {
             defaults.set(privacyBlackoutEnabled, forKey: "power.privacyBlackoutEnabled")
@@ -172,6 +222,8 @@ final class PowerSleepController: ObservableObject {
         statusIsWarning = false
         switch next {
         case .travelSleep:
+            monitorStartedServer = false
+            monitorDisplayOverride = nil
             releaseAssertion()
             cancelLease()
             lastAC = nil
@@ -188,7 +240,7 @@ final class PowerSleepController: ObservableObject {
             guard mode == .serverAwake else { return }
             refreshAssertion()
             guard hasAssertion else { return }
-            statusBanner = allowDisplayAutoSleep ? "已开启服务器常驻，显示器可自动熄灭。" : "已开启服务器常驻，显示器保持亮屏。"
+            statusBanner = effectiveDisplayAutoSleep ? "已开启服务器常驻，显示器可自动熄灭。" : "已开启服务器常驻，显示器保持亮屏。"
         }
         updatePolling()
     }
@@ -495,7 +547,7 @@ final class PowerSleepController: ObservableObject {
     private func refreshAssertion() {
         releaseAssertion()
         guard mode == .serverAwake else { return }
-        let type: CFString = allowDisplayAutoSleep
+        let type: CFString = effectiveDisplayAutoSleep
             ? (kIOPMAssertionTypePreventUserIdleSystemSleep as CFString)
             : (kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString)
         var id: IOPMAssertionID = 0

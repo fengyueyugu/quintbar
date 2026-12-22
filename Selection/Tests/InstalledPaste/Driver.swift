@@ -177,7 +177,7 @@ func run() throws {
         var overlay:Window?
         let axApp=AXUIElementCreateApplication(xtpid)
         try require(wait(2.5){
-            for candidate in windows() where candidate.pid==xtpid && candidate.rect.height==36 && candidate.layer>0 && candidate.rect.intersects(w.rect) {
+            for candidate in windows() where candidate.pid==xtpid && candidate.rect.height==32 && candidate.layer>0 && candidate.rect.intersects(w.rect) {
                 var hit:AXUIElement?
                 let point=CGPoint(x:candidate.rect.minX+18,y:candidate.rect.midY)
                 guard AXUIElementCopyElementAtPosition(axApp,Float(point.x),Float(point.y),&hit) == .success, let hit else { continue }

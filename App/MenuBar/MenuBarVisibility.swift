@@ -8,6 +8,24 @@ struct MenuBarIconPosition {
 }
 
 enum MenuBarVisibility {
+    /// Older systems may return one AX frame for all displays. Only claim
+    /// offscreen overflow for the nearest bar to its right on the same row.
+    static func matchesFallbackBar(_ frame: CGRect, on display: MenuBarDisplay,
+                                   displays: [MenuBarDisplay]) -> Bool {
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        guard center.x.isFinite, center.y.isFinite else { return false }
+        if displays.count == 1 || display.bar.contains(center) { return true }
+        guard frame.width > 1, frame.height > 1,
+              center.x < display.bar.minX, center.y >= display.bar.minY, center.y < display.bar.maxY else { return false }
+        for other in displays where other.id != display.id {
+            if other.bounds.contains(center) { return false }
+            let bar = other.bar
+            if center.y >= bar.minY && center.y < bar.maxY &&
+               center.x < bar.minX && bar.minX < display.bar.minX { return false }
+        }
+        return true
+    }
+
     static func assess(items: [MenuBarIconPosition], slots: [MenuBarIconPosition], overflow: CGRect?,
                        barFrame: CGRect, on display: MenuBarDisplay, displays: [MenuBarDisplay])
         -> (visible: Set<Int>, hidden: Set<Int>) {

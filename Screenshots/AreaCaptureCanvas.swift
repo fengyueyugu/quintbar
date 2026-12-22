@@ -51,12 +51,17 @@ extension AreaCaptureEditor: NSTextFieldDelegate {
 @MainActor final class RegionCanvas: NSView {
     private weak var editor: AreaCaptureEditor?
     private let origin: CGPoint
-    private var pointerTracking: NSTrackingArea?
+    private var snapOverlay: CaptureSnapOverlay?
     init(editor: AreaCaptureEditor, screenFrame: CGRect) {
         self.editor = editor
         self.origin = screenFrame.origin
         super.init(frame: CGRect(origin: .zero, size: screenFrame.size))
         setAccessibilityLabel("截图选区与标注")
+        // A nonactivating picker can receive movement before the app becomes
+        // active. AppKit requires cursorUpdate to use a different activation policy.
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited,
+            .activeAlways, .inVisibleRect, .enabledDuringMouseDrag], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .activeInActiveApp, .inVisibleRect], owner: self))
     }
     required init?(coder: NSCoder) { nil }
     override var acceptsFirstResponder: Bool { true }
@@ -65,17 +70,6 @@ extension AreaCaptureEditor: NSTextFieldDelegate {
     override func mouseDown(with event: NSEvent) { editor?.beginDrag(global(event), clickCount: event.clickCount); updatePointer(event) }
     override func mouseDragged(with event: NSEvent) { editor?.drag(global(event)); updatePointer(event) }
     override func mouseUp(with event: NSEvent) { editor?.endDrag(global(event)); updatePointer(event) }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let pointerTracking { removeTrackingArea(pointerTracking) }
-        let area = NSTrackingArea(rect: .zero,
-                                  options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate,
-                                            .activeInActiveApp, .inVisibleRect, .enabledDuringMouseDrag],
-                                  owner: self)
-        pointerTracking = area
-        addTrackingArea(area)
-    }
 
     override func cursorUpdate(with event: NSEvent) { updatePointer(event) }
     override func mouseMoved(with event: NSEvent) { updatePointer(event) }
@@ -87,7 +81,10 @@ extension AreaCaptureEditor: NSTextFieldDelegate {
     private func updatePointer(_ event: NSEvent) {
         guard let editor, window != nil else { return }
         let point = global(event)
-        if let corner = editor.draggingCorner {
+        if editor.phase == .selecting {
+            editor.hoverSelection(at: point)
+            if NSCursor.current != .crosshair { NSCursor.crosshair.set() }
+        } else if let corner = editor.draggingCorner {
             corner.cursor.set()
         } else if editor.draggingMark {
             NSCursor.closedHand.set()
@@ -102,6 +99,23 @@ extension AreaCaptureEditor: NSTextFieldDelegate {
             else if editor.tool == .text, editor.selection.contains(point) { NSCursor.iBeam.set() }
             else { NSCursor.crosshair.set() }
         }
+    }
+
+    func showPreview(_ rect: CGRect, hint: String, animated: Bool) {
+        if snapOverlay == nil {
+            wantsLayer = true
+            guard let layer else { return }
+            snapOverlay = CaptureSnapOverlay(parent: layer, scale: window?.backingScaleFactor ?? 1)
+            needsDisplay = true
+        }
+        let local = rect.offsetBy(dx: -origin.x, dy: -origin.y)
+        snapOverlay?.show(local, hint: hint, animated: animated)
+    }
+
+    func clearPreview() {
+        snapOverlay?.remove()
+        snapOverlay = nil
+        needsDisplay = true
     }
 
     override func resetCursorRects() {
@@ -165,6 +179,11 @@ extension AreaCaptureEditor: NSTextFieldDelegate {
     override func draw(_ dirtyRect: NSRect) {
         guard let editor, let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clear(dirtyRect)
+        for tile in editor.menuTiles {
+            let frame = tile.rect.offsetBy(dx: -origin.x, dy: -origin.y)
+            if dirtyRect.intersects(frame) { ctx.draw(tile.image, in: frame) }
+        }
+        if snapOverlay != nil { return }
         let local = editor.selection.offsetBy(dx: -origin.x, dy: -origin.y)
         if editor.editsPin {
             NSColor(white: 0.12, alpha: 0.98).setFill()

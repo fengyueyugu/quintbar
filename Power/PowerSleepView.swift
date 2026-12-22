@@ -366,7 +366,7 @@ struct PowerSleepView: View {
                 HStack(spacing: 10) {
                     Button("立即息屏") { controller.sleepDisplayNow() }
                         .controlSize(.small)
-                    Toggle("", isOn: $controller.allowDisplayAutoSleep)
+                    Toggle("", isOn: Binding(get: { controller.effectiveDisplayAutoSleep }, set: { controller.allowDisplayAutoSleep = $0 }))
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.small)

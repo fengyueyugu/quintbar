@@ -2,6 +2,37 @@ import AppKit
 import QuartzCore
 
 final class SelectionButton: NSButton {
+    private var hoverArea: NSTrackingArea?
+    private var hovered = false
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { setHovered(true) }
+    override func mouseExited(with event: NSEvent) { setHovered(false) }
+
+    func setHovered(_ value: Bool) {
+        hovered = value
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if hovered || trackingPress {
+            let fill = trackingPress ? NSColor.controlAccentColor.withAlphaComponent(0.22)
+                                     : NSColor.labelColor.withAlphaComponent(0.10)
+            fill.setFill()
+            let rect = bounds.insetBy(dx: 1, dy: 3)
+            NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2).fill()
+        }
+        super.draw(dirtyRect)
+    }
+
     var onPress: ((Bool) -> Void)?
     private(set) var trackingPress = false
     override var needsPanelToBecomeKey: Bool { false }
@@ -10,7 +41,7 @@ final class SelectionButton: NSButton {
     override func mouseDown(with event: NSEvent) {
         trackingPress = true
         onPress?(true)
-        layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.15).cgColor
+        needsDisplay = true
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let press = CABasicAnimation(keyPath: "transform.scale")
             press.fromValue = 1.0
@@ -24,9 +55,32 @@ final class SelectionButton: NSButton {
             trackingPress = false
             onPress?(false)
             layer?.removeAnimation(forKey: "press")
-            layer?.backgroundColor = nil
+            needsDisplay = true
         }
         super.mouseDown(with: event)
+    }
+}
+
+/// Glass can adapt to a bright document while the non-key panel's symbols stay white.
+private final class SelectionGlassFinish: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let line = 1 / (window?.backingScaleFactor ?? 1)
+        let rect = bounds.insetBy(dx: line / 2, dy: line / 2)
+        let capsule = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+        if dark && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            NSColor.black.withAlphaComponent(0.54).setFill()
+            capsule.fill()
+        }
+        NSColor.white.withAlphaComponent(dark ? 0.28 : 0.65).setStroke()
+        capsule.lineWidth = line
+        capsule.stroke()
     }
 }
 
@@ -35,9 +89,11 @@ final class SelectionPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
+    private static let barHeight: CGFloat = 32
     private let toolbarWidth: CGFloat
+    private let divider = NSBox()
     private var buttons: [SelectionButton] = []
-    private var ruleButton: NSButton?
+    private var ruleButton: SelectionButton?
     private var ruleBundle: String?
     private var appName = ""
     private let feedback = NSStackView()
@@ -47,12 +103,12 @@ final class SelectionPanel: NSPanel {
 
     init(target: AnyObject, action: Selector, style: SelectionStyle = SelectionStyle()) {
         let widths: [CGFloat] = style.actions.map { item in
-            if style.compact { return 36 }
-            return CGFloat((style.verification ? "验证复制" : item.title).count * 14 + 38)
+            if style.compact { return 30 }
+            return CGFloat((style.verification ? "验证复制" : item.title).count * 12 + 32)
         }
         let offersRules = !style.verification && target is SelectionCopyController
-        toolbarWidth = widths.reduce(8, +) + (offersRules ? 28 : 0)
-        let size = NSSize(width: toolbarWidth, height: 36)
+        toolbarWidth = widths.reduce(10, +) + (offersRules ? 34 : 0)
+        let size = NSSize(width: toolbarWidth, height: Self.barHeight)
         super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isFloatingPanel = true
@@ -65,62 +121,59 @@ final class SelectionPanel: NSPanel {
         isReleasedWhenClosed = false
         collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient, .ignoresCycle]
         let rect = NSRect(origin: .zero, size: size)
-        let opaque = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        let controls: NSView
-        if opaque {
-            let box = NSBox(frame: rect)
-            box.boxType = .custom
-            box.borderWidth = 0
-            box.fillColor = .windowBackgroundColor
-            box.cornerRadius = 13
-            controls = box
-        } else {
-            let material = NSVisualEffectView(frame: rect)
-            material.material = .popover
-            material.state = .active
-            material.wantsLayer = true
-            material.layer?.cornerRadius = 13
-            material.layer?.masksToBounds = true
-            controls = material
-        }
+        // One continuous glass surface keeps the icons legible even when the panel isn't key.
+        let controls = NSView(frame: rect)
         contentView = controls
+        let glass = QuintBarAppKitCompat.makeSurfaceBackdrop(frame: rect, cornerRadius: rect.height / 2, tintAlpha: 0.16)
+        glass.autoresizingMask = [.width, .height]
+        if let blur = glass as? NSVisualEffectView { blur.blendingMode = .behindWindow }
+        controls.addSubview(glass)
+        let finish = SelectionGlassFinish(frame: rect)
+        finish.autoresizingMask = [.width, .height]
+        controls.addSubview(finish)
 
-        var left: CGFloat = 4
+        func configure(_ button: SelectionButton, symbol: String, x: CGFloat, width: CGFloat) {
+            button.frame = NSRect(x: x, y: 0, width: width, height: rect.height)
+            button.wantsLayer = true
+            button.setButtonType(.momentaryChange)
+            button.isBordered = false
+            button.refusesFirstResponder = true
+            button.font = .systemFont(ofSize: 12, weight: .medium)
+            button.contentTintColor = .labelColor
+            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config)
+            button.imagePosition = button.title.isEmpty ? .imageOnly : .imageLeading
+            button.imageHugsTitle = true
+            controls.addSubview(button)
+        }
+
+        var left: CGFloat = 5
         for (item, width) in zip(style.actions, widths) {
             let title = style.verification ? "验证复制" : item.title
             let button = SelectionButton(title: style.compact ? "" : title, target: target, action: action)
             button.onPress = { [weak self] tracking in self?.onPress?(tracking, item.rawValue) }
-            button.wantsLayer = true
-            button.layer?.cornerRadius = 7
-            button.setButtonType(.momentaryChange)
-            QuintBarAppKitCompat.applySelectionButtonBezel(to: button, reduceTransparency: opaque)
+            configure(button, symbol: item.symbol, x: left, width: width)
             button.tag = item.rawValue
-            button.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)
-            button.imagePosition = style.compact ? .imageOnly : .imageLeading
-            button.imageHugsTitle = true
             button.toolTip = style.verification ? "复制到验证专用剪贴板" : item.title
             button.setAccessibilityLabel(button.toolTip)
-            button.font = .systemFont(ofSize: 13, weight: .medium)
-            button.refusesFirstResponder = true
-            button.frame = NSRect(x: left, y: 0, width: width, height: size.height)
-            controls.addSubview(button)
             buttons.append(button)
             left += width
         }
         if offersRules {
-            let more = NSButton(image: NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "按应用控制")!,
-                                target: self, action: #selector(showRules(_:)))
-            more.frame = NSRect(x: left, y: 3, width: 28, height: 30)
-            more.isBordered = false
-            more.refusesFirstResponder = true
-            controls.addSubview(more)
+            divider.boxType = .separator
+            divider.frame = NSRect(x: left + 2, y: 9, width: 1, height: 14)
+            controls.addSubview(divider)
+            let more = SelectionButton(title: "", target: self, action: #selector(showRules(_:)))
+            more.tag = -1
+            more.setAccessibilityLabel("按应用控制")
+            configure(more, symbol: "ellipsis", x: left + 5, width: 29)
             ruleButton = more
         }
         feedback.orientation = .horizontal
-        feedback.spacing = 6
+        feedback.spacing = 5
         feedback.alignment = .centerY
         feedback.translatesAutoresizingMaskIntoConstraints = false
-        feedbackLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        feedbackLabel.font = .systemFont(ofSize: 12, weight: .medium)
         feedbackIcon.imageScaling = .scaleProportionallyDown
         feedback.addArrangedSubview(feedbackIcon)
         feedback.addArrangedSubview(feedbackLabel)
@@ -169,13 +222,14 @@ final class SelectionPanel: NSPanel {
     }
 
     func showFeedback(_ message: String, symbol: String, color: NSColor) {
+        divider.isHidden = true
         ruleButton?.isHidden = true
         buttons.forEach { $0.isHidden = true }
         feedbackLabel.stringValue = message
         feedbackIcon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         feedbackIcon.contentTintColor = color
         feedback.isHidden = false
-        let width = max(84, feedbackLabel.intrinsicContentSize.width + 46)
+        let width = max(74, feedbackLabel.intrinsicContentSize.width + 40)
         var origin = CGPoint(x: frame.midX - width / 2, y: frame.minY)
         if let visible = screen?.visibleFrame {
             origin.x = min(max(origin.x, visible.minX + 4), visible.maxX - width - 4)
@@ -193,9 +247,11 @@ final class SelectionPanel: NSPanel {
 
     func present(near point: NSPoint, within screen: NSRect) {
         feedback.isHidden = true
+        divider.isHidden = ruleBundle == nil
+        ruleButton?.setHovered(false)
         ruleButton?.isHidden = ruleBundle == nil
-        buttons.forEach { $0.isHidden = false }
-        setContentSize(NSSize(width: toolbarWidth, height: 36))
+        buttons.forEach { $0.setHovered(false); $0.isHidden = false }
+        setContentSize(NSSize(width: toolbarWidth, height: Self.barHeight))
         let size = frame.size
         let x = max(screen.minX + 4, min(point.x - size.width / 2, screen.maxX - size.width - 4))
         let upper = point.y + 12

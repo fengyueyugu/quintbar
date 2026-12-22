@@ -2,18 +2,38 @@ import AppKit
 import ApplicationServices
 import SwiftUI
 
+struct MenuBarMonitorSection {
+    let first: Bool
+    let collapsed: Bool
+    let header: AnyView
+    let content: AnyView
+    let closeDetail: () -> Bool
+    var height: CGFloat { collapsed ? 42 : 496 }
+}
+
 struct MenuBarExpansionLayout {
+    static func inlineApps(count: Int, columns: Int) -> Bool {
+        (1...3).contains(count) && count <= columns
+    }
+
+    let monitorHeight: CGFloat
     let frame: CGRect
     let columns: Int
 
-    init(screen: CGRect, visible: CGRect, barHeight: CGFloat, anchorX: CGFloat, itemCount: Int, hasNotice: Bool) {
+    init(screen: CGRect, visible: CGRect, barHeight: CGFloat, anchorX: CGFloat, itemCount: Int, hasNotice: Bool, monitor: CGFloat = 0) {
         let margin = min(10, max(0, (visible.width - 1) / 2))
         let width = max(1, min(548, visible.width - margin * 2))
         columns = max(1, Int((width - 18) / 84))
         let rows = itemCount == 0 ? 0 : min(4, (itemCount + columns - 1) / columns)
-        let contentHeight: CGFloat = rows == 0 ? 78 : 18 + CGFloat(rows) * 64
+        let header: CGFloat = 42
+        let rowHeight: CGFloat = Self.inlineApps(count: itemCount, columns: columns) ? 47 : 64
+        let appsHeight: CGFloat = rows == 0 ? (monitor == 0 ? header : 0) : header + 22 + CGFloat(rows) * rowHeight
         let top = max(visible.minY + 1, min(screen.maxY - barHeight, visible.maxY) - 7)
-        let height = max(1, min(43 + contentHeight + (hasNotice ? 29 : 0), top - visible.minY))
+        let available = top - visible.minY
+        let notice: CGFloat = hasNotice ? 29 : 0
+        // Keep at least one app row usable, even on a short display.
+        monitorHeight = min(monitor, max(0, available - min(appsHeight, 128) - notice))
+        let height = max(1, min(appsHeight + notice + monitorHeight, available))
         let left = min(max(anchorX - width / 2, visible.minX + margin), visible.maxX - margin - width)
         frame = CGRect(x: left, y: top - height, width: width, height: height)
     }
@@ -41,6 +61,15 @@ struct MenuBarExpansionLayout {
     private var generation = 0
     private var localMonitor: Any?
     private var globalMonitor: Any?
+    var monitorSection: (() -> MenuBarMonitorSection?)?
+
+    func refreshMonitor() {
+        guard placement != nil else { return }
+        _ = state.monitor?.closeDetail()
+        state.monitor = monitorSection?()
+        layoutPanel()
+    }
+
     var openWorkbench: ((MenuBarDisplay?) -> Void)?
     var requestAccessibility: (() -> Void)?
 
@@ -91,7 +120,9 @@ struct MenuBarExpansionLayout {
         let cursor = NSEvent.mouseLocation
         if physicalClick, let display = screenAtMenubar(cursor) {
             let height = display.barHeight + 4
-            let clickArea = CGRect(x: cursor.x - 22, y: display.frame.maxY - height, width: 44, height: height)
+            let width = max(44, statusButton.bounds.width)
+            let center = buttonFrame.flatMap { $0.contains(cursor) ? $0.midX : nil } ?? cursor.x
+            let clickArea = CGRect(x: center - width / 2, y: display.frame.maxY - height, width: width, height: height)
             show(at: Placement(display: display, x: cursor.x, statusItemArea: clickArea))
         } else if let frame = buttonFrame,
                   let display = screenAtMenubar(CGPoint(x: frame.midX, y: frame.midY)) {
@@ -124,7 +155,9 @@ struct MenuBarExpansionLayout {
         activating = nil
         reader?.cancel()
         reader = nil
+        _ = state.monitor?.closeDetail()
         panel?.orderOut(nil)
+        state.monitor = nil
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
         localMonitor = nil
@@ -148,7 +181,7 @@ struct MenuBarExpansionLayout {
         state.phase = AXIsProcessTrusted() ? .loading : .permission
         let window = panel ?? makePanel()
         panel = window
-        layoutPanel()
+        refreshMonitor()
         window.orderFrontRegardless()
         window.makeKeyAndOrderFront(nil)
         monitorDismissal()
@@ -156,9 +189,7 @@ struct MenuBarExpansionLayout {
         guard case .loading = state.phase else { return }
         let apps = NSWorkspace.shared.runningApplications
         let appByPID = Dictionary(apps.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
-        let candidates = apps.filter {
-            $0.bundleURL?.pathExtension.lowercased() == "app" || MenuBarItems.systemHosts.contains($0.bundleIdentifier ?? "")
-        }.map(\.processIdentifier)
+        let candidates = apps.filter(MenuBarApplicationFilter.accepts).map(\.processIdentifier)
         let agent = apps.first { $0.bundleIdentifier == MenuBarItems.agentBundleID }?.processIdentifier
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let display = placement.display
@@ -173,16 +204,15 @@ struct MenuBarExpansionLayout {
             guard let self, self.generation == request else { return }
             self.reader = nil
             if AXIsProcessTrusted() {
-                let anonymous = Dictionary(grouping: found.items.filter { $0.title == nil }, by: \.owner)
+                let grouped = Dictionary(grouping: found.items, by: \.owner)
                 var index: [pid_t: Int] = [:]
-                self.state.phase = .items(found.items.enumerated().map { offset, value in
-                    var ordinal: Int?
-                    if value.title == nil, (anonymous[value.owner]?.count ?? 0) > 1 {
-                        index[value.owner, default: 0] += 1
-                        ordinal = index[value.owner]
-                    }
+                self.state.phase = .items(found.items.enumerated().compactMap { offset, value in
+                    guard let app = appByPID[value.owner] ?? NSRunningApplication(processIdentifier: value.owner),
+                          MenuBarApplicationFilter.accepts(app) else { return nil }
+                    index[value.owner, default: 0] += 1
+                    let ordinal = (grouped[value.owner]?.count ?? 0) > 1 ? index[value.owner] : nil
                     return MenuBarPanelEntry(id: offset, item: value, hidden: found.hidden.contains(offset),
-                                             app: appByPID[value.owner], ordinal: ordinal)
+                                             app: app, ordinal: ordinal)
                 })
             } else {
                 self.state.phase = .permission
@@ -203,7 +233,8 @@ struct MenuBarExpansionLayout {
         window.isReleasedWhenClosed = false
         window.level = .statusBar
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        window.contentView = NSHostingView(rootView: MenuBarExpansionView(state: state,
+        window.acceptsMouseMovedEvents = true
+        let host = NSHostingView(rootView: MenuBarExpansionView(state: state,
             select: { [weak self] in self?.select($0, secondary: false) },
             secondarySelect: { [weak self] in self?.select($0, secondary: true) },
             changeScope: { [weak self] scope in
@@ -222,6 +253,8 @@ struct MenuBarExpansionLayout {
                 self.close()
                 self.openWorkbench?(display)
             }))
+        host.sizingOptions = []
+        window.contentView = host
         return window
     }
 
@@ -234,7 +267,9 @@ struct MenuBarExpansionLayout {
         }
         let layout = MenuBarExpansionLayout(screen: display.frame, visible: available,
                                             barHeight: display.barHeight, anchorX: placement.x,
-                                            itemCount: state.entries.count, hasNotice: state.notice != nil)
+                                            itemCount: state.entries.count, hasNotice: state.notice != nil,
+                                            monitor: state.monitor?.height ?? 0)
+        state.monitorHeight = layout.monitorHeight
         state.columns = layout.columns
         panel.setFrame(layout.frame, display: true)
     }
@@ -247,7 +282,7 @@ struct MenuBarExpansionLayout {
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: clicks.union(.keyDown)) { [weak self] event in
             if event.type == .keyDown {
                 if self?.panel?.isVisible == true && event.keyCode == 53 {
-                    self?.close()
+                    if self?.state.monitor?.closeDetail() != true { self?.close() }
                     return nil
                 }
             } else {
@@ -260,6 +295,7 @@ struct MenuBarExpansionLayout {
     private func dismissIfOutside(_ event: NSEvent) {
         guard let panel, panel.isVisible, let placement else { return }
         let point = event.cgEvent.map { placement.display.appKitPoint($0.location) } ?? NSEvent.mouseLocation
+        if panel.childWindows?.contains(where: { $0.isVisible && $0.frame.contains(point) }) == true { return }
         if !panel.frame.contains(point) && placement.statusItemArea?.contains(point) != true {
             close()
         }
@@ -335,17 +371,7 @@ private final class MenuBarPanelWindow: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-private struct MenuBarPanelEntry: Identifiable {
-    private static let systemSymbols = [
-        "battery": "battery.75percent", "wifi": "wifi", "clock": "clock", "bluetooth": "dot.radiowaves.left.and.right",
-        "sound": "speaker.wave.2", "display": "display", "displays": "display", "controlcenter": "switch.2",
-        "focusmode": "moon", "timemachine": "clock.arrow.circlepath", "airplay": "rectangle.on.rectangle",
-        "audiovideo": "video.fill", "airdrop": "airdrop", "spotlight": "magnifyingglass",
-        "nowplaying": "play.circle", "musicrecognition": "shazam.logo", "vpn": "network.badge.shield.half.filled",
-        "keyboardbrightness": "light.max", "screenmirroring": "rectangle.on.rectangle",
-        "user": "person.crop.circle", "textinput": "keyboard", "accessibility": "accessibility"
-    ]
-
+struct MenuBarPanelEntry: Identifiable {
     let id: Int
     let item: MenuBarItem
     let hidden: Bool
@@ -357,42 +383,34 @@ private struct MenuBarPanelEntry: Identifiable {
         self.id = id
         self.item = item
         self.hidden = hidden
-        let owner = app?.localizedName ?? "状态栏图标"
-        let identifier = item.identifier ?? ""
-        let key = String(identifier.split(separator: ".").last ?? "").lowercased()
-        let system = identifier.lowercased().hasPrefix("com.apple.menuextra.")
-        let input = app?.bundleURL?.path.contains("/Input Methods/") == true || owner.contains("拼音") || owner == "TextInputMenuAgent"
-        let search = item.title == "搜索" || item.title == "Spotlight"
-        let shortNames = ["wifi": "Wi-Fi", "audiovideo": "音视频", "battery": "电池", "controlcenter": "控制中心"]
-        let name = owner == "TextInputMenuAgent" ? "输入法" : owner
-        let fallback = ordinal.map { name + " · " + String($0) } ?? name
-        title = system ? shortNames[key] ?? item.title ?? fallback : item.title ?? fallback
-        help = system || owner == title ? item.title ?? title : "\(owner) · \(title)"
-        let symbol = input ? "keyboard" : search ? "magnifyingglass" : (system ? Self.systemSymbols[key] : nil)
+        let owner = app?.localizedName ?? item.title ?? "应用"
+        title = ordinal.map { item.title ?? "\(owner) · \($0)" } ?? owner
+        help = item.title.flatMap { $0 == owner ? nil : "\(owner) · \($0)" } ?? title
         let source = item.iconData.flatMap { NSImage(data: $0) }
-        let native = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
-        icon = source ?? native ?? app?.icon ?? NSImage(systemSymbolName: "app.dashed", accessibilityDescription: nil) ?? NSImage()
+        icon = source ?? app?.icon ?? NSImage(systemSymbolName: "app.dashed", accessibilityDescription: nil) ?? NSImage()
     }
 }
 
-@MainActor private final class MenuBarPanelState: ObservableObject {
+@MainActor final class MenuBarPanelState: ObservableObject {
     enum Phase {
         case loading, permission, items([MenuBarPanelEntry])
     }
 
+    @Published var monitor: MenuBarMonitorSection?
+    @Published var monitorHeight: CGFloat = 0
     @Published var phase: Phase = .loading
     @Published var notice: String?
     @Published var columns = 1
-    @Published var scope = MenuBarScope.all
+    @Published var scope = MenuBarScope.hidden
     @Published var displayName = ""
 
     var entries: [MenuBarPanelEntry] {
-        guard case .items(let entries) = phase else { return [] }
+        guard case .items(let entries) = phase, entries.contains(where: \.hidden) else { return [] }
         return scope == .all ? entries : entries.filter(\.hidden)
     }
 }
 
-private struct MenuBarExpansionView: View {
+struct MenuBarExpansionView: View {
     @ObservedObject var state: MenuBarPanelState
     @Environment(\.colorScheme) private var scheme
     let select: (MenuBarPanelEntry) -> Void
@@ -400,84 +418,156 @@ private struct MenuBarExpansionView: View {
     let changeScope: (MenuBarScope) -> Void
     let requestAccess: () -> Void
     let workbench: () -> Void
+    private var ink: MenuBarPalette { MenuBarPalette(scheme) }
 
     var body: some View {
+        let entries = state.entries
+        let monitorFirst = state.monitor.map { $0.first || entries.isEmpty } ?? false
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "menubar.rectangle").workbenchSecondaryText().accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(MenuBarLabels.feature).font(.system(size: 14, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                    Text(state.displayName).font(.caption).workbenchSecondaryText().lineLimit(1)
-                }
-                Spacer()
-                if case .items = state.phase {
-                    Picker("图标显示范围", selection: Binding(get: { state.scope }, set: changeScope)) {
-                    Text("隐藏").tag(MenuBarScope.hidden)
-                        Text("全部").tag(MenuBarScope.all)
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 125)
+            HStack(spacing: 12) {
+                if monitorFirst, let monitor = state.monitor {
+                    monitor.header
+                } else if !entries.isEmpty {
+                    applicationHeader(count: entries.count)
+                } else {
+                    compactHeader
                 }
                 Button(action: workbench) {
                     Label("工作台", systemImage: "arrow.up.right.square")
-                }.workbenchGlassButton().font(.callout)
-            }.padding(.horizontal, 15).frame(height: 44)
-            Divider().padding(.horizontal, 12)
-            if let notice = state.notice {
-                Text(notice).font(.caption).workbenchSecondaryText().lineLimit(1)
-                    .frame(maxWidth: .infinity, minHeight: 29, alignment: .leading).padding(.horizontal, 15)
-            }
-            switch state.phase {
-            case .loading:
-                HStack(spacing: 9) {
-                    ProgressView().controlSize(.small)
-                    Text("正在读取菜单栏…").workbenchSecondaryText()
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .permission:
-                VStack(spacing: 8) {
-                    Text("开启辅助功能后，可在这里打开菜单栏图标。").workbenchSecondaryText()
-                    Button("授权辅助功能", action: requestAccess).workbenchGlassButton(prominent: true)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .items:
-                let items = state.entries
-                if items.isEmpty {
-                    Text(state.scope == .hidden ? "这块屏幕上未发现被挡住或挤出的图标。" : "当前未找到可操作的菜单栏图标。")
-                        .workbenchSecondaryText()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ScrollView {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: state.columns), spacing: 5) {
-                            ForEach(items) { item in
-                                MenuBarExpansionTile(
-                                    entry: item,
-                                    action: { select(item) },
-                                    secondaryAction: { secondarySelect(item) }
-                                )
-                            }
-                        }.padding(9)
-                    }
+                        .font(.callout.weight(.medium))
+                        .padding(.horizontal, 10).frame(height: 27)
+                        .background(ink.text.opacity(0.075), in: Capsule())
                 }
+                .buttonStyle(WorkbenchPress()).fixedSize()
+                .accessibilityIdentifier("menu.workbench")
+            }
+            .padding(.horizontal, 14).frame(height: 42)
+            if let notice = state.notice {
+                Text(notice).font(.caption).foregroundStyle(ink.muted).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading).frame(height: 29).padding(.horizontal, 14)
+            }
+            if monitorFirst, let monitor = state.monitor { monitorBody(monitor) }
+            if !entries.isEmpty {
+                if monitorFirst {
+                    applicationHeader(count: entries.count).padding(.horizontal, 14).frame(height: 42)
+                }
+                applications(entries)
+            }
+            if !monitorFirst, let monitor = state.monitor {
+                monitor.header.padding(.horizontal, 14).frame(height: 42)
+                monitorBody(monitor)
             }
         }
         .font(.callout)
-        .tint(WorkbenchColors.controlTint(for: scheme))
-        .modifier(WorkbenchSurface(radius: 20, prominence: .floating))
-        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .foregroundStyle(ink.text)
+        .background(MenuBarBackdrop())
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(ink.text.opacity(0.16), lineWidth: 0.8).allowsHitTesting(false)
+        }
+    }
+
+    /// When neither section has content, keep only the workbench entry and any
+    /// needed access action. Never reserve a row for an empty application list.
+    private var compactHeader: some View {
+        HStack(spacing: 8) {
+            Text("QuintBar").font(.headline)
+            Spacer(minLength: 0)
+            switch state.phase {
+            case .loading: ProgressView().controlSize(.small).accessibilityLabel("正在读取菜单栏")
+            case .permission:
+                Button("授权辅助功能", action: requestAccess).buttonStyle(.plain).foregroundStyle(ink.blue)
+            case .items: EmptyView()
+            }
+        }
+    }
+
+    @ViewBuilder private func monitorBody(_ monitor: MenuBarMonitorSection) -> some View {
+        if !monitor.collapsed && state.monitorHeight > 42 {
+            Group {
+                if state.monitorHeight < monitor.height {
+                    ScrollView { monitor.content }
+                } else {
+                    monitor.content
+                }
+            }.frame(height: state.monitorHeight - 42)
+        }
+    }
+
+    private func applicationHeader(count: Int) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: "menubar.rectangle").foregroundStyle(ink.blue).accessibilityHidden(true)
+            Text("状态栏应用").font(.headline).fixedSize().accessibilityAddTraits(.isHeader)
+            Text("\(count)").font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(ink.muted).padding(.horizontal, 6).padding(.vertical, 2)
+                .background(ink.text.opacity(0.08), in: Capsule())
+            Text(state.displayName).font(.caption).foregroundStyle(ink.muted).lineLimit(1)
+                .truncationMode(.middle).layoutPriority(-1)
+            Spacer(minLength: 0)
+            HStack(spacing: 2) {
+                ForEach(MenuBarScope.allCases, id: \.self) { scope in
+                    let selected = scope == state.scope
+                    Button { changeScope(scope) } label: {
+                        Text(scope == .hidden ? "被遮挡" : "全部")
+                            .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? ink.blue : ink.muted)
+                            .frame(width: 50, height: 23)
+                            .background(selected ? ink.blue.opacity(0.16) : Color.clear, in: Capsule())
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(scope.title)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }.padding(2).background(ink.text.opacity(0.05), in: Capsule())
+        }.frame(maxWidth: .infinity)
+    }
+
+    private func applications(_ entries: [MenuBarPanelEntry]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let inline = MenuBarExpansionLayout.inlineApps(count: entries.count, columns: state.columns)
+        let columns = min(entries.count, state.columns)
+        return ScrollView {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: columns), spacing: 5) {
+                ForEach(entries) { item in
+                    MenuBarExpansionTile(entry: item, inline: inline, action: { select(item) }, secondaryAction: { secondarySelect(item) })
+                }
+            }.padding(.horizontal, 7).padding(.vertical, 9)
+        }
+        .background {
+            shape.fill(ink.glass.opacity(0.62))
+            shape.fill(LinearGradient(colors: [ink.blue.opacity(0.065), ink.aqua.opacity(0.025), ink.purple.opacity(0.055)],
+                                      startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(ink.text.opacity(0.085), lineWidth: 0.7).allowsHitTesting(false) }
+        .padding(.horizontal, 14).padding(.bottom, 9)
+        .accessibilityIdentifier("menu.applications")
     }
 }
 
 private struct MenuBarExpansionTile: View {
     let entry: MenuBarPanelEntry
+    let inline: Bool
     let action: () -> Void
     let secondaryAction: () -> Void
     @State private var hovered = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        VStack(spacing: 4) {
-            Image(nsImage: entry.icon).resizable().scaledToFit().frame(width: 25, height: 25)
+        let ink = MenuBarPalette(scheme)
+        let layout = inline ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 5))
+        layout {
+            Image(nsImage: entry.icon).resizable().scaledToFit().frame(width: 29, height: 29)
                 .accessibilityHidden(true)
-            Text(entry.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
+            Text(entry.title).font(.system(size: inline ? 12 : 11, weight: .medium)).lineLimit(1).truncationMode(.middle)
         }
-        .frame(maxWidth: .infinity).frame(height: 59)
-        .background(.primary.opacity(hovered ? 0.12 : 0.055), in: RoundedRectangle(cornerRadius: 8))
+        .frame(maxWidth: .infinity).frame(height: inline ? 42 : 59)
+        .foregroundStyle(hovered ? ink.blue : ink.text)
+        .background(ink.blue.opacity(hovered ? 0.13 : 0), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .animation(reduce ? nil : .easeOut(duration: 0.13), value: hovered)
         .contentShape(Rectangle())
         .overlay {
             MenuBarTileClickOverlay(
@@ -517,7 +607,7 @@ private struct MenuBarTileClickOverlay: NSViewRepresentable {
     }
 }
 
-private final class MenuBarTileClickNSView: NSView {
+final class MenuBarTileClickNSView: NSView {
     var onPrimary: (() -> Void)?
     var onSecondary: (() -> Void)?
     var onHover: ((Bool) -> Void)?

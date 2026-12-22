@@ -84,10 +84,8 @@ bool fan_write(io_connect_t c, const FanKey *key, double value) {
 }
 
 #include <sys/sysctl.h>
-bool fan_find_die_sensors(io_connect_t c, DieSensors *sensors) {
+static bool find_die_sensors(io_connect_t c, DieSensors *sensors, bool forControl) {
     *sensors = (DieSensors){0};
-    char model[64] = {0}; size_t length = sizeof(model);
-    if (sysctlbyname("hw.model", model, &length, NULL, 0) || strcmp(model, "Mac17,7")) return false;
     FanKey total = {0};
     if (!fan_key(c, "#KEY", &total) || total.size != 4) return false;
     Message query = {.code = code("#KEY"), .operation = 5, .size = 4}, reply;
@@ -104,14 +102,31 @@ bool fan_find_die_sensors(io_connect_t c, DieSensors *sensors) {
         FanKey sensor;
         if (!fan_key(c, key, &sensor) || sensor.type != code("flt ") || sensor.size != 4) continue;
         double value;
-        if (!fan_read(c, &sensor, &value)) return false;
+        if (!fan_read(c, &sensor, &value)) {
+            if (forControl) return false;
+            continue;
+        }
         if (value < 5 || value > 125) continue;
         if (sensors->count == 256) return false;
         sensors->keys[sensors->count++] = sensor;
         if (key[1] == 'p') cpu = true; else gpu = true;
     }
-    return cpu && gpu;
+    return forControl ? (cpu && gpu) : (cpu || gpu);
 }
+
+// Display surviving read-only measurements even if only one sensor family is exposed.
+bool fan_find_monitor_sensors(io_connect_t c, DieSensors *sensors) {
+    return find_die_sensors(c, sensors, false);
+}
+
+// The control safety gate still requires the verified board and both sensor families.
+bool fan_find_die_sensors(io_connect_t c, DieSensors *sensors) {
+    *sensors = (DieSensors){0};
+    char model[64] = {0}; size_t length = sizeof(model);
+    if (sysctlbyname("hw.model", model, &length, NULL, 0) || strcmp(model, "Mac17,7")) return false;
+    return find_die_sensors(c, sensors, true);
+}
+
 double fan_hottest_die(io_connect_t c, const DieSensors *sensors) {
     double hottest = -1;
     for (int i = 0; i < sensors->count; i++) {

@@ -59,7 +59,7 @@ if [[ -d "$finder_ext" ]]; then
 fi
 
 # 5. Sign main QuintBar.app last (sealing updated Info.plist with final QuintBarFanSHA256)
-sign_item "$app_path"
+sign_item "$app_path" --entitlements "$root/App/QuintBar.entitlements"
 codesign --verify --deep --strict "$app_path"
 
 # 6. Create submission ZIP, notarize, staple, and re-archive stapled app

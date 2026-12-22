@@ -14,7 +14,7 @@ struct SelectionPracticeView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text("划词试用").font(.headline)
-                Text("划选几个字，点浮层复制").font(.caption).foregroundStyle(.secondary)
+                Text("划选几个字，试用已勾选的操作").font(.caption).foregroundStyle(.secondary)
                 Spacer(minLength: 4)
                 if !destination.isEmpty {
                     Button("清空", action: { destination = "" })

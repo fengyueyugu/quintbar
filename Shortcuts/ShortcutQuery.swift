@@ -8,7 +8,7 @@ struct ShortcutQuery {
     var lookup: ShortcutChord? { recording ? nil : chord }
 
     init(seed: ShortcutChord?) {
-        chord = seed ?? ShortcutChord(keyCode:0,modifiers:.control)
+        chord = seed
     }
 
     mutating func recordingChanged(_ active: Bool) {

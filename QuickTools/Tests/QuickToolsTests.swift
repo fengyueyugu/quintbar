@@ -1,0 +1,160 @@
+import AppKit
+
+@main @MainActor enum QuickToolsTests {
+    static func check(_ condition: Bool, _ message: String, line: UInt = #line) {
+        guard condition else { fatalError("QuickTools L\(line): " + message) }
+    }
+
+    static func wait(_ predicate: @MainActor () -> Bool, line: UInt = #line) async throws {
+        for _ in 0..<500 {
+            if predicate() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        fatalError("QuickTools L\(line): timeout")
+    }
+
+    static let fm = FileManager.default
+    static let root = URL(fileURLWithPath: QuickFileIndex.physicalPath(fm.temporaryDirectory.path)!, isDirectory: true)
+        .appendingPathComponent("QuintBar-quick-tools-\(UUID().uuidString)", isDirectory: true)
+    static let workspace = root.appendingPathComponent("workspace", isDirectory: true)
+    static let project = workspace.appendingPathComponent("quintbar", isDirectory: true)
+    static let files = root.appendingPathComponent("files", isDirectory: true)
+    static let document = files.appendingPathComponent("QuintBar 使用说明.txt")
+    static let cache = root.appendingPathComponent("cache", isDirectory: true)
+    static let domain = "local.quintbar.tests.quick-tools." + UUID().uuidString
+    static let defaults = UserDefaults(suiteName: domain)!
+
+    static func main() async throws {
+        defer {
+            defaults.removePersistentDomain(forName: domain)
+            try? fm.removeItem(at: root)
+        }
+        try fm.createDirectory(at: project.appendingPathComponent("nested"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: files, withIntermediateDirectories: true)
+        try Data("QuintBar\n快速预览测试。".utf8).write(to: document)
+        try searches()
+        try commands()
+        try prefixUpgrade()
+        try fileTerms()
+        try await indexing()
+        if CommandLine.arguments.contains("--events") { try await fileEvents() }
+        if CommandLine.arguments.contains("--ui") { try await interaction() }
+        if CommandLine.arguments.contains("--catalog") { try await localCatalog() }
+        print("PASS 快捷工具")
+    }
+
+    static func localCatalog() async throws {
+        let start = Date()
+        let apps = await Task.detached { QuickCatalog.applications(standardOnly: true) }.value
+        let fast = Int(-start.timeIntervalSinceNow * 1000)
+        let all = await Task.detached { QuickCatalog.applications(standardOnly: false) }.value
+        let elapsed = Int(-start.timeIntervalSinceNow * 1000)
+        let projects = try QuickCatalog.projects(in: QuickCatalog.workspace)
+        let prefs = QuickPreferences()
+        func lookup(_ input: String) -> [QuickResult] {
+            QuickSearch.results(QuickQuery(input, preferences: prefs), preferences: prefs,
+                                applications: all, projects: projects)
+        }
+        check(apps.contains { $0.url.lastPathComponent == "TextEdit.app" }, "标准应用目录")
+        check(lookup("Finder").contains { $0.iconURL?.lastPathComponent == "Finder.app" }, "Finder")
+        let checkout = QuickCatalog.workspace.appendingPathComponent("quintbar", isDirectory: true)
+        if fm.fileExists(atPath: checkout.path) {
+            check(lookup("quintbar").first?.operation == .project(checkout), "本机同名项目优先")
+        }
+        print("PASS 本机只读发现 · 标准目录 \(apps.count) 个应用（\(fast) ms）· 补充后 \(all.count) 个（共 \(elapsed) ms）")
+    }
+
+    static func searches() throws {
+        var prefs = QuickPreferences()
+        func query(_ text: String) -> QuickQuery { QuickQuery(text, preferences: prefs) }
+        check(query("   ").empty, "空输入无操作")
+        check(query(" \\ 计划").term == "计划" && query("\\").scope == .files, "去除文件前缀及首尾空格")
+        check(query("quintbar").scope == .general && query("\\file").searchesFiles, "默认搜索范围")
+        check(query("＼报告").term == "报告" && query("＼报告").scope == .files, "中文输入法全角反斜杠")
+        check(query("·file").scope == .general, "默认不再用间隔号")
+        let projects = try QuickCatalog.projects(in: workspace)
+        check(projects == [project], "只取一级目录")
+        check(!QuickCatalog.isLaunchableLocation(URL(fileURLWithPath: "/System/Library/CoreServices/loginwindow.app")),
+              "不显示内部系统进程")
+        check(QuickCatalog.isLaunchableLocation(URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")),
+              "保留 Finder")
+        let appURL = URL(fileURLWithPath: "/Applications/QuintBar.app")
+        let apps = [QuickApplication(name: "QuintBar", url: appURL),
+                    QuickApplication(name: "活动监视器", url: URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app"))]
+        func lookup(_ term: String) -> [QuickResult] {
+            QuickSearch.results(query(term), preferences: prefs, applications: apps, projects: projects, files: [document])
+        }
+        check(lookup("QuintBar").map(\.operation) == [.project(project), .launch(appURL)], "同名精确项目优先")
+        check(lookup("quintbar")[0].operation.space == .terminal(project), "项目空格打开终端")
+        check(lookup("quintbar")[1].operation.space == nil, "应用名称可输入空格")
+        for term in ["监视", "monitor", "AM", "ＡＣＴＩＶＩＴＹ"] {
+            check(lookup(term).contains { $0.title == "活动监视器" }, "本地化、英文名、首字母和全角")
+        }
+        prefs.folders = [files.path]
+        check(lookup("\\quint").map(\.operation) == [.reveal(document)], "文件结果隔离")
+        check(lookup("\\")[0].operation.space == .preview(document), "选中文件后空格预览")
+        check(lookup("\\")[0].operation.menu.map(\.operation) == [.open(document), .preview(document), .reveal(document), .copyPath(document)], "文件菜单")
+        prefs.projectMode = .custom
+        prefs.projectPrefix = "!!"
+        prefs.filePrefix = "!"
+        check(lookup("!说明 quint txt").map(\.operation) == [.reveal(document)], "自定义前缀下的多词和类型")
+        check(query("!!qu").scope == .projects && query("!qu").scope == .files, "重叠前缀用最长匹配")
+        check(lookup("quintbar").map(\.operation) == [.launch(appURL)], "独立前缀不会挤占应用结果")
+        prefs.projectMode = .shared
+        check(lookup("!quintbar").map(\.operation) == [.project(project), .reveal(document)], "共享前缀保留两种动作")
+        prefs.filePrefix = "~"
+        check(query("~x").scope == .shared, "共享模式跟随文件前缀")
+        prefs.projectMode = .custom
+        prefs.projectPrefix = "~"
+        check(query("~x").scope == .shared, "手动同前缀也可合并")
+        prefs.filePrefix = ""
+        check(prefs.validationIssue() != nil, "拒绝空前缀")
+        print("PASS 应用、项目、前缀、排序、默认动作与右键菜单")
+    }
+
+    static func commands() throws {
+        var prefs = QuickPreferences()
+        let app = QuickRunningApp(pid: 999_998, bundleID: "fixture", launched: nil, name: "Example",
+                                  url: URL(fileURLWithPath: "/Applications/Example.app"), hidden: false)
+        let finder = QuickRunningApp(pid: 999_997, bundleID: "com.apple.finder", launched: nil, name: "Finder",
+                                     url: URL(fileURLWithPath: "/Finder.app"), hidden: false)
+        func disk(_ name: String, local: Bool = true, internalDisk: Bool = false) -> QuickVolume {
+            QuickVolume(url: URL(fileURLWithPath: "/Volumes/" + name, isDirectory: true), name: name,
+                        identifier: "fixture", local: local, removable: true, internalDisk: internalDisk)
+        }
+        let allowed = disk("USB")
+        func lookup(_ keyword: String) -> [QuickResult] {
+            QuickSearch.results(QuickQuery(keyword, preferences: prefs), preferences: prefs, running: [finder, app],
+                                volumes: [allowed, disk("Macintosh HD"), disk("2025-01-02-a.backup")])
+        }
+        let expected = "screensaver trash emptytrash logout sleep sleepdisplays lock restart shutdown hide quit forcequit quitall volup voldown mute eject ejectall"
+        check(QuickCommand.allCases.map(\.rawValue) == expected.components(separatedBy: " "), "18 条系统指令清单")
+        for command in QuickCommand.allCases {
+            let word = prefs.keyword(command)
+            check(lookup(word).first?.operation.command == command, word + " 按关键词匹配")
+            prefs.disabled.insert(command)
+            check(!lookup(word).contains { $0.operation.command == command }, word + " 禁用")
+            prefs.disabled.remove(command)
+            if let script = command.script {
+                var error: NSDictionary?
+                let compiled = NSAppleScript(source: script)?.compileAndReturnError(&error)
+                check(compiled == true, "编译固定脚本 \(word) \(String(describing: error))")
+            }
+        }
+        check(lookup("quit").map(\.operation) == [.running(.quit, [app])], "普通退出不含 Finder")
+        check(lookup("hide ex").map(\.operation) == [.running(.hide, [app])], "按名称筛选隐藏目标")
+        check(lookup("forcequit finder").isEmpty, "不强退 Finder")
+        check(lookup("eject").map(\.operation) == [.eject(.eject, [allowed])], "磁盘排除项、模式通配符")
+        check(!disk("SSD", internalDisk: true).matches(prefs), "排除内置盘")
+        prefs.ejectScope = .network
+        check(!allowed.matches(prefs) && disk("Share", local: false).matches(prefs), "网络卷范围")
+        for command in [QuickCommand.emptyTrash, .logout, .forceQuit, .quitAll, .restart, .shutdown, .ejectAll] {
+            check(prefs.confirms(command), "有影响的操作默认确认")
+        }
+        prefs.keywords["lock"] = "safe"
+        check(lookup("safe").first?.operation == .system(.lock) && lookup("lock").isEmpty, "修改关键词")
+        prefs.keywords["sleep"] = "SAFE"
+        check(prefs.validationIssue() != nil, "关键词不能重复")
+        print("PASS 18 条系统指令、开关、改名、确认、目标过滤和脚本编译（未执行）")
+    }
+}

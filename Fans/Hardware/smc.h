@@ -26,5 +26,6 @@ bool fan_write(io_connect_t connection, const FanKey *key, double value);
 
 // Optional board-specific guard for custom RPM. Unknown boards use maximum boost.
 typedef struct { FanKey keys[256]; int count; } DieSensors;
+bool fan_find_monitor_sensors(io_connect_t connection, DieSensors *sensors);
 bool fan_find_die_sensors(io_connect_t connection, DieSensors *sensors);
 double fan_hottest_die(io_connect_t connection, const DieSensors *sensors);

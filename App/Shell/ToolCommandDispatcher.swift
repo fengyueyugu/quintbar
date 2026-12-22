@@ -86,7 +86,7 @@ final class ToolCommandDispatcher {
             return onShowFrontAppShortcuts?() ?? .blocked("快捷键速查模块尚未就绪。")
         case .toggleMenuBar:
             return onToggleMenuBar?() ?? .blocked("菜单栏面板尚未就绪。")
-        case .captureArea, .scrollCapture, .toggleRecording, .openShelf, .quickActions:
+        case .captureArea, .scrollCapture, .toggleRecording, .openShelf, .quickActions, .quickTools:
             return onQuickTool?(command.kind) ?? .blocked("工具尚未就绪。")
         }
     }

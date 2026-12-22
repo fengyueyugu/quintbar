@@ -18,6 +18,7 @@ source_label="离线源码包"
 if [[ -f VERSION ]]; then
     version="$(cat VERSION)"
     offset=0
+    minimum_minor=1
     if "$checkout"; then
         if git rev-parse --verify HEAD >/dev/null 2>&1; then
             [[ "$(git rev-parse --is-shallow-repository)" == false ]] || fail '浅克隆缺少历史，请先执行 git fetch --unshallow。'
@@ -37,6 +38,9 @@ if [[ -f VERSION ]]; then
     elif [[ -f SOURCE_VERSION ]]; then
         version="$(cat SOURCE_VERSION)"
         source_label="GitHub Release 源码包"
+        # Official archives follow the Swift and Python updater floor.
+        # Historical Git checkouts can still build the local 0.1 series.
+        minimum_minor=2
     elif [[ -r Scripts/archive-ref ]]; then
         ref=$(head -1 Scripts/archive-ref)
         # A previous series' last tag cannot identify a snapshot after a VERSION reset.
@@ -58,7 +62,7 @@ if [[ -f VERSION ]]; then
     major=${BASH_REMATCH[1]}
     minor=${BASH_REMATCH[2]}
     patch=$((BASH_REMATCH[3] + offset))
-    (( major > 0 || minor >= 1 )) || fail 'VERSION 或 SOURCE_VERSION 格式无效。'
+    (( major > 0 || minor >= minimum_minor )) || fail 'VERSION 或 SOURCE_VERSION 格式无效。'
     (( patch < 10000 )) || fail '当前版本序列已用完，请更新版本基线。'
     version="$major.$minor.$patch"
     build=$(((major * 10000 + minor) * 10000 + patch))

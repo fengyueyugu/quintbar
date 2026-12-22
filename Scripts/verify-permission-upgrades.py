@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise LaunchServices/TCC continuity using actual QuintBar releases at one isolated path."""
 import json
+import os
 import pathlib
 import plistlib
 import re
@@ -10,7 +11,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 REGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-installed = pathlib.Path.home() / "Applications/QuintBar.app"
+installed = pathlib.Path(os.environ.get("QUINTBAR_INSTALL_ROOT", pathlib.Path.home() / "Applications")) / "QuintBar.app"
 
 
 def run(*args):

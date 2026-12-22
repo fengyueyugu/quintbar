@@ -79,7 +79,7 @@ final class SelectionCompatibility: ObservableObject {
     func start(_ surface: SelectionSurface) {
         guard active == nil else { return }
         guard prefs.bool(forKey: "selection.enabled"), AXIsProcessTrusted() else {
-            message = "先启用划词复制并允许辅助功能，再开始验证。"; return
+            message = "先启用屏幕划词并允许辅助功能，再开始验证。"; return
         }
         guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: surface.bundleID) else {
             message = "这台 Mac 上未找到 \(surface.title)。"; return
@@ -172,7 +172,7 @@ struct SelectionCompatibilityView: View {
                 Divider()
                 if let run = check.active {
                     Text("\(run.surface.title) · 已识别 \(run.seen.count)/20 · 复制匹配 \(run.copied.count)/20 · 复核失败 \(run.copyRejections)").monospacedDigit()
-                    Text("在测试文档中选中一个完整编号，点「验证复制」。验证板会检查复制结果。记录或放弃本轮后，即可恢复日常划词复制。")
+                    Text("在测试文档中选中一个完整编号，点「验证复制」。验证板会检查复制结果。记录或放弃本轮后，即可恢复屏幕划词。")
                         .font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Button("记录本轮结果") { check.finish() }

@@ -53,20 +53,6 @@ enum QuintBarAppKitCompat {
         #endif
     }
 
-    /// Applies `.glass` bezel styling on macOS 26+ SDK/runtime when Reduce Transparency is off,
-    /// falling back to borderless styling on older macOS / SDKs.
-    @MainActor
-    static func applySelectionButtonBezel(to button: NSButton, reduceTransparency: Bool) {
-        #if QUINTBAR_SDK_MACOS_26 || (!QUINTBAR_SDK_EXPLICIT && compiler(>=6.2))
-        if #available(macOS 26.0, *), !reduceTransparency {
-            button.bezelStyle = .glass
-            button.isBordered = true
-            return
-        }
-        #endif
-        button.isBordered = false
-    }
-
     /// Creates a floating card backdrop surface:
     /// - Reduce Transparency -> opaque `NSBox`
     /// - macOS 26+ SDK & runtime -> `NSGlassEffectView`
@@ -181,7 +167,7 @@ enum QuintBarMenuSurface: String, CaseIterable, Identifiable, Sendable {
         case .capturePin: return "钉图浮窗右键菜单"
         case .shelf: return "暂存架右键菜单"
         case .windowGather: return "窗口汇聚与切换条菜单"
-        case .selection: return "划词复制规则菜单"
+        case .selection: return "屏幕划词规则菜单"
         }
     }
 

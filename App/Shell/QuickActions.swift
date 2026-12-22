@@ -24,6 +24,14 @@ struct QuickAction: Identifiable {
         var rows = all.filter { action in
             if needle.isEmpty || action.title.localizedCaseInsensitiveContains(needle) ||
                 action.id.localizedCaseInsensitiveContains(needle) { return true }
+            if action.id == "page.keyboard" {
+                return ["键盘映射", "按键映射", "改键", "简单修改", "复杂修改", "快捷输入", "输入文字", "互换 Option 与 Command", "Karabiner"]
+                    .contains { $0.localizedCaseInsensitiveContains(needle) }
+            }
+            if action.id == "command.quickTools" {
+                return ["搜应用", "搜文件", "搜项目", "系统指令", "Alfred"]
+                    .contains { $0.localizedCaseInsensitiveContains(needle) }
+            }
             // Retain the previous search terms without displaying the old name.
             if (action.id == "page.menuBar" || action.target == .menuBar) &&
                 "展开隐藏图标".localizedCaseInsensitiveContains(needle) { return true }
@@ -126,6 +134,7 @@ private struct QuickActionList: View {
             list.append(command(.showFrontAppShortcuts, title: (app.localizedName ?? "前台应用") + " 快捷键速查", icon: "command.square"))
         }
         list.append(QuickAction("shelf", "打开暂存架 · \(model.shelfCount) 项", "tray") { model.onOpenShelf?() })
+        list.append(command(.quickTools, title: "呼出快捷工具", icon: ToolPage.quickTools.icon))
         if !tool.busy {
             if tool.lastRegion != nil { list.append(command(.repeatCapture, title: "重复上次选区", icon: "arrow.counterclockwise")) }
             if state == .idle {
@@ -142,7 +151,7 @@ private struct QuickActionList: View {
         list.append(command(.toggleMenuBar, title: MenuBarLabels.feature, icon: "menubar.rectangle"))
         list.append(QuickAction("learn", "测试手势", "hand.tap", run: model.showTest))
         for page in ToolPage.allCases {
-            let label = page == .menuBar ? MenuBarLabels.options : "打开" + page.title
+            let label = page == .quickTools ? "快捷工具设置" : (page == .menuBar ? MenuBarLabels.options : "打开" + page.title)
             list.append(QuickAction("page." + page.rawValue, label, page.icon) { navigate(.builtin(page)) })
         }
         for item in model.plugins.enabled {

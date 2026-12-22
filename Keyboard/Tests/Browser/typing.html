@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuintBar · 网页输入验收</title>
+<style>
+  :root {color-scheme:light dark; font:15px/1.55 system-ui,sans-serif}
+  body {margin:40px auto; max-width:720px; padding:0 24px}
+  h1 {font-size:24px; margin-bottom:8px}
+  p {margin:0 0 22px}
+  section {border-top:1px solid #8886; padding:17px 0}
+  label {font-weight:600; display:block}
+  input,textarea,[contenteditable] {display:block; width:100%; border:1px solid #8888; border-radius:9px;
+    background:Field; color:FieldText; padding:9px; margin:7px 0; box-sizing:border-box; font:16px/1.4 ui-monospace,monospace;
+    min-height:42px; overflow-wrap:anywhere; -webkit-text-security:disc}
+  output {font-variant-numeric:tabular-nums; opacity:.8}
+  output.good {color:light-dark(#176944,#65d6a0); opacity:1; font-weight:600}
+  button {padding:6px 14px}
+</style>
+<h1>QuintBar · 网页输入验收</h1>
+<p>请先确认「键盘管理」显示<strong>试按中</strong>。逐个点击下方输入框，按一次已配置的触发键。请勿输入真实密码。页面仅检查固定样本，匹配后清空，不保存、不联网。</p>
+<section><label for="single">单行输入</label><input id="single" autocomplete="off" spellcheck="false"><output>等待输入</output></section>
+<section><label for="multi">多行输入</label><textarea id="multi" autocomplete="off" spellcheck="false"></textarea><output>等待输入</output></section>
+<section><label id="chat-label">聊天编辑器</label><div contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="chat-label" spellcheck="false"></div><output>等待输入</output></section>
+<section><label id="rich-label">富文本段落</label><div contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="rich-label" spellcheck="false"><p><br></p></div><output>等待输入</output></section>
+<button type="button" id="reset">重新测试</button>
+<script>
+  const sample = "QuintBar-Test";
+  for (const row of document.querySelectorAll("section")) {
+    const field = row.querySelector("input,textarea,[contenteditable]");
+    const output = row.querySelector("output");
+    const read = () => field.isContentEditable ? field.textContent : field.value;
+    const clear = () => { if (field.isContentEditable) field.textContent = ""; else field.value = ""; };
+    let keys = 0, inputs = 0, timer;
+    function reset() {
+      clearTimeout(timer);
+      keys = inputs = 0;
+      clear();
+      output.className = "";
+      output.textContent = "等待输入";
+    }
+    function verify() {
+      const exact = read() === sample;
+      const ok = exact && keys === sample.length && inputs === sample.length;
+      clear();
+      output.className = ok ? "good" : "";
+      output.textContent = (ok ? "通过" : (exact ? "文字正确，事件数有差异" : "未匹配固定样本")) +
+        " · 按键 " + keys + " 次 · 输入事件 " + inputs + " 次";
+      keys = inputs = 0;
+    }
+    function schedule() {
+      clearTimeout(timer);
+      timer = setTimeout(verify, 650);
+    }
+    field.addEventListener("keydown", () => { keys++; schedule(); });
+    field.addEventListener("input", () => { inputs++; schedule(); });
+    field.addEventListener("blur", () => { if (keys || inputs) { clearTimeout(timer); verify(); } });
+    document.getElementById("reset").addEventListener("click", reset);
+  }
+</script>
+</html>

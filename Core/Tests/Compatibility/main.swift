@@ -53,10 +53,6 @@ MainActor.assumeIsolated {
     let item = NSMenuItem(title: "动作", action: nil, keyEquivalent: "")
     QuintBarAppKitCompat.applyPreferredImageVisibility(to: item)
 
-    let button = NSButton(title: "复制", target: nil, action: nil)
-    QuintBarAppKitCompat.applySelectionButtonBezel(to: button, reduceTransparency: true)
-    check(!button.isBordered, "reduced transparency keeps borderless selection button")
-
     let surface = QuintBarAppKitCompat.makeSurfaceBackdrop(frame: NSRect(x: 0, y: 0, width: 200, height: 100), cornerRadius: 12)
     let content = NSView(frame: surface.bounds)
     QuintBarAppKitCompat.attachContent(content, toSurface: surface)

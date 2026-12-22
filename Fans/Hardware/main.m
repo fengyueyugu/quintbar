@@ -45,12 +45,13 @@ static int telemetry(bool stream) {
         strspn(model, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789,.-") != strlen(model))
         strlcpy(model, "unknown", sizeof(model));
     DieSensors die = {0};
-    bool hasSensors = fan_find_die_sensors(c, &die);
+    bool hasSensors = fan_find_monitor_sensors(c, &die);
     struct pollfd control = {.fd = STDIN_FILENO, .events = POLLIN};
     do {
         Fan fans[FAN_LIMIT];
         int n = fan_list(c, fans);
-        if (n < 0) { IOServiceClose(c); return fail("此设备未提供可识别的风扇数据"); }
+        if (n < 0 && !hasSensors) { IOServiceClose(c); return fail("此设备未提供可识别的风扇数据"); }
+        if (n < 0) n = 0; // A fanless machine can still report chip temperatures.
         printf("{\"model\":\"%s\",\"custom\":%s,\"fans\":[", model, customBoard() ? "true" : "false");
         for (int i = 0; i < n; i++) {
             Fan f = fans[i];
@@ -58,8 +59,20 @@ static int telemetry(bool stream) {
                 i ? "," : "", i, f.rpm, f.min, f.max, f.goal, f.mode_value,
                 (f.mode.flags & 0x40) && (f.target.flags & 0x40) ? "true" : "false");
         }
-        const double temperature = hasSensors ? fan_hottest_die(c, &die) : -1;
-        printf("],\"sensorCount\":%d,\"temperature\":", hasSensors ? die.count : 0);
+        // The read-only dashboard tolerates missing sensors. Control still uses
+        // fan_hottest_die, which fails closed if a monitored sensor disappears.
+        double temperature = -1, cpuTemperature = -1;
+        int valid = 0;
+        for (int i = 0; hasSensors && i < die.count; i++) {
+            double t;
+            if (!fan_read(c, &die.keys[i], &t) || t < 5 || t > 125) continue;
+            valid++;
+            if (t > temperature) temperature = t;
+            if (die.keys[i].name[1] == 'p' && t > cpuTemperature) cpuTemperature = t;
+        }
+        printf("],\"sensorCount\":%d,\"cpuTemperature\":", valid);
+        thermal_number(stdout, cpuTemperature);
+        printf(",\"temperature\":");
         thermal_number(stdout, temperature);
         puts("}"); fflush(stdout);
     } while (stream && poll(&control, 1, 2500) == 0);

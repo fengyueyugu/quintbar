@@ -38,6 +38,8 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
     private var changes: [CaptureMarkChange] = []
     private var undone: [CaptureMarkChange] = []
     private var anchor: CGPoint?
+    private var snapTargets: CaptureSnapTargets?
+    private(set) var snapPreview: CaptureSnapTargets.Target?
     private var resizeDrag: ResizeDrag?
     private var markDrag: MarkDrag?
     private var panels: [CaptureScreenPanel] = []
@@ -63,6 +65,9 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
     private var observations: [(NotificationCenter, NSObjectProtocol)] = []
     private var completion: CheckedContinuation<Void, Error>?
     private let surfaces: () -> [(NSScreen, CGRect)]
+    private let windowFrames: (CGFloat) async -> [CGRect]
+    private let scene: CaptureScene?
+    var menuTiles: [CaptureTile] { scene?.tiles ?? [] }
     private let snapshot: (CGRect) async throws -> CGImage
     private let onSelectRegion: ((CGRect) -> Void)?
     private let deliver: (CGImage, CaptureEditDocument, CaptureDestination) async throws -> Void
@@ -122,6 +127,8 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
     }
 
     init(surfaces: @escaping () -> [(NSScreen, CGRect)] = { NSScreen.screens.map { ($0, $0.frame) } },
+         windowFrames: @escaping (CGFloat) async -> [CGRect] = { await CaptureSnapTargets.visibleWindows(primaryTop: $0) },
+         scene: CaptureScene? = nil,
          initialSelection: CGRect? = nil,
          initialMessage: String? = nil,
          initialDocument: CaptureEditDocument? = nil,
@@ -132,7 +139,11 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
         try await CaptureRaster.capture($0, excludingApp: ProcessInfo.processInfo.processIdentifier)
     }, deliver: @escaping (CGImage, CaptureEditDocument, CaptureDestination) async throws -> Void) {
         self.surfaces = surfaces
-        self.snapshot = snapshot
+        self.windowFrames = windowFrames
+        self.scene = scene
+        if let scene, !scene.tiles.isEmpty {
+            self.snapshot = { rect in try await scene.capture(rect, live: snapshot) }
+        } else { self.snapshot = snapshot }
         self.onSelectRegion = onSelectRegion
         self.deliver = deliver
         self.initialSelection = initialSelection
@@ -144,9 +155,13 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
 
     func run() async throws {
         try Task.checkCancellation()
+        let windows: [CGRect]?
+        if initialSelection != nil { windows = nil }
+        else if let scene { windows = scene.windows }
+        else { windows = await snapWindows() }
+        try Task.checkCancellation()
         try await withCheckedThrowingContinuation { continuation in
             self.completion = continuation
-            let initial = NSEvent.mouseLocation
             // A background menu can open the picker before macOS grants app
             // activation. The panel must still receive Esc before the first click.
             let style: NSWindow.StyleMask = NSApp.isActive || editsPin
@@ -171,6 +186,8 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
                 panels.append(panel)
             }
             guard !panels.isEmpty else { finish(.failure(AreaCaptureError.displayChanged)); return }
+            let initial = NSEvent.mouseLocation
+            if let windows { startSnapping(windows, at: initial) }
             watch(.default, NSApplication.didChangeScreenParametersNotification) { [weak self] in
                 self?.finish(.failure(AreaCaptureError.displayChanged))
             }
@@ -197,6 +214,43 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
         }
     }
 
+    private func snapWindows() async -> [CGRect]? {
+        // The same canvas is also used for drag-only OCR, recording and scrolling.
+        guard !editsPin, !choosesScrollRegion, onSelectRegion == nil,
+              let top = NSScreen.screens.first?.frame.maxY else { return nil }
+        // A dismissed menu is no longer in WindowServer's list on reselect.
+        if let scene, !scene.tiles.isEmpty { return scene.windows }
+        return await windowFrames(top)
+    }
+
+    private func startSnapping(_ windows: [CGRect], at point: CGPoint) {
+        snapTargets = CaptureSnapTargets(screens: panels.map(\.frame), windows: windows, menus: scene?.menus ?? [])
+        snapPreview = snapTargets?.target(at: point)
+        updateSelectionOverlay()
+    }
+
+    func hoverSelection(at point: CGPoint) {
+        guard phase == .selecting, anchor == nil, let snapTargets else { return }
+        let target = snapTargets.target(at: point)
+        guard target != snapPreview else { return }
+        snapPreview = target
+        updateSelectionOverlay(animated: true)
+    }
+
+    private func updateSelectionOverlay(animated: Bool = false) {
+        let rect = snapPreview?.rect ?? selection
+        let hint: String
+        if let message { hint = message }
+        else if let snapPreview {
+            let isMenu = scene?.menus.contains(where: { $0.contains(snapPreview.rect) }) == true
+            let subject = snapPreview.isScreen ? "屏幕" : (isMenu ? "菜单" : "窗口")
+            hint = "单击选中\(subject)　·　拖动框选　·　Esc 取消"
+        } else { hint = "\(Int(rect.width)) × \(Int(rect.height)) pt" }
+        for panel in panels {
+            (panel.contentView as? RegionCanvas)?.showPreview(rect, hint: hint, animated: animated)
+        }
+    }
+
     private func watch(_ center: NotificationCenter, _ name: Notification.Name, _ action: @escaping () -> Void) {
         let token = center.addObserver(forName: name, object: nil, queue: .main) { _ in action() }
         observations.append((center, token))
@@ -217,6 +271,9 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
         clearToolbar()
         for panel in panels { panel.orderOut(nil); panel.contentView = nil; panel.close() }
         panels.removeAll()
+        snapTargets = nil
+        snapPreview = nil
+        anchor = nil
         image = nil
         resizeDrag = nil
         markDrag = nil
@@ -267,6 +324,12 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
         if phase == .selecting {
             anchor = p
             selection = .zero
+            if let snapTargets {
+                // Freeze the mouse-down target, even if the last move was coalesced.
+                snapPreview = snapTargets.target(at: p)
+                updateSelectionOverlay()
+                return
+            }
         } else if let corner = corner(at: p) {
             resizeDrag = ResizeDrag(region: selection, cursor: p, corner: corner)
             toolbar?.isHidden = true
@@ -330,8 +393,17 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
             let damage = (oldBounds ?? .null).union(newBounds ?? .null)
             if !damage.isNull { invalidate(displayRect(damage).insetBy(dx: -5, dy: -5)) }
         } else if phase == .selecting, let anchor {
-            selection = CaptureGeometry.rect(between: anchor, and: p).integral
-            refresh()
+            if snapPreview != nil {
+                // Ignore click jitter. After crossing the threshold, even dragging
+                // back to the origin must never commit the whole window.
+                guard max(abs(p.x - anchor.x), abs(p.y - anchor.y)) >= 3 else { return }
+                snapPreview = nil
+            }
+            let rect = CaptureGeometry.rect(between: anchor, and: p).integral
+            guard selection != rect else { return }
+            selection = rect
+            if snapTargets != nil { updateSelectionOverlay() }
+            else { refresh() }
         } else if phase == .editing, var mark = draft {
             let oldBounds = CaptureGeometry.rect(between: mark.start, and: mark.end)
             let destination = localPoint(p)
@@ -369,8 +441,17 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
         } else if phase == .selecting, anchor != nil {
             drag(p)
             anchor = nil
+            if let snapPreview { selection = snapPreview.rect }
             guard selection.width >= 3 && selection.height >= 3 else {
-                selection = .zero; refresh(); return
+                selection = .zero
+                hoverSelection(at: p)
+                if snapTargets == nil { refresh() }
+                return
+            }
+            if snapTargets != nil {
+                snapTargets = nil
+                snapPreview = nil
+                for panel in panels { (panel.contentView as? RegionCanvas)?.clearPreview() }
             }
             if let onSelectRegion {
                 let confirmed = selection
@@ -649,12 +730,22 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
     @objc private func reselect() {
         guard !editsPin, phase == .editing, resizeDrag == nil, !draggingMark else { return }
         finishText(commit: false)
+        phase = .fetching
+        snapshotTask = Task {
+            let windows = await snapWindows()
+            guard !Task.isCancelled, completion != nil else { return }
+            resetSelection(windows: windows)
+        }
+    }
+
+    private func resetSelection(windows: [CGRect]?) {
         clearToolbar()
         marks.removeAll(); changes.removeAll(); undone.removeAll(); draft = nil; image = nil; selection = .zero; message = nil
         selectedMark = nil
         imageRegion = .zero
         hoveredCorner = nil
         phase = .selecting
+        if let windows { startSnapping(windows, at: NSEvent.mouseLocation) }
         refresh()
     }
 

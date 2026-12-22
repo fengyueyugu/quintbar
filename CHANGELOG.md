@@ -2,6 +2,28 @@
 
 All notable changes to QuintBar are documented in this file.
 
+## [0.2.30](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.30) - 2026-12-22
+
+[对比 GitHub 上一次源码发布 v0.2.11](https://github.com/fengyueyugu/quintbar/compare/v0.2.11...v0.2.30) · [功能图解与安装说明](README.md)
+
+### 新增
+
+- [快捷工具](docs/designs/002-quick-tools.md)支持在工作台按 ⇧⌘K 搜索应用、文件、项目和 18 条系统指令。支持多关键词与文件类型过滤、Quick Look 预览、Finder 定位、iTerm 打开项目和高影响操作确认。
+- [键盘管理](docs/designs/001-keyboard-management.md)自动识别设备。可一键互换左右 Option 与 Command，按应用编排组合键、等待与文字。文字在本机钥匙串保管，界面仅显示脱敏预览，提供固定样本试按。
+- 系统监控可在菜单栏组合实时指标，展开查看 CPU、网络、内存、磁盘、温度与转速。点按卡片查看趋势、进程排行和可用的磁盘健康信息。支持自定义五个应用与文件夹入口和六项系统操作。
+
+### 改进
+
+- 状态栏按显示器过滤用户应用，补齐被挤出屏幕的图标，空清单自动收起。监控与应用区支持切换顺序、折叠和记忆状态。
+- 选区截图支持菜单、子菜单、弹窗、窗口和桌面。抓取菜单展开时的画面，默认保留 QuintBar 工作台和设置窗口，可在截取方式中切换。
+- 屏幕划词扩展为七项操作，支持按应用暂停或按住 ⌥ 触发。快捷键查询先展示本机 QuintBar 绑定，录入后按需查询外部占用。快捷键录入适配已生效的改键，手势可呼出快捷工具。
+- 监控和风扇页共用温度与转速采样，改进传感器读数缺失时的显示。临时保持亮屏与合盖不眠沿用电源保护设置。
+- 更新自动化权限说明、本机签名与覆盖安装检查。正式源码包和更新器统一按 0.2.0 及以上版本校验，保留旧 Git 历史的本地构建能力。
+
+---
+
+以下为早期开发记录，保留原版本编号。实际公开版本及其顺序以 [GitHub Releases](https://github.com/fengyueyugu/quintbar/releases) 为准。[查阅此前的完整发布说明](https://github.com/fengyueyugu/quintbar/blob/21d4a4a4b1a5c195c42cba43cff69ac6d93e7da3/docs/release/source-release-notes.md)
+
 ## [0.4.1] - 2026-12-16
 
 ### Added

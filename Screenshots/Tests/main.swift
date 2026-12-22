@@ -8,12 +8,15 @@ MainActor.assumeIsolated {
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let tool = ScreenshotTool(prefs: defaults)
+    precondition(!tool.hideWorkbench)
+    tool.hideWorkbench = true
     tool.mode = .window
     tool.format = "jpg"
     tool.delay = 5
     tool.shadow = false
     tool.clipboard = true
     let restored = ScreenshotTool(prefs: defaults)
+    precondition(restored.hideWorkbench)
     precondition(restored.mode == .window && restored.format == "jpg" && restored.delay == 5 && restored.clipboard)
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("QuintBar 截图 " + UUID().uuidString)
     try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -257,6 +260,105 @@ private func checkMarkup() throws {
 }
 try checkMarkup()
 
+private func checkSnapTargets() {
+    let primary = CGRect(x: 0, y: 0, width: 1200, height: 800)
+    let left = CGRect(x: -900, y: -100, width: 900, height: 600)
+    let above = CGRect(x: 0, y: 800, width: 900, height: 600)
+    let outer = CGRect(x: 60, y: 70, width: 940, height: 650)
+    let dialog = CGRect(x: 240, y: 360, width: 480, height: 220)
+    let behind = dialog.insetBy(dx: 60, dy: 40)
+    let split = CGRect(x: -220, y: 120, width: 260, height: 300)
+    let targets = CaptureSnapTargets(screens: [left, primary, above], windows: [dialog, outer, behind, split])
+    precondition(targets.target(at: .init(x: 420, y: 430)) == .init(rect: dialog, isScreen: false))
+    precondition(targets.target(at: .init(x: 720, y: 430))?.rect == outer)
+    precondition(targets.target(at: .init(x: 1100, y: 430)) == .init(rect: primary, isScreen: true))
+    precondition(targets.target(at: .init(x: -120, y: 240))?.rect == split.intersection(left))
+    precondition(targets.target(at: .init(x: 0, y: 240))?.rect == split.intersection(primary))
+    precondition(targets.target(at: .init(x: -800, y: -20))?.rect == left)
+    precondition(targets.target(at: .init(x: 50, y: 800))?.rect == primary)
+    precondition(targets.target(at: .init(x: 50, y: 1400))?.rect == above)
+    precondition(targets.target(at: .init(x: -500, y: 650)) == nil)
+    let fallback = CaptureSnapTargets(screens: [primary], windows: [])
+    precondition(fallback.target(at: .init(x: 80, y: 40)) == .init(rect: primary, isScreen: true))
+
+    func candidate(_ quartz: CGRect, pid: pid_t = 77, level: Int = 0, alpha: Double = 1, onScreen: Bool = true) -> CGRect? {
+        CaptureSnapTargets.windowRect([
+            kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: level, kCGWindowAlpha as String: alpha,
+            kCGWindowIsOnscreen as String: onScreen, kCGWindowBounds as String: quartz.dictionaryRepresentation
+        ], primaryTop: primary.maxY, excluding: 99)
+    }
+    let quartz = CGRect(x: -550, y: 480, width: 310, height: 270)
+    precondition(candidate(quartz) == CGRect(x: -550, y: 50, width: 310, height: 270))
+    precondition(candidate(CGRect(x: 120, y: -450, width: 310, height: 250), level: NSWindow.Level.modalPanel.rawValue)
+                    == CGRect(x: 120, y: 1000, width: 310, height: 250))
+    precondition(candidate(quartz, pid: 99) == nil && candidate(quartz, alpha: 0) == nil)
+    let own: [String: Any] = [kCGWindowOwnerPID as String: pid_t(99), kCGWindowNumber as String: CGWindowID(240),
+        kCGWindowLayer as String: 0, kCGWindowBounds as String: quartz.dictionaryRepresentation]
+    precondition(CaptureSnapTargets.windowRect(own, primaryTop: primary.maxY, excluding: 99, including: [240]) == candidate(quartz))
+    precondition(CaptureSnapTargets.windowRect(own, primaryTop: primary.maxY, excluding: 99, including: [241]) == nil)
+    precondition(candidate(quartz, onScreen: false) == nil && candidate(quartz, level: -1) == nil)
+    precondition(candidate(quartz, level: NSWindow.Level.statusBar.rawValue) == nil)
+    precondition(candidate(CGRect(x: 0, y: 0, width: 2, height: 900)) == nil)
+    func panel(_ frame: CGRect, _ level: NSWindow.Level, owner: pid_t = 77) -> CaptureSnapTargets.Window? {
+        CaptureSnapTargets.window([
+            kCGWindowOwnerPID as String: owner, kCGWindowNumber as String: CGWindowID(91),
+            kCGWindowLayer as String: level.rawValue, kCGWindowBounds as String: frame.dictionaryRepresentation
+        ], primaryTop: primary.maxY, screens: [left, primary, above], excluding: 99)
+    }
+    let drop = CGRect(x: 240, y: 27, width: 280, height: 360)
+    let child = CGRect(x: 512, y: 175, width: 173, height: 115)
+    let menu = panel(drop, .popUpMenu)!, submenu = panel(child, .popUpMenu)!
+    do {
+        precondition(menu.isMenu && submenu.isMenu)
+        let list = CaptureSnapTargets(screens: [primary], windows: [submenu.rect, menu.rect, outer],
+                                      menus: [submenu.rect, menu.rect])
+        precondition(list.target(at: .init(x: 265, y: 792))?.rect == menu.rect)
+        precondition(list.target(at: .init(x: 700, y: 792))?.isScreen == true)
+        precondition(list.target(at: .init(x: 515, y: 550))?.rect == submenu.rect)
+        precondition(list.target(at: .init(x: 311, y: 550))?.rect == menu.rect)
+        precondition(list.target(at: .init(x: 207, y: 550))?.rect == outer)
+        precondition(panel(drop, .statusBar)?.isMenu == true)
+        precondition(panel(drop, .popUpMenu, owner: 99)?.ownID == 91)
+        precondition(panel(drop, .normal, owner: 99) == nil)
+        precondition(panel(drop, .screenSaver) == nil)
+        precondition(panel(CGRect(x: 800, y: 0, width: 82, height: 30), .statusBar) == nil)
+        precondition(panel(CGRect(x: 0, y: 0, width: 1200, height: 30), .mainMenu) == nil)
+        precondition(panel(drop.offsetBy(dx: 0, dy: -600), .statusBar)?.isMenu == true)
+        let scene = CaptureScene(windows: list.windows, menus: [submenu.rect, menu.rect])
+        let region = scene.menuRegion(on: primary)!
+        precondition(region.contains(submenu.rect) && region.contains(menu.rect) && primary.contains(region))
+        precondition(scene.menuRegion(on: above) == nil && scene.menuRegion(on: left) == nil)
+    }
+    print("Snapshot z-order, dialog → window → display, filtering, global coordinates and display clipping passed")
+}
+checkSnapTargets()
+
+@MainActor private func checkMenuPixels() async throws {
+    let blue = CGColor(srgbRed: 0.05, green: 0.16, blue: 0.92, alpha: 1)
+    let red = CGColor(srgbRed: 0.95, green: 0.12, blue: 0.10, alpha: 1)
+    let area = CGRect(x: -160, y: 40, width: 140, height: 120)
+    let menu = area.insetBy(dx: 24, dy: 20)
+    let frozen = bitmap(width: 280, height: 240, color: blue)
+    let scene = CaptureScene(windows: [menu], menus: [menu], tiles: [.init(rect: area, scale: 2, image: frozen)])
+    var requested: [CGRect] = []
+    func live(_ rect: CGRect) async throws -> CGImage {
+        requested.append(rect)
+        return bitmap(width: Int(rect.width * 2), height: Int(rect.height * 2), color: red)
+    }
+    let exact = try await scene.capture(menu, live: live)
+    precondition(requested.isEmpty && exact.width == 184 && exact.height == 160)
+    precondition(pixel(exact, x: 92, bottomY: 20)[2] > 200)
+    let larger = area.insetBy(dx: -35, dy: -28)
+    let expanded = try await scene.capture(larger, live: live)
+    precondition(requested == [larger] && expanded.width == 420 && expanded.height == 352)
+    precondition(isRed(pixel(expanded, x: 12, bottomY: 22)))
+    precondition(pixel(expanded, x: 175, bottomY: 125)[2] > 200)
+    let outside = menu.offsetBy(dx: 310, dy: 420)
+    let other = try await scene.capture(outside, live: live)
+    precondition(requested == [larger, outside] && isRed(pixel(other, x: 20, bottomY: 20)))
+    print("Menu snapshot: click after dismissal, expanded selection, negative origin, Retina and unaffected live regions passed")
+}
+
 private func checkRepeatedAndScrollingCapture() throws {
     let left = CaptureDisplay(id: 4, frame: CGRect(x: -300, y: -40, width: 300, height: 290), scale: 1)
     let right = CaptureDisplay(id: 9, frame: CGRect(x: 0, y: 0, width: 320, height: 300), scale: 2)
@@ -391,6 +493,163 @@ try checkRepeatedAndScrollingCapture()
     print("Real ScreenCaptureKit partial-window crop and Retina orientation passed (\(w) × \(h) pixels)")
 }
 
+/// The red/green host and its blue sheet belong to this very process.
+/// A solid magenta HUD above both must never be part of the returned pixels.
+@MainActor private func checkSelfCapture() async throws {
+    guard CGPreflightScreenCaptureAccess(), let screen = NSScreen.main,
+          let primaryTop = NSScreen.screens.first?.frame.maxY else { throw AreaCaptureError.permission }
+    let bounds = NSRect(x: floor(screen.visibleFrame.midX - 220), y: floor(screen.visibleFrame.midY - 140),
+                        width: 440, height: 280)
+    let host = NSWindow(contentRect: bounds, styleMask: [.titled], backing: .buffered, defer: false)
+    host.level = .floating
+    host.isReleasedWhenClosed = false
+    host.contentView = CaptureFixtureView(frame: NSRect(origin: .zero, size: bounds.size))
+    host.orderFrontRegardless()
+    host.displayIfNeeded()
+    defer { host.orderOut(nil); host.close() }
+    try await Task.sleep(for: .milliseconds(150))
+    let ids = CaptureSnapTargets.workbenchIDs(host)
+    precondition(ids == [CGWindowID(host.windowNumber)])
+    let windows = await CaptureSnapTargets.visibleWindows(primaryTop: primaryTop, including: ids)
+    precondition(windows.contains(host.frame.integral), "host excluded from window snap")
+    let overlay = NSPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel],
+                          backing: .buffered, defer: false)
+    overlay.isReleasedWhenClosed = false
+    overlay.level = .screenSaver
+    overlay.backgroundColor = .magenta
+    overlay.isOpaque = true
+    overlay.ignoresMouseEvents = true
+    overlay.orderFrontRegardless()
+    defer { overlay.orderOut(nil); overlay.close() }
+    try await Task.sleep(for: .milliseconds(120))
+    let crop = bounds.insetBy(dx: 30, dy: 20)
+    let image = try await CaptureRaster.capture(crop, excludingApp: getpid(), including: ids)
+    let top = pixel(image, x: image.width / 4, bottomY: 3 * image.height / 4)
+    let bottom = pixel(image, x: 3 * image.width / 4, bottomY: image.height / 4)
+    precondition(isRed(top) && bottom[1] > 150 && bottom[0] < 90 && bottom[2] < 90,
+                 "Own window pixels lost or HUD leaked: \(top), \(bottom)")
+    let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 224, height: 118),
+                         styleMask: [.titled], backing: .buffered, defer: false)
+    sheet.isReleasedWhenClosed = false
+    sheet.backgroundColor = .blue
+    let colored = NSView(frame: sheet.contentLayoutRect)
+    colored.wantsLayer = true
+    colored.layer?.backgroundColor = NSColor.blue.cgColor
+    sheet.contentView = colored
+    host.beginSheet(sheet, completionHandler: nil)
+    defer { host.endSheet(sheet); sheet.orderOut(nil) }
+    try await Task.sleep(for: .milliseconds(460))
+    let all = CaptureSnapTargets.workbenchIDs(host)
+    precondition(all == ids.union([CGWindowID(sheet.windowNumber)]), "workbench sheet lost")
+    let sheets = await CaptureSnapTargets.visibleWindows(primaryTop: primaryTop, including: all)
+    let targets = CaptureSnapTargets(screens: [screen.frame], windows: sheets)
+    precondition(targets.target(at: .init(x: sheet.frame.midX, y: sheet.frame.midY))?.rect == sheet.frame.integral,
+                 "Sheet not first in snap order")
+    let dialog = try await CaptureRaster.capture(sheet.frame.insetBy(dx: 40, dy: 40), excludingApp: getpid(), including: all)
+    let blue = pixel(dialog, x: dialog.width / 2, bottomY: dialog.height / 2)
+    precondition(blue[2] > 170 && blue[0] < 90 && blue[1] < 100, "Sheet missing or overlay leaked")
+    print("Own workbench and sheet: front-to-back snap and actual pixels passed with opaque HUD excluded")
+    overlay.orderOut(nil)
+    let suite = "local.quintbar.capture.self." + UUID().uuidString
+    let prefs = UserDefaults(suiteName: suite)!
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally(); prefs.removePersistentDomain(forName: suite) }
+    let tool = ScreenshotTool(prefs: prefs, pasteboard: { board })
+    tool.showsResultCard = false
+    tool.sound = false
+    var keeps: [Bool] = []
+    tool.onBeginScreenOperation = { keep in keeps.append(keep); return keep ? host : nil }
+    defer { tool.cancel() }
+    func findCopy(in root: NSView) -> NSButton? {
+        if let b = root as? NSButton, b.accessibilityLabel() == "复制到剪贴板 (Return)" { return b }
+        return root.subviews.lazy.compactMap { findCopy(in: $0) }.first
+    }
+    func copySheet(repeatLast: Bool) async throws {
+        if repeatLast { tool.repeatArea() } else { tool.captureArea() }
+        let point = CGPoint(x: sheet.frame.midX, y: sheet.frame.midY)
+        var canvas: NSView?
+        for _ in 0..<150 {
+            canvas = NSApp.windows.first { $0.isVisible && $0.level == .screenSaver && $0.frame.contains(point) }?.contentView
+            if canvas != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard let canvas, let picker = canvas.window, host.isVisible, sheet.isVisible else { throw AreaCaptureError.image }
+        if !repeatLast {
+            for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(with: kind, location: picker.convertPoint(fromScreen: point), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: picker.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: kind == .leftMouseUp ? 0 : 1)!
+                if kind == .leftMouseDown { canvas.mouseDown(with: event) } else { canvas.mouseUp(with: event) }
+            }
+        }
+        for _ in 0..<300 where findCopy(in: canvas)?.isEnabled != true {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard let copy = findCopy(in: canvas), copy.isEnabled else { throw AreaCaptureError.image }
+        copy.performClick(nil)
+        for _ in 0..<300 where tool.busy { try await Task.sleep(for: .milliseconds(10)) }
+        guard !tool.busy, tool.lastRegion?.rect == sheet.frame.integral, host.isVisible, sheet.isVisible,
+              let data = board.data(forType: .png), let png = NSBitmapImageRep(data: data)?.cgImage else {
+            throw AreaCaptureError.image
+        }
+        let sample = pixel(png, x: png.width / 2, bottomY: png.height / 2)
+        precondition(sample[2] > 170 && sample[0] < 90 && sample[1] < 100, "Copied the wrong layer")
+    }
+    try await copySheet(repeatLast: false)
+    try await copySheet(repeatLast: true)
+    tool.hideWorkbench = true
+    tool.delay = 5
+    tool.captureArea()
+    tool.cancel()
+    for _ in 0..<100 where tool.busy { try await Task.sleep(for: .milliseconds(10)) }
+    precondition(keeps == [true, true, false] && !tool.busy, "Capture visibility option did not reach host")
+    print("ScreenshotTool → select its own sheet → copy PNG → repeat selection and opt-out passed")
+}
+
+@MainActor private func checkSnapScreens() async throws {
+    let screens = NSScreen.screens
+    guard let first = screens.first else { throw AreaCaptureError.displayChanged }
+    let editor = AreaCaptureEditor(windowFrames: { _ in [] }, snapshot: { _ in
+        preconditionFailure("Previewing or cancelling must not capture pixels")
+    }, deliver: { _, _, _ in preconditionFailure("Cancelled capture delivered an image") })
+    let running = Task { try await editor.run() }
+    for _ in 0..<100 where editor.snapPreview == nil { try await Task.sleep(for: .milliseconds(5)) }
+    precondition(editor.snapPreview?.isScreen == true && editor.selection.isEmpty)
+    for screen in screens {
+        editor.hoverSelection(at: CGPoint(x: screen.frame.midX, y: screen.frame.midY))
+        precondition(editor.snapPreview?.rect == screen.frame)
+    }
+    if let last = screens.last, last != first {
+        let a = CGPoint(x: first.frame.midX, y: first.frame.midY)
+        let b = CGPoint(x: last.frame.midX, y: last.frame.midY + 25)
+        editor.beginDrag(a)
+        editor.drag(b)
+        precondition(editor.snapPreview == nil && editor.selection == CaptureGeometry.rect(between: a, and: b).integral)
+    }
+    editor.escape()
+    do { try await running.value; preconditionFailure("Esc must cancel selection") }
+    catch is CancellationError {}
+    precondition(editor.snapPreview == nil)
+
+    // Region-only callers must still require a real drag before taking action.
+    let rect = CGRect(x: first.visibleFrame.midX - 120, y: first.visibleFrame.midY - 60, width: 240, height: 120).integral
+    var picked: CGRect?
+    let picker = AreaCaptureEditor(surfaces: { [(first, rect)] },
+        windowFrames: { _ in preconditionFailure("Region pickers must not enumerate windows") },
+        onSelectRegion: { picked = $0 }, deliver: { _, _, _ in preconditionFailure("Unexpected delivery") })
+    let picking = Task { try await picker.run() }
+    for _ in 0..<100 where !NSApp.windows.contains(where: { $0.isVisible && $0.frame == rect }) {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    let a = CGPoint(x: rect.minX + 15, y: rect.minY + 12), b = CGPoint(x: rect.maxX - 15, y: rect.maxY - 12)
+    picker.beginDrag(a); picker.endDrag(a)
+    precondition(picked == nil && picker.phase == .selecting && picker.snapPreview == nil)
+    picker.beginDrag(a); picker.endDrag(b)
+    precondition(picked == CaptureGeometry.rect(between: a, and: b))
+    try await picking.value
+    print("Initial screen highlight, display switching, Esc cleanup and drag-only region selection passed")
+}
+
 @MainActor private func checkEditorWindow() async throws {
     guard let screen = NSScreen.main else { throw AreaCaptureError.displayChanged }
     let rect = NSRect(x: floor(screen.visibleFrame.midX - 270), y: floor(screen.visibleFrame.midY - 130), width: 540, height: 260)
@@ -400,8 +659,15 @@ try checkRepeatedAndScrollingCapture()
     defer { board.releaseGlobally() }
     var action: CaptureDestination?
     var copied = false
-    let editor = AreaCaptureEditor(surfaces: { [(screen, rect)] }, snapshot: { selection in
-        bitmap(width: Int(selection.width*2), height: Int(selection.height*2), color: CGColor(gray: 1, alpha: 1))
+    let outer = rect.insetBy(dx: 30, dy: 25), dialog = rect.insetBy(dx: 140, dy: 80)
+    var queries = 0
+    var captures: [CGRect] = []
+    let editor = AreaCaptureEditor(surfaces: { [(screen, rect)] }, windowFrames: { _ in
+        queries += 1
+        return queries == 1 ? [dialog, outer] : [outer]
+    }, snapshot: { selection in
+        captures.append(selection)
+        return bitmap(width: Int(selection.width*2), height: Int(selection.height*2), color: CGColor(gray: 1, alpha: 1))
     }, deliver: { image, _, selected in
         action = selected
         copied = true
@@ -415,23 +681,69 @@ try checkRepeatedAndScrollingCapture()
     try await Task.sleep(nanoseconds: 120_000_000)
     guard let panel = NSApp.windows.first(where: { $0.isVisible && $0.level == .screenSaver && $0.frame == rect }),
           let canvas = panel.contentView else { throw AreaCaptureError.image }
-    func drag(_ a: CGPoint, _ b: CGPoint, clickCount: Int = 1) {
-        let pairs: [(NSEvent.EventType, CGPoint)] = [(.leftMouseDown,a),(.leftMouseDragged,b),(.leftMouseUp,b)]
-        for (kind,point) in pairs {
-            let local = panel.convertPoint(fromScreen: point)
-            let event = NSEvent.mouseEvent(with: kind, location: local, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
-                    eventNumber: 1, clickCount: clickCount, pressure: kind == .leftMouseUp ? 0 : 1)!
-            switch kind {
-            case .leftMouseDown: canvas.mouseDown(with: event)
-            case .leftMouseDragged: canvas.mouseDragged(with: event)
-            default: canvas.mouseUp(with: event)
-            }
+    func send(_ kind: NSEvent.EventType, _ point: CGPoint, clickCount: Int = 1) {
+        let event = NSEvent.mouseEvent(with: kind, location: panel.convertPoint(fromScreen: point), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
+                eventNumber: 1, clickCount: clickCount, pressure: kind == .leftMouseUp ? 0 : 1)!
+        switch kind {
+        case .mouseMoved: canvas.mouseMoved(with: event)
+        case .leftMouseDown: canvas.mouseDown(with: event)
+        case .leftMouseDragged: canvas.mouseDragged(with: event)
+        default: canvas.mouseUp(with: event)
         }
     }
+    func drag(_ a: CGPoint, _ b: CGPoint, clickCount: Int = 1) {
+        send(.leftMouseDown, a, clickCount: clickCount)
+        send(.leftMouseDragged, b, clickCount: clickCount)
+        send(.leftMouseUp, b, clickCount: clickCount)
+    }
+    func waitForPhase(_ phase: AreaCaptureEditor.Phase) async throws {
+        for _ in 0..<100 {
+            if editor.phase == phase { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        throw AreaCaptureError.image
+    }
+    let center = CGPoint(x: dialog.midX, y: dialog.midY)
+    let desktop = CGPoint(x: rect.minX + 10, y: rect.midY)
+    send(.mouseMoved, center)
+    precondition(editor.snapPreview?.rect == dialog && !editor.showsCorners && editor.selection.isEmpty)
+    for index in 0..<500 {
+        send(.mouseMoved, CGPoint(x: center.x + CGFloat(index % 80), y: center.y))
+    }
+    send(.mouseMoved, start)
+    precondition(editor.snapPreview?.rect == outer)
+    send(.mouseMoved, desktop)
+    precondition(editor.snapPreview == .init(rect: rect, isScreen: true) && captures.isEmpty && queries == 1)
+    // A coalesced mouse move can land just inside the dialog and drift out on release.
+    let lip = CGPoint(x: dialog.maxX - 1, y: center.y)
+    send(.leftMouseDown, lip)
+    send(.mouseMoved, desktop)
+    precondition(editor.snapPreview?.rect == dialog && editor.selection.isEmpty)
+    send(.leftMouseUp, CGPoint(x: lip.x + 2, y: lip.y))
+    try await waitForPhase(.editing)
+    send(.mouseMoved, desktop)
+    precondition(captures == [dialog] && editor.selection == dialog && editor.snapPreview == nil && editor.showsCorners)
+    button("重新框选", in: canvas)!.performClick(nil)
+    try await waitForPhase(.selecting)
+    send(.mouseMoved, center)
+    precondition(queries == 2 && editor.snapPreview?.rect == outer)
+    send(.leftMouseDown, center)
+    send(.leftMouseDragged, desktop)
+    precondition(editor.snapPreview == nil)
+    send(.leftMouseUp, center)
+    precondition(editor.phase == .selecting && editor.snapPreview?.rect == outer && captures == [dialog])
+    send(.leftMouseDown, desktop)
+    send(.leftMouseUp, desktop)
+    try await waitForPhase(.editing)
+    precondition(captures == [dialog, rect] && editor.selection == rect)
+    button("重新框选", in: canvas)!.performClick(nil)
+    try await waitForPhase(.selecting)
     drag(start,end)
-    try await Task.sleep(nanoseconds: 100_000_000)
-    precondition(editor.phase == .editing && editor.image != nil)
+    try await waitForPhase(.editing)
+    precondition(editor.image != nil && editor.selection == CaptureGeometry.rect(between: start, and: end))
+    precondition(captures == [dialog, rect, editor.selection] && queries == 3)
+    print("Hover without capture, click drift, screen click, fresh reselect, drag reversal and free selection passed")
     let initialRect = editor.selection
     for corner in CaptureGeometry.Corner.allCases {
         let handle = corner.point(in: initialRect)
@@ -806,7 +1118,7 @@ try checkRepeatedAndScrollingCapture()
     let unchanged = board.changeCount
     var staged: CaptureResult?
     var started = 0
-    tool.onBeginScreenOperation = { started += 1 }
+    tool.onBeginScreenOperation = { keep in precondition(keep); started += 1; return nil }
     tool.onStageCaptureToShelf = { result, _ in staged = result }
     tool.isOnShelf = { result in staged?.revision == result.revision }
     tool.captureArea()
@@ -847,8 +1159,11 @@ try checkRepeatedAndScrollingCapture()
 
 Task { @MainActor in
     do {
+        try await checkMenuPixels()
         try await verifyActualRegion()
+        if CommandLine.arguments.contains("--self-capture") { try await checkSelfCapture() }
         if CommandLine.arguments.contains("--editor-window") {
+            try await checkSnapScreens()
             try await checkEditorWindow()
             try await checkResultWindows()
         }

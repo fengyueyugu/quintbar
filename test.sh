@@ -70,7 +70,10 @@ xcrun swiftc -swift-version 5 -target "$QUINTBAR_TARGET" -warnings-as-errors "${
 build/check-capture
 
 bash Scripts/test-version.sh
+bash Keyboard/Tests/run.sh
+bash QuickTools/Tests/run.sh
 bash Shortcuts/Tests/run.sh
+bash App/Tests/SystemMonitor/run.sh
 bash Fans/Tests/run.sh
 bash Display/Tests/run.sh
 bash Power/Tests/run.sh

@@ -551,10 +551,16 @@ enum CaptureRaster {
     }
 
     /// Only intersecting portions are requested, at each display's native drawing scale.
-    @MainActor static func capture(_ selection: CGRect, excludingApp: pid_t?) async throws -> CGImage {
+    @MainActor static func capture(_ selection: CGRect, excludingApp: pid_t?,
+                                   including ownWindows: Set<CGWindowID> = []) async throws -> CGImage {
         guard CGPreflightScreenCaptureAccess() else { throw AreaCaptureError.permission }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let excluded = content.applications.filter { $0.processID == excludingApp }
+        // Exclude the app, then allow back only windows present before the
+        // capture started. The selector, resize handles and toolbar stay out.
+        let exceptions = content.windows.filter {
+            ownWindows.contains($0.windowID) && $0.owningApplication?.processID == excludingApp
+        }
         let screens = NSScreen.screens
         let scale = screens.filter { $0.frame.intersects(selection) }.map(\.backingScaleFactor).max() ?? 1
         let pixelWidth = (selection.width * scale).rounded(), pixelHeight = (selection.height * scale).rounded()
@@ -570,7 +576,7 @@ enum CaptureRaster {
                 throw AreaCaptureError.displayChanged
             }
             guard excludingApp == nil || !excluded.isEmpty else { throw AreaCaptureError.image }
-            let filter = SCContentFilter(display: display, excludingApplications: excluded, exceptingWindows: [])
+            let filter = SCContentFilter(display: display, excludingApplications: excluded, exceptingWindows: exceptions)
             tiles.append(try await captureTile(rect, on: screen, filter: filter))
         }
         return try await CaptureWorker.shared.run { [tiles] in try compose(tiles: tiles, in: selection) }

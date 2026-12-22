@@ -40,7 +40,9 @@ if result.returncode:
 else:
     data = json.loads(result.stdout)
     assert 0 <= len(data['fans']) <= 8
-    assert 'temperature' in data
+    assert 'temperature' in data and 'cpuTemperature' in data
+    if data['cpuTemperature'] is not None:
+        assert 5 <= data['cpuTemperature'] <= data['temperature'] <= 125
     if data['temperature'] is not None:
         assert data['sensorCount'] > 0 and 5 <= data['temperature'] <= 125
     monitor = subprocess.Popen([str(helper),'monitor'],stdin=subprocess.PIPE,stdout=subprocess.PIPE)

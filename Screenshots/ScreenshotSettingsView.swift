@@ -11,7 +11,7 @@ struct ScreenshotSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             SettingsHero(symbol: "camera.viewfinder", tint: FeatureTint.capture, title: "屏幕截图",
-                         caption: "框选后直接标注，复制、保存、钉在屏幕上或放入暂存架。",
+                         caption: "选区模式下，单击选中高亮范围，拖动自由框选。选好后可标注、复制、保存、钉图或放入暂存架。",
                          shortcut: tool.hotKey?.displayName) {
                 Button(action: tool.capture) {
                     Label("开始截图", systemImage: "camera.viewfinder").padding(.horizontal, 4)
@@ -39,7 +39,7 @@ struct ScreenshotSettingsView: View {
                 SettingsNotice(text: tool.status)
             }
 
-            SettingsCard(title: "快捷键", caption: "在任意应用中直接触发，无需切回 QuintBar。") {
+            SettingsCard(title: "快捷键", caption: "截取下拉菜单时，先展开菜单，再按截图快捷键。选区模式会保留展开的菜单。") {
                 SettingsRow(title: "开始截图", symbol: "camera.viewfinder") {
                     HStack(spacing: 6) {
                         ShortcutRecorder(chord: Binding(get: { tool.hotKey }, set: { tool.setHotKey($0) }))
@@ -105,6 +105,12 @@ struct ScreenshotSettingsView: View {
                         }
                         .labelsHidden().pickerStyle(.segmented).fixedSize()
                     }
+                }
+                SettingsDivider()
+                SettingsRow(title: "截图时隐藏 QuintBar 窗口",
+                            caption: "关闭时可以截取工作台和设置弹窗。截图工具栏始终不会入镜。") {
+                    Toggle("截图时隐藏 QuintBar 窗口", isOn: $tool.hideWorkbench)
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
                 SettingsDivider()
                 SettingsRow(title: "延时") {

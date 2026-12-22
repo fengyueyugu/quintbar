@@ -90,6 +90,7 @@ extension ExperienceTests {
             (.gesture(rule), .gestures), (.command(.recognizeRegion), .ocr),
             (.command(.showFrontAppShortcuts), .shortcuts), (.command(.repeatCapture), .screenshots),
             (.command(.toggleMenuBar), .menuBar),
+            (.command(.quickTools), .quickTools),
             (.command(.restoreWorkspace(workspace)), .windowGather)
         ]
         for (target, page) in expected {
@@ -100,6 +101,11 @@ extension ExperienceTests {
         let initial = QuickAction.matches(actions, query: "", pinned: "7")
         check(initial.count == 5 && initial.first?.id == "7", "上下文首屏五项且固定优先")
         check(QuickAction.matches(actions, query: "任务6", pinned: "7").first?.id == "6", "搜索未展示项")
+        let keyboardPage = QuickAction("page.keyboard", "打开" + ToolPage.keyboard.title, ToolPage.keyboard.icon) {}
+        for query in ["键盘管理", "键盘映射", "简单修改", "复杂修改", "option", "karabiner"] {
+            check(QuickAction.matches([keyboardPage], query: query, pinned: "").first?.id == keyboardPage.id,
+                  "键盘管理可按功能搜索")
+        }
         let menuActions = [
             QuickAction(ShortcutReviewTarget.menuBar.row, MenuBarLabels.feature, "menubar.rectangle", target: .menuBar) {},
             QuickAction("page.menuBar", MenuBarLabels.options, "menubar.rectangle") {}

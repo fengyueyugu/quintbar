@@ -4,7 +4,7 @@ selection_dir=$(cd "$(dirname "$0")/.." && pwd)
 root_dir=$(cd "$selection_dir/.." && pwd)
 fixture_dir=$(mktemp -d "${TMPDIR:-/tmp}/quintbar-selection.XXXXXX")
 trap 'rm -rf "$fixture_dir"' EXIT
-cat "$selection_dir/SelectionCompatibility.swift" "$selection_dir/SelectionSettings.swift" "$selection_dir/SelectionPracticeView.swift" "$selection_dir/NativeSelectionCopy.swift" "$selection_dir/SelectionCopyController.swift" "$selection_dir/SelectionOverlayPanel.swift" "$selection_dir/Tests/Smoke.inc" "$selection_dir/Tests/Practice/main.swift" > "$fixture_dir/main.swift"
+cat "$selection_dir/SelectionCompatibility.swift" "$selection_dir/SelectionSettings.swift" "$selection_dir/SelectionPracticeView.swift" "$selection_dir/NativeSelectionCopy.swift" "$selection_dir/SelectionActions.swift" "$selection_dir/SelectionCopyController.swift" "$selection_dir/SelectionOverlayPanel.swift" "$selection_dir/Tests/Smoke.inc" "$selection_dir/Tests/Practice/main.swift" > "$fixture_dir/main.swift"
 xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos13.0" -warnings-as-errors \
   "$root_dir/Core/Compatibility/AppKitCompatibility.swift" "$fixture_dir/main.swift" -o "$fixture_dir/check"
 "$fixture_dir/check"

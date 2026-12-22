@@ -88,11 +88,46 @@ private func testSelection() {
     defer { board.releaseGlobally() }
     board.setString("原文", forType: .string)
 
-    let mixedCase = fixture.sample(text: "QuintBar")
-    mixedCase.copyIfUnchanged(since: mixedCase, to: board, action: .uppercase)
-    precondition(board.string(forType: .string) == "QUINTBAR")
-    mixedCase.copyIfUnchanged(since: mixedCase, to: board, action: .lowercase)
-    precondition(board.string(forType: .string) == "quintbar")
+    let suite = "selection.actions." + UUID().uuidString
+    let prefs = UserDefaults(suiteName: suite)!
+    defer { prefs.removePersistentDomain(forName: suite) }
+    prefs.set(false, forKey: "selection.action.2")
+    prefs.set(false, forKey: "selection.action.3")
+    precondition(SelectionStyle(prefs).compact && !SelectionStyle(prefs, verification: true).compact)
+    let compactBar = SelectionPanel(target: fixture, action: #selector(SelectionClickFixture.clickCopy), style: SelectionStyle(prefs))
+    let icons = compactBar.contentView!.subviews.compactMap { $0 as? SelectionButton }
+    precondition(compactBar.frame.size == NSSize(width: 220, height: 32))
+    precondition(icons.count == 7 && icons.allSatisfy {
+        !$0.isBordered && $0.title.isEmpty && $0.image != nil && $0.toolTip != nil && $0.frame.width >= 28
+    })
+    prefs.set(false, forKey: "selection.iconsOnly")
+    precondition(!SelectionStyle(prefs).compact)
+    precondition(SelectionStyle(prefs).actions == [.copy, .cut, .search, .paste, .link, .dictionary, .terminal])
+    prefs.set(false, forKey: "selection.action.1")
+    precondition(!SelectionStyle(prefs).actions.contains(.dictionary))
+    SelectionAction.allCases.forEach { prefs.set(false, forKey: $0.key) }
+    precondition(SelectionStyle(prefs).actions.isEmpty && SelectionStyle(prefs, copyOnly: true).actions.isEmpty)
+    precondition(SelectionStyle(prefs, verification: true).actions == [.copy])
+    for engine in SelectionSearchEngine.allCases {
+        let query = "C++ & 中文?#"
+        let url = engine.url(for: query)!
+        precondition(url.absoluteString.contains("%2B%2B"))
+        precondition(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value == query)
+    }
+    precondition(SelectionAction.firstWebLink(in: "file:///tmp/example mailto:a@example.org") == nil)
+    precondition(SelectionAction.firstWebLink(in: "看 https://example.org/a 和 https://example.net")?.host == "example.org")
+    precondition(SelectionTerminal.input("echo \"你好\"\r\n") == "echo \"你好\"")
+    for unsafe in ["a\nb", "a\rb", "a\u{2028}b", "\u{1B}[A", "a\tb", "  "] {
+        precondition(SelectionTerminal.send(unsafe) == .invalidInput)
+    }
+    let editor = NSTextView()
+    editor.string = "ABC"
+    editor.setSelectedRange(NSRange(location: 1, length: 1))
+    precondition(SelectionAction.cut.perform(on: "B", to: board, editor: editor) == .cut)
+    precondition(editor.string == "AC" && board.string(forType: .string) == "B")
+    editor.setSelectedRange(NSRange(location: 0, length: 1))
+    precondition(SelectionAction.paste.perform(on: "A", to: board, editor: editor) == .pasted)
+    precondition(editor.string == "BC")
     board.setString("原文", forType: .string)
     let original = fixture.sample()
     let changed = [fixture.sample(text: "其他文字"), fixture.sample(start: 9),
@@ -120,7 +155,7 @@ private func testSelection() {
     let area = NSRect(x: -9000, y: -9000, width: 600, height: 400)
     panel.present(near: NSPoint(x: area.maxX - 2, y: area.maxY - 2), within: area)
     precondition(area.contains(panel.frame))
-    guard let button = panel.contentView?.subviews.first as? SelectionButton else {
+    guard let button = panel.contentView?.subviews.compactMap({ $0 as? SelectionButton }).first else {
         fatalError("Missing copy control")
     }
     precondition(button.acceptsFirstMouse(for: nil))
