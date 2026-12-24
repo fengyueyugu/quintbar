@@ -171,7 +171,7 @@ struct PortableConfigurationDecodeResult: Equatable, Sendable {
 enum PortableConfigurationCodec {
     private static let validCaptureModes: Set<String> = Set(CaptureMode.allCases.map(\.rawValue))
     private static let validCaptureFormats: Set<String> = ["png", "jpg", "tiff"]
-    private static let knownFinderCommands: Set<String> = Set(FinderCommand.allCases.map(\.rawValue))
+    private static let knownFinderCommands: Set<String> = Set(FinderCommand.allCases.filter(\.isConfigurable).map(\.rawValue))
 
     static func encode(_ config: PortableConfiguration) throws -> Data {
         let sanitized = PortableConfiguration(

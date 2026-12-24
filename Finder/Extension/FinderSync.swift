@@ -19,19 +19,158 @@ final class QuintBarFinderSync: FIFinderSync {
         finder.directoryURLs = Set(volumes + [URL(fileURLWithPath: "/", isDirectory: true)])
     }
 
+    private static let toolbarIcon = FinderMenuIcons.brandLogoImage(size: 18)
+
+    override var toolbarItemName: String { "QuintBar" }
+    override var toolbarItemToolTip: String { "QuintBar 快捷操作" }
+    override var toolbarItemImage: NSImage { Self.toolbarIcon }
+
     override func menu(for kind: FIMenuKind) -> NSMenu? {
-        guard kind != .toolbarItemMenu else { return nil }
         let target = finder.targetedURL().flatMap { $0.isFileURL ? $0 : nil }
         let selected = (finder.selectedItemURLs() ?? []).filter(\.isFileURL)
+        let hidden = FinderMenuPreferences.refresh()
+        let defaultIconStyle = FinderMenuPreferences.refreshDefaultIconStyle()
+        let iconStyles = FinderMenuPreferences.refreshCommandIconStyles()
+        if kind == .toolbarItemMenu {
+            return Self.toolbarMenu(
+                hasSelection: !selected.isEmpty,
+                hasContainer: target != nil,
+                hidden: hidden,
+                receiver: self,
+                defaultIconStyle: defaultIconStyle,
+                iconStyles: iconStyles
+            )
+        }
         guard target != nil || !selected.isEmpty else { return nil }
         let hasContainer = target != nil || kind == .contextualMenuForSidebar
         return Self.commandMenu(background: kind == .contextualMenuForContainer,
-                                hidden: FinderMenuPreferences.refresh(),
+                                hidden: hidden,
                                 receiver: self,
                                 layout: FinderMenuPreferences.refreshLayout(),
                                 hasContainer: hasContainer,
-                                defaultIconStyle: FinderMenuPreferences.refreshDefaultIconStyle(),
-                                iconStyles: FinderMenuPreferences.refreshCommandIconStyles())
+                                defaultIconStyle: defaultIconStyle,
+                                iconStyles: iconStyles)
+    }
+
+    private static let formatActions: [(FinderCommand, Selector, Selector)] = [
+        (.newText, #selector(createText(_:)), #selector(createTextHere(_:))),
+        (.newMarkdown, #selector(createMarkdown(_:)), #selector(createMarkdownHere(_:))),
+        (.newWord, #selector(createWord(_:)), #selector(createWordHere(_:))),
+        (.newExcel, #selector(createExcel(_:)), #selector(createExcelHere(_:))),
+        (.newSlides, #selector(createSlides(_:)), #selector(createSlidesHere(_:))),
+        (.newCSV, #selector(createCSV(_:)), #selector(createCSVHere(_:))),
+        (.newJSON, #selector(createJSON(_:)), #selector(createJSONHere(_:)))
+    ]
+
+    private static let displayToggleActions: [(FinderCommand, Selector)] = [
+        (.showHiddenFiles, #selector(showHiddenFiles(_:))),
+        (.hideHiddenFiles, #selector(hideHiddenFiles(_:))),
+        (.showExtensions, #selector(showExtensions(_:))),
+        (.hideExtensions, #selector(hideExtensions(_:)))
+    ]
+
+    private static func makeMenuItem(
+        _ command: FinderCommand,
+        title: String,
+        action: Selector,
+        receiver: AnyObject,
+        defaultIconStyle: FinderMenuIconStyle,
+        iconStyles: [String: FinderMenuIconStyle]
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = receiver
+        let style = iconStyles[command.rawValue] ?? defaultIconStyle
+        item.image = FinderMenuIcons.finderMenuImage(symbol: command.semanticSymbol, style: style)
+        applyMenuImageVisibility(item)
+        return item
+    }
+
+    private static func makeCustomizeItem(receiver: AnyObject) -> NSMenuItem {
+        let item = NSMenuItem(title: FinderCommand.openSettings.title, action: #selector(openFinderSettings(_:)), keyEquivalent: "")
+        item.target = receiver
+        item.image = FinderMenuIcons.monochromeSymbolImage(FinderCommand.openSettings.semanticSymbol, size: 16, forFinderIPC: true)
+        applyMenuImageVisibility(item)
+        return item
+    }
+
+    static func toolbarMenu(
+        hasSelection: Bool,
+        hasContainer: Bool,
+        hidden: Set<String>,
+        receiver: AnyObject,
+        defaultIconStyle: FinderMenuIconStyle = .brandColor,
+        iconStyles: [String: FinderMenuIconStyle] = [:]
+    ) -> NSMenu {
+        let menu = NSMenu(title: "QuintBar")
+        menu.autoenablesItems = false
+
+        if (hasSelection || hasContainer) && !hidden.contains(FinderCommand.copyPaths.rawValue) {
+            let selector = hasSelection ? #selector(copyItems(_:)) : #selector(copyContainer(_:))
+            menu.addItem(makeMenuItem(
+                .copyPaths,
+                title: FinderCommand.copyPaths.title,
+                action: selector,
+                receiver: receiver,
+                defaultIconStyle: defaultIconStyle,
+                iconStyles: iconStyles
+            ))
+        }
+
+        let startOfSubmenus = menu.numberOfItems
+
+        if hasContainer {
+            let newMenu = NSMenu(title: "新建文件")
+            newMenu.autoenablesItems = false
+            for (command, _, containerSelector) in formatActions where !hidden.contains(command.rawValue) {
+                newMenu.addItem(makeMenuItem(
+                    command,
+                    title: command.title,
+                    action: containerSelector,
+                    receiver: receiver,
+                    defaultIconStyle: defaultIconStyle,
+                    iconStyles: iconStyles
+                ))
+            }
+            if newMenu.numberOfItems > 0 {
+                newMenu.addItem(.separator())
+                newMenu.addItem(makeCustomizeItem(receiver: receiver))
+                let parent = NSMenuItem(title: "新建文件", action: nil, keyEquivalent: "")
+                parent.image = FinderMenuIcons.finderMenuImage(symbol: FinderMenuIcons.newFilesSubmenuSymbol, style: defaultIconStyle)
+                applyMenuImageVisibility(parent)
+                parent.submenu = newMenu
+                menu.addItem(parent)
+            }
+        }
+
+        let toggleMenu = NSMenu(title: "显示开关")
+        toggleMenu.autoenablesItems = false
+        for (command, selector) in displayToggleActions where !hidden.contains(command.rawValue) {
+            toggleMenu.addItem(makeMenuItem(
+                command,
+                title: command.title,
+                action: selector,
+                receiver: receiver,
+                defaultIconStyle: defaultIconStyle,
+                iconStyles: iconStyles
+            ))
+        }
+        if toggleMenu.numberOfItems > 0 {
+            toggleMenu.addItem(.separator())
+            toggleMenu.addItem(makeCustomizeItem(receiver: receiver))
+            let parent = NSMenuItem(title: "显示开关", action: nil, keyEquivalent: "")
+            parent.image = FinderMenuIcons.finderMenuImage(symbol: "eye", style: defaultIconStyle)
+            applyMenuImageVisibility(parent)
+            parent.submenu = toggleMenu
+            menu.addItem(parent)
+        }
+
+        if startOfSubmenus > 0 && menu.numberOfItems > startOfSubmenus {
+            menu.insertItem(.separator(), at: startOfSubmenus)
+        }
+        if menu.numberOfItems == 0 {
+            menu.addItem(makeCustomizeItem(receiver: receiver))
+        }
+        return menu
     }
 
     private static func applyMenuImageVisibility(_ item: NSMenuItem) {
@@ -56,24 +195,17 @@ final class QuintBarFinderSync: FIFinderSync {
         func add(_ command: FinderCommand, _ selector: Selector) {
             guard !hidden.contains(command.rawValue) else { return }
             let title = command.template == nil ? command.title : "新建" + command.title
-            let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
-            item.target = receiver
-            let style = iconStyles[command.rawValue] ?? defaultIconStyle
-            item.image = FinderMenuIcons.finderMenuImage(symbol: command.semanticSymbol, style: style)
-            applyMenuImageVisibility(item)
-            contentMenu.addItem(item)
+            contentMenu.addItem(makeMenuItem(
+                command,
+                title: title,
+                action: selector,
+                receiver: receiver,
+                defaultIconStyle: defaultIconStyle,
+                iconStyles: iconStyles
+            ))
         }
-        let formats: [(FinderCommand, Selector, Selector)] = [
-            (.newText, #selector(createText(_:)), #selector(createTextHere(_:))),
-            (.newMarkdown, #selector(createMarkdown(_:)), #selector(createMarkdownHere(_:))),
-            (.newWord, #selector(createWord(_:)), #selector(createWordHere(_:))),
-            (.newExcel, #selector(createExcel(_:)), #selector(createExcelHere(_:))),
-            (.newSlides, #selector(createSlides(_:)), #selector(createSlidesHere(_:))),
-            (.newCSV, #selector(createCSV(_:)), #selector(createCSVHere(_:))),
-            (.newJSON, #selector(createJSON(_:)), #selector(createJSONHere(_:)))
-        ]
         if hasContainer {
-            for (command, selected, container) in formats {
+            for (command, selected, container) in formatActions {
                 add(command, background ? container : selected)
             }
         }
@@ -151,11 +283,19 @@ final class QuintBarFinderSync: FIFinderSync {
     @objc private func pasteInContainer(_ sender: Any?) { run(.paste, container: true) }
     @objc private func terminalInItem(_ sender: Any?) { run(.terminal) }
     @objc private func terminalInContainer(_ sender: Any?) { run(.terminal, container: true) }
+    @objc private func showHiddenFiles(_ sender: Any?) { run(.showHiddenFiles, allowFallbackRoot: true) }
+    @objc private func hideHiddenFiles(_ sender: Any?) { run(.hideHiddenFiles, allowFallbackRoot: true) }
+    @objc private func showExtensions(_ sender: Any?) { run(.showExtensions, allowFallbackRoot: true) }
+    @objc private func hideExtensions(_ sender: Any?) { run(.hideExtensions, allowFallbackRoot: true) }
+    @objc private func openFinderSettings(_ sender: Any?) { run(.openSettings, allowFallbackRoot: true) }
 
-    private func run(_ command: FinderCommand, container: Bool = false) {
+    private func run(_ command: FinderCommand, container: Bool = false, allowFallbackRoot: Bool = false) {
         let selected = container ? [] : (finder.selectedItemURLs() ?? []).filter(\.isFileURL)
         let target = finder.targetedURL().flatMap { $0.isFileURL ? $0 : nil }
-        let urls = selected.isEmpty ? (target.map { [$0] } ?? []) : selected
+        var urls = selected.isEmpty ? (target.map { [$0] } ?? []) : selected
+        if urls.isEmpty && allowFallbackRoot {
+            urls = [URL(fileURLWithPath: "/", isDirectory: true)]
+        }
         guard !urls.isEmpty else {
             NSLog("QuintBar Finder has no active selection for %@", command.rawValue)
             return
@@ -165,7 +305,7 @@ final class QuintBarFinderSync: FIFinderSync {
             let trigger = try FinderBridge.address(for: request)
             let host = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             let config = NSWorkspace.OpenConfiguration()
-            config.activates = command == .copyTo || command == .moveTo
+            config.activates = command == .copyTo || command == .moveTo || command == .openSettings
             config.addsToRecentItems = false
             NSWorkspace.shared.open([trigger], withApplicationAt: host, configuration: config) { _, error in
                 if let error {

@@ -232,6 +232,9 @@ enum WorkbenchRoute: Equatable {
     @Published private(set) var wantsSelection: Bool
     @Published private(set) var trusted = false
     @Published private(set) var finderEnabled = false
+    @Published private(set) var finderToolbarPinned = false
+    @Published private(set) var hasDuplicateInstance = false
+    private static let finderToolbarRegisteredKey = "finder.toolbarItemRegistered.v1"
     @Published private(set) var screenAllowed = false
     @Published private(set) var notificationAuthorized = false
     @Published private(set) var notificationStatusText = "按需申请"
@@ -430,6 +433,17 @@ enum WorkbenchRoute: Equatable {
         if screenAllowed != screen { screenAllowed = screen }
         let finder = QuintBarCapabilities.isFinderBuilt ? FIFinderSyncController.isExtensionEnabled : false
         if finderEnabled != finder { finderEnabled = finder }
+        let toolbarPinned: Bool
+        #if !QUINTBAR_DISABLE_FINDER
+        toolbarPinned = finder ? FinderDisplaySettings.isToolbarItemPresent(extensionID: resolvedFinderExtensionID()) : false
+        #else
+        toolbarPinned = false
+        #endif
+        if finderToolbarPinned != toolbarPinned { finderToolbarPinned = toolbarPinned }
+        let duplicate = Bundle.main.bundleIdentifier.map {
+            NSRunningApplication.runningApplications(withBundleIdentifier: $0).count > 1
+        } ?? false
+        if hasDuplicateInstance != duplicate { hasDuplicateInstance = duplicate }
         let login = SMAppService.mainApp.status
         if loginStatus != login { loginStatus = login }
         refreshNotificationStatus()
@@ -658,16 +672,26 @@ enum WorkbenchRoute: Equatable {
             } catch {
                 exitOK = false
             }
-            try? await Task.sleep(for: .milliseconds(250))
             let ok = exitOK
+            for attempt in 0..<4 {
+                if attempt > 0 { try? await Task.sleep(for: .milliseconds(250)) }
+                let ready = await MainActor.run { [weak self] () -> Bool in
+                    guard let self else { return true }
+                    #if !QUINTBAR_DISABLE_FINDER
+                    FinderBridge.invalidateCachedPeer()
+                    #endif
+                    self.refresh()
+                    return self.finderEnabled
+                }
+                if ready { break }
+            }
             await MainActor.run { [weak self] in
                 guard let self else { return }
-                #if !QUINTBAR_DISABLE_FINDER
-                FinderBridge.invalidateCachedPeer()
-                #endif
-                self.refresh()
                 if self.finderEnabled {
-                    self.finderActivationMessage = "已启用 Finder 右键扩展，现在可在 Finder 中直接右键使用。"
+                    self.addFinderToolbarButton(force: false)
+                    self.finderActivationMessage = self.finderToolbarPinned
+                        ? "已启用 Finder 扩展，并已将「QuintBar」按钮加入 Finder 工具栏。"
+                        : "已启用 Finder 右键扩展，现在可在 Finder 中直接右键使用。"
                 } else {
                     self.finderActivationMessage = ok
                         ? "已请求启用扩展，请在弹出的系统扩展设置中确认勾选「QuintBar」。"
@@ -678,15 +702,58 @@ enum WorkbenchRoute: Equatable {
         }
     }
 
+    private func resolvedFinderExtensionID() -> String {
+        let appexURL = Bundle.main.bundleURL.appendingPathComponent("Contents/PlugIns/QuintBarFinder.appex")
+        let fallbackExtID = (Bundle.main.bundleIdentifier ?? "local.quintbar.app") + ".finder"
+        return (Bundle(url: appexURL)?.bundleIdentifier).flatMap { $0.isEmpty ? nil : $0 } ?? fallbackExtID
+    }
+
+    func addFinderToolbarButton(force: Bool = true) {
+        #if !QUINTBAR_DISABLE_FINDER
+        guard QuintBarCapabilities.isFinderBuilt else { return }
+        guard force || Bundle.main.bundleURL.pathExtension == "app" else { return }
+        guard force || !settings.bool(forKey: Self.finderToolbarRegisteredKey) else { return }
+        let extID = resolvedFinderExtensionID()
+        do {
+            let inserted = try FinderDisplaySettings.ensureToolbarItem(extensionID: extID)
+            let present = inserted || FinderDisplaySettings.isToolbarItemPresent(extensionID: extID)
+            if present {
+                settings.set(true, forKey: Self.finderToolbarRegisteredKey)
+            }
+            NSLog("QuintBar Finder toolbar registration: extID=%@ force=%d inserted=%d present=%d", extID, force ? 1 : 0, inserted ? 1 : 0, present ? 1 : 0)
+            if finderToolbarPinned != present { finderToolbarPinned = present }
+            if force {
+                if inserted {
+                    finderActivationMessage = "已将「QuintBar」自动添加到 Finder 工具栏，Finder 正在刷新。"
+                } else if present {
+                    finderActivationMessage = "「QuintBar」已在 Finder 工具栏中。"
+                } else {
+                    finderActivationMessage = "暂未读取到 Finder 工具栏配置，请在 Finder 中先打开任意窗口后再试。"
+                }
+            }
+        } catch {
+            NSLog("QuintBar Finder toolbar registration failed: %@", error.localizedDescription)
+            if force {
+                finderActivationMessage = error.localizedDescription
+            }
+        }
+        #endif
+    }
+
     func ensureFinderExtensionSessionIfNeeded() {
         guard QuintBarCapabilities.isFinderBuilt,
-              Bundle.main.bundleURL.pathExtension == "app",
-              FIFinderSyncController.isExtensionEnabled else { return }
+              Bundle.main.bundleURL.pathExtension == "app" else { return }
+        guard FIFinderSyncController.isExtensionEnabled else {
+            NSLog("QuintBar Finder extension reported disabled at launch; skipping toolbar auto-pin.")
+            return
+        }
         let appexURL = Bundle.main.bundleURL.appendingPathComponent("Contents/PlugIns/QuintBarFinder.appex")
         guard FileManager.default.fileExists(atPath: appexURL.path) else { return }
-        let fallbackExtID = (Bundle.main.bundleIdentifier ?? "local.quintbar.app") + ".finder"
-        let extID = (Bundle(url: appexURL)?.bundleIdentifier).flatMap { $0.isEmpty ? nil : $0 } ?? fallbackExtID
-        guard NSRunningApplication.runningApplications(withBundleIdentifier: extID).isEmpty else { return }
+        let extID = resolvedFinderExtensionID()
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: extID).isEmpty else {
+            addFinderToolbarButton(force: false)
+            return
+        }
         Task.detached(priority: .utility) {
             for args in [["-e", "ignore", "-i", extID], ["-a", appexURL.path], ["-e", "use", "-i", extID]] {
                 let p = Process()
@@ -695,6 +762,9 @@ enum WorkbenchRoute: Equatable {
                 try? p.run()
                 p.waitUntilExit()
                 try? await Task.sleep(for: .milliseconds(200))
+            }
+            await MainActor.run { [weak self] in
+                self?.addFinderToolbarButton(force: false)
             }
         }
     }

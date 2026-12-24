@@ -197,6 +197,11 @@ import Combine
                     self.model.feedback = error.localizedDescription
                 }
             }
+            FinderIntegration.shared.onOpenSettings = { [weak self] in
+                guard let self else { return }
+                self.model.page = .finder
+                self.showPanel()
+            }
             FinderIntegration.shared.start()
         }
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(

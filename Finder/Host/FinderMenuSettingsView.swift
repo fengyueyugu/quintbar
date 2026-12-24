@@ -67,9 +67,11 @@ struct FinderMenuSettingsView: View {
                     Spacer()
                 }
             }
-            group("新建文件类型", commands: FinderCommand.allCases.filter { $0.template != nil })
+            group("新建文件类型", caption: "同时用于 Finder 右键菜单与工具栏「新建文件」子菜单。", commands: FinderCommand.allCases.filter { $0.template != nil })
             Divider()
-            group("右键操作", commands: FinderCommand.allCases.filter { $0.template == nil })
+            group("右键操作", commands: FinderCommand.allCases.filter(\.isContextMenuAction))
+            Divider()
+            group("工具栏显示开关", caption: "在 Finder 工具栏按钮的「显示开关」子菜单中使用，实时生效且不重启 Finder；扩展名开关会同步修改全局设置及选中项/当前目录第一层文件。", commands: FinderCommand.allCases.filter(\.isDisplayToggle))
             if let message { Text(message).foregroundStyle(.red).font(.caption) }
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("QuintBarFinderIconStyleDidChange"))) { _ in
@@ -133,9 +135,14 @@ struct FinderMenuSettingsView: View {
         .accessibilityLabel("切换\(label)菜单图标样式")
     }
 
-    private func group(_ title: String, commands: [FinderCommand]) -> some View {
+    private func group(_ title: String, caption: String? = nil, commands: [FinderCommand]) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(title).font(.headline)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                if let caption {
+                    Text(caption).font(.caption).foregroundStyle(.secondary)
+                }
+            }
             LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                 ForEach(commands) { command in
                     HStack(spacing: 6) {

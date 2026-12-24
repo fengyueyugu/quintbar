@@ -316,6 +316,13 @@ struct ControlCenter: View {
                                      command: .toggleMenuBar)
             }
         case .keyboard:
+            if model.trusted && model.keyboard.enabled && model.hasDuplicateInstance {
+                SettingsNotice(
+                    text: "检测到有多个 QuintBar 同时运行，Option/Command 互换等改键可能被执行两次而相互抵消，请退出并删除多余副本。",
+                    tone: .orange,
+                    symbol: "exclamationmark.triangle.fill"
+                )
+            }
             KeyboardSettingsView(controller: model.keyboard, authorize: model.requestAccessibility)
         case .gestures:
             if QuintBarCapabilities.isGesturesBuilt {
@@ -334,6 +341,13 @@ struct ControlCenter: View {
             }
         case .finder:
             if QuintBarCapabilities.isFinderBuilt {
+                if model.hasDuplicateInstance {
+                    SettingsNotice(
+                        text: "检测到有多个 QuintBar 同时运行，可能导致 Finder 扩展冲突或改键相互抵消，请只保留一个安装位置。",
+                        tone: .orange,
+                        symbol: "exclamationmark.triangle.fill"
+                    )
+                }
                 if !model.finderEnabled {
                     SettingsCard {
                         HStack(spacing: 12) {
@@ -357,10 +371,23 @@ struct ControlCenter: View {
                         LabeledContent("Finder 右键菜单", value: model.status(for: .finder))
                         Button("管理扩展", action: model.openFinderSettings)
                     }
+                    HStack {
+                        LabeledContent("Finder 工具栏按钮", value: model.finderToolbarPinned ? "已加入工具栏" : "未在工具栏中")
+                        if !model.finderToolbarPinned {
+                            Button("一键添加到工具栏") { model.addFinderToolbarButton(force: true) }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                        }
+                    }
                 }
                 if let msg = model.finderActivationMessage {
                     Text(msg).font(.caption).workbenchSecondaryText()
                 }
+                SettingsNotice(
+                    text: "启用扩展后会自动将「QuintBar」按钮写入 Finder 工具栏配置并刷新 Finder（仅自动添加一次，若手动移出不会反复塞回）。如未来系统版本忽略自动写入，也可在 Finder 的「显示 → 自定义工具栏…」中拖入。",
+                    tone: accent,
+                    symbol: "menubar.arrow.up.rectangle"
+                )
                 Divider()
                 FinderMenuSettingsView()
                 FinderTransferHistoryView()

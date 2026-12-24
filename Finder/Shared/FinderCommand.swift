@@ -21,8 +21,25 @@ struct FinderDocumentTemplate {
 enum FinderCommand: String, Codable, CaseIterable, Identifiable {
     case newText, newMarkdown, newWord, newExcel, newSlides, newCSV, newJSON
     case copyPaths, copyNames, cut, paste, copyTo, moveTo, terminal, appleTerminal, openInCode, stageForShelf
+    case showHiddenFiles, hideHiddenFiles, showExtensions, hideExtensions
+    case openSettings
 
     var id: String { rawValue }
+
+    var isDisplayToggle: Bool {
+        switch self {
+        case .showHiddenFiles, .hideHiddenFiles, .showExtensions, .hideExtensions:
+            return true
+        default:
+            return false
+        }
+    }
+
+    var isConfigurable: Bool { self != .openSettings }
+
+    var isContextMenuAction: Bool {
+        template == nil && !isDisplayToggle && isConfigurable
+    }
 
     var template: FinderDocumentTemplate? {
         switch self {
@@ -58,6 +75,11 @@ enum FinderCommand: String, Codable, CaseIterable, Identifiable {
         case .appleTerminal: return "terminal"
         case .openInCode: return "chevron.left.forwardslash.chevron.right"
         case .stageForShelf: return "tray.and.arrow.down"
+        case .showHiddenFiles: return "eye"
+        case .hideHiddenFiles: return "eye.slash"
+        case .showExtensions: return "textformat.abc"
+        case .hideExtensions: return "ellipsis.rectangle"
+        case .openSettings: return "slider.horizontal.3"
         }
     }
 
@@ -73,6 +95,11 @@ enum FinderCommand: String, Codable, CaseIterable, Identifiable {
         case .copyTo: return "复制到…"
         case .moveTo: return "移动到…"
         case .stageForShelf: return "放到暂存架"
+        case .showHiddenFiles: return "显示隐藏文件"
+        case .hideHiddenFiles: return "不显示隐藏文件"
+        case .showExtensions: return "显示文件扩展名"
+        case .hideExtensions: return "隐藏文件扩展名"
+        case .openSettings: return "自定义…"
         default:
             guard let template else { return rawValue }
             return "\(template.name) (.\(template.ext))"

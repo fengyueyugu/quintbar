@@ -12,7 +12,9 @@ final class FinderIntegration: NSObject, ObservableObject {
     private var terminationPending = false
     private var choosingDestination = false
     var onStageFiles: (([URL]) -> Void)?
+    var onOpenSettings: (() -> Void)?
     private let worker = DispatchQueue(label: "local.quintbar.finder.move", qos: .userInitiated)
+    private let displayQueue = DispatchQueue(label: "local.quintbar.finder.display", qos: .userInitiated)
 
     func start() { NSApp.servicesProvider = self }
 
@@ -41,8 +43,12 @@ final class FinderIntegration: NSObject, ObservableObject {
 
     private func perform(_ command: FinderCommand, urls: [URL], fromExtension: Bool = true) throws {
         guard let first = urls.first else { throw FinderError("请选择一个文件或文件夹。") }
-        if fromExtension {
+        if fromExtension && command.isConfigurable {
             guard FinderMenuPreferences.isEnabled(command) else { throw FinderError("此操作已在 QuintBar 的 Finder 设置中关闭。") }
+        }
+        if command == .openSettings {
+            onOpenSettings?()
+            return
         }
         if command.template != nil {
             let file = try FinderActions.createDocument(command, in: FinderActions.directory(for: first))
@@ -89,6 +95,26 @@ final class FinderIntegration: NSObject, ObservableObject {
         case .stageForShelf:
             guard let onStageFiles else { throw FinderError("暂存架尚未就绪。") }
             onStageFiles(urls)
+        case .showHiddenFiles, .hideHiddenFiles:
+            let visible = command == .showHiddenFiles
+            // Let Finder finish dismissing the toolbar menu before delivering Cmd+Shift+.
+            displayQueue.asyncAfter(deadline: .now() + .milliseconds(80)) {
+                do {
+                    _ = try FinderDisplaySettings.setHiddenFilesVisible(visible)
+                } catch {
+                    DispatchQueue.main.async { self.present(error) }
+                }
+            }
+        case .showExtensions, .hideExtensions:
+            let visible = command == .showExtensions
+            // Run off main thread so a first-time Automation prompt never blocks QuintBar UI.
+            displayQueue.async {
+                do {
+                    _ = try FinderDisplaySettings.setFileExtensionsVisible(visible, urls: urls)
+                } catch {
+                    DispatchQueue.main.async { self.present(error) }
+                }
+            }
         default:
             throw FinderError("不支持的 Finder 操作。")
         }

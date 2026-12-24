@@ -25,7 +25,36 @@ fi
 [[ -d "$source_path" || ( -f "$source_path" && "$source_path" == *.zip ) ]] ||
     { echo "找不到构建产物，请先运行 ./build.sh" >&2; exit 1; }
 
-install_root="${QUINTBAR_INSTALL_ROOT:-$HOME/Applications}"
+is_quintbar_bundle() {
+    local candidate="$1"
+    [[ -d "$candidate" && ! -L "$candidate" && -f "$candidate/Contents/Info.plist" ]] || return 1
+    local bid
+    bid=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$candidate/Contents/Info.plist" 2>/dev/null || true)
+    case "$bid" in
+      com.dockerun.quintbar|com.dockerun.quintbar.staging|com.dockerun.quintbar.dev|local.quintbar.app) return 0 ;;
+      *) return 1 ;;
+    esac
+}
+
+if [[ -z "${QUINTBAR_INSTALL_ROOT:-}" ]]; then
+    user_app="$HOME/Applications/QuintBar.app"
+    system_app="/Applications/QuintBar.app"
+    has_user=0
+    has_system=0
+    if is_quintbar_bundle "$user_app"; then has_user=1; fi
+    if is_quintbar_bundle "$system_app"; then has_system=1; fi
+    if [[ "$has_user" == 1 && "$has_system" == 1 ]]; then
+        printf '检测到两份 QuintBar 安装：%s 与 %s。\n同时保留两份会导致改键互抵及 Finder 扩展冲突。请先移除多余副本，或显式设置 QUINTBAR_INSTALL_ROOT 指定目标目录。\n' "$system_app" "$user_app" >&2
+        exit 1
+    elif [[ "$has_system" == 1 ]]; then
+        install_root="/Applications"
+        printf '检测到已有安装 %s，沿用 /Applications 原地升级以避免生成重复副本。\n' "$system_app"
+    else
+        install_root="$HOME/Applications"
+    fi
+else
+    install_root="$QUINTBAR_INSTALL_ROOT"
+fi
 destination="$install_root/QuintBar.app"
 mkdir -p "$install_root"
 exec 9>>"$install_root/.quintbar-install.lock"
@@ -102,14 +131,45 @@ if [[ "$check_only" == 1 ]]; then exit 0; fi
 mv "$app" "$destination"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$destination" || echo "应用注册待系统刷新" >&2
 if [[ -d "$destination/Contents/PlugIns/QuintBarFinder.appex" ]]; then
+    if [[ "$install_root" == "/Applications" ]]; then
+        other_appex="$HOME/Applications/QuintBar.app/Contents/PlugIns/QuintBarFinder.appex"
+    elif [[ "$install_root" == "$HOME/Applications" ]]; then
+        other_appex="/Applications/QuintBar.app/Contents/PlugIns/QuintBarFinder.appex"
+    else
+        other_appex=""
+    fi
+    if [[ -n "$other_appex" && ! -d "$other_appex" ]]; then
+        pluginkit -r "$other_appex" 2>/dev/null || true
+    fi
     finder_bid=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$destination/Contents/PlugIns/QuintBarFinder.appex/Contents/Info.plist" 2>/dev/null || true)
+    had_toolbar_item=0
     if [[ -n "$finder_bid" ]]; then
+        if python3 - "$finder_bid" <<'PY'
+import plistlib, subprocess, sys
+bid = sys.argv[1]
+try:
+    raw = subprocess.check_output(["defaults", "export", "com.apple.finder", "-"])
+    data = plistlib.loads(raw)
+except Exception:
+    sys.exit(1)
+cfg = data.get("NSToolbar Configuration Browser") or {}
+items = cfg.get("TB Item Identifiers") or []
+sys.exit(0 if bid in items else 1)
+PY
+        then
+            had_toolbar_item=1
+        fi
         pluginkit -e ignore -i "$finder_bid" 2>/dev/null || true
         sleep 0.25
     fi
     pluginkit -a "$destination/Contents/PlugIns/QuintBarFinder.appex" || echo "Finder 扩展注册待系统刷新" >&2
     if [[ -n "$finder_bid" ]]; then
         pluginkit -e use -i "$finder_bid" 2>/dev/null || true
+        if [[ "$had_toolbar_item" == 1 ]]; then
+            # Re-enabling after `ignore` strips the button from Finder's toolbar because
+            # macOS remembers it in FXSyncExtensionToolbarItemsAutomaticallyAdded.
+            defaults delete "$app_bid" finder.toolbarItemRegistered.v1 >/dev/null 2>&1 || true
+        fi
     fi
 fi
 /System/Library/CoreServices/pbs -flush 2>/dev/null || true

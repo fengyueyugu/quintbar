@@ -74,10 +74,14 @@ enum FinderMenuPreferences {
     static var defaultIconStyle: FinderMenuIconStyle { readDefaultIconStyle(suite) }
     static var commandIconStyles: [String: FinderMenuIconStyle] { readCommandIconStyles(suite) }
 
+    private static var configurableCommands: Set<String> {
+        Set(FinderCommand.allCases.filter(\.isConfigurable).map(\.rawValue))
+    }
+
     private static func read(_ suite: String) -> Set<String> {
         let saved = CFPreferencesCopyAppValue(key as CFString, suite as CFString) as? [String]
-        let known = Set(FinderCommand.allCases.map(\.rawValue))
-        return saved.map { Set($0).intersection(known) } ?? Set(FinderCommand.allCases.filter { !$0.defaultVisible }.map(\.rawValue))
+        let known = configurableCommands
+        return saved.map { Set($0).intersection(known) } ?? Set(FinderCommand.allCases.filter { $0.isConfigurable && !$0.defaultVisible }.map(\.rawValue))
     }
 
     private static func readLayout(_ suite: String) -> FinderMenuLayout {
@@ -112,7 +116,7 @@ enum FinderMenuPreferences {
     static func isEnabled(_ command: FinderCommand) -> Bool { !disabled.contains(command.rawValue) }
 
     static func save(_ disabled: Set<String>) -> Bool {
-        let known = Set(FinderCommand.allCases.map(\.rawValue))
+        let known = configurableCommands
         CFPreferencesSetAppValue(key as CFString, disabled.intersection(known).sorted() as CFArray, suite as CFString)
         guard CFPreferencesAppSynchronize(suite as CFString) else { return false }
         return true
