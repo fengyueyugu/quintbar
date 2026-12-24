@@ -22,10 +22,12 @@ import AppKit
     private func updateFill() {
         let color: NSColor
         if fill.alphaComponent == 0 {
-            let emphasis: CGFloat = isHighlighted ? 0.18 : hovering ? 0.09 : 0
+            let emphasis: CGFloat = isHighlighted ? 0.20 : hovering ? 0.11 : 0
             color = NSColor.white.withAlphaComponent(isEnabled ? emphasis : 0)
         } else if isHighlighted {
-            color = fill.blended(withFraction: 0.15, of: .black) ?? fill
+            color = fill.blended(withFraction: 0.14, of: .black) ?? fill
+        } else if hovering {
+            color = fill.blended(withFraction: 0.06, of: .white) ?? fill
         } else { color = fill }
         layer?.backgroundColor = color.cgColor
     }
@@ -216,8 +218,11 @@ extension AreaCaptureEditor: NSTextFieldDelegate {
             }
             editor.draft?.draw(in: ctx, bounds: imageBounds)
             if let selected = editor.selectedBounds {
-                let outline = NSBezierPath(roundedRect: selected.insetBy(dx: -2, dy: -2), xRadius: 7, yRadius: 7)
-                NSColor.systemMint.setStroke()
+                let outline = NSBezierPath(roundedRect: selected.insetBy(dx: -2.5, dy: -2.5), xRadius: 7, yRadius: 7)
+                NSColor.black.withAlphaComponent(0.45).setStroke()
+                outline.lineWidth = 2.6
+                outline.stroke()
+                NSColor.white.withAlphaComponent(0.95).setStroke()
                 outline.lineWidth = 1.25
                 outline.stroke()
             }

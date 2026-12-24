@@ -9,7 +9,7 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
 
 @MainActor final class AreaCaptureEditor: NSObject {
     enum Phase { case selecting, fetching, editing }
-    private enum Picker { case format, border }
+    private enum Picker { case format, border, color }
     private struct ResizeDrag {
         let region: CGRect
         let cursor: CGPoint
@@ -30,6 +30,7 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
     private(set) var marks: [CaptureMark] = []
     private(set) var draft: CaptureMark?
     private(set) var tool: MarkupTool = .arrow
+    private(set) var markColor: CaptureColor = .crimson
     private(set) var message: String?
     private(set) var fileFormat: String
     private(set) var hoveredCorner: CaptureGeometry.Corner?
@@ -51,6 +52,9 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
     private var deleteButton: CaptureHUDButton?
     private var formatButton: CaptureHUDButton?
     private var borderButton: CaptureHUDButton?
+    private var borderPickerButton: CaptureHUDButton?
+    private var borderGroup: NSView?
+    private var colorButton: CaptureHUDButton?
     private var borderTool = MarkupTool.rectangle
     private var picker: Picker?
     private var pickerView: NSView?
@@ -66,7 +70,7 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
     private var completion: CheckedContinuation<Void, Error>?
     private let surfaces: () -> [(NSScreen, CGRect)]
     private let windowFrames: (CGFloat) async -> [CGRect]
-    private let scene: CaptureScene?
+    private var scene: CaptureScene?
     var menuTiles: [CaptureTile] { scene?.tiles ?? [] }
     private let snapshot: (CGRect) async throws -> CGImage
     private let onSelectRegion: ((CGRect) -> Void)?
@@ -273,6 +277,7 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
         panels.removeAll()
         snapTargets = nil
         snapPreview = nil
+        scene = nil
         anchor = nil
         image = nil
         resizeDrag = nil
@@ -286,10 +291,19 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
         completion.resume(with: result)
     }
 
+    private var displayedColor: CaptureColor {
+        if let selectedMark, marks.indices.contains(selectedMark),
+           marks[selectedMark].tool != .cover, !marks[selectedMark].isSealed {
+            return marks[selectedMark].color
+        }
+        return markColor
+    }
+
     private func refresh() {
         panels.forEach { $0.contentView?.needsDisplay = true }
         undoButton?.isEnabled = !changes.isEmpty
         redoButton?.isEnabled = !undone.isEmpty
+        updateColorSwatch()
         positionDeleteButton()
     }
 
@@ -351,10 +365,10 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
             selectedMark = nil
             if tool == .text { beginText(at: p); return }
             if tool == .number {
-                append(CaptureMark(tool: .number, start: local, end: local, caption: String(nextNumber)))
+                append(CaptureMark(tool: .number, start: local, end: local, caption: String(nextNumber), color: markColor))
                 return
             }
-            draft = CaptureMark(tool: tool, start: local, end: local)
+            draft = CaptureMark(tool: tool, start: local, end: local, color: markColor)
         }
         refresh()
     }
@@ -591,7 +605,7 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
                 }
             }
         } else if commit, !value.isEmpty {
-            append(CaptureMark(tool: .text, start: point, end: point, caption: String(value.prefix(100))))
+            append(CaptureMark(tool: .text, start: point, end: point, caption: String(value.prefix(100)), color: markColor))
         }
         refresh()
         return true
@@ -621,6 +635,57 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
         refresh()
     }
 
+    func setColor(_ newColor: CaptureColor) {
+        guard resizeDrag == nil, !draggingMark, finishText(commit: true) else { return }
+        closePicker()
+        if let index = selectedMark, marks.indices.contains(index),
+           marks[index].tool != .cover, !marks[index].isSealed {
+            let old = marks[index]
+            if old.color != newColor {
+                var updated = old
+                updated.color = newColor
+                marks[index] = updated
+                record(CaptureMarkChange(index: index, before: old, after: updated))
+            }
+            markColor = newColor
+        } else {
+            markColor = newColor
+        }
+        updateColorSwatch()
+        refresh()
+    }
+
+    private func updateColorSwatch() {
+        guard let colorButton else { return }
+        let current = displayedColor
+        colorButton.image = Self.colorSwatchImage(current, selected: false, size: 15)
+        colorButton.toolTip = "标注颜色 · \(current.title)"
+        colorButton.setAccessibilityValue(current.title)
+        styleSelection(colorButton, on: picker == .color)
+    }
+
+    private static func colorSwatchImage(_ color: CaptureColor, selected: Bool, size: CGFloat) -> NSImage {
+        let canvas = size + (selected ? 10 : 6)
+        let image = NSImage(size: CGSize(width: canvas, height: canvas), flipped: false) { bounds in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let center = CGRect(x: (bounds.width - size) / 2, y: (bounds.height - size) / 2, width: size, height: size)
+            if selected {
+                ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.95))
+                ctx.setLineWidth(1.6)
+                ctx.strokeEllipse(in: center.insetBy(dx: -2.8, dy: -2.8))
+            }
+            ctx.setFillColor(color.strokeCGColor)
+            ctx.fillEllipse(in: center)
+            let ringAlpha: CGFloat = color == .obsidian ? 0.65 : 0.30
+            ctx.setStrokeColor(CGColor(gray: 1, alpha: ringAlpha))
+            ctx.setLineWidth(1.0)
+            ctx.strokeEllipse(in: center.insetBy(dx: 0.5, dy: 0.5))
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
+
     private func updateToolSelection() {
         for (kind, button) in toolButtons {
             button.state = kind == tool ? .on : .off
@@ -628,25 +693,36 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
             button.setAccessibilityValue(kind == tool ? "已选择" : "未选择")
         }
         if let borderButton {
-            borderButton.image = borderTool.borderGlyph.image(disclosure: true)
-            styleSelection(borderButton, on: tool.isBorder || picker == .border)
+            borderButton.image = borderTool.borderGlyph.image()
+            borderButton.state = tool.isBorder ? .on : .off
+            styleSelection(borderButton, on: tool.isBorder)
             borderButton.setAccessibilityValue(borderTool.borderLabel)
-            borderButton.toolTip = "边框形状 · \(borderTool.borderLabel) (R)"
+            borderButton.toolTip = "\(borderTool.borderLabel) (R)"
         }
+        if let borderPickerButton {
+            styleSelection(borderPickerButton, on: picker == .border)
+        }
+        if let borderGroup {
+            let active = tool.isBorder || picker == .border
+            borderGroup.layer?.backgroundColor = NSColor.white.withAlphaComponent(active ? 0.08 : 0.04).cgColor
+            borderGroup.layer?.borderColor = NSColor.white.withAlphaComponent(active ? 0.22 : 0.08).cgColor
+        }
+        updateColorSwatch()
     }
 
     private func styleSelection(_ button: CaptureHUDButton, on: Bool) {
-        button.contentTintColor = on ? .systemMint : .white
-        button.fill = on ? NSColor.systemMint.withAlphaComponent(0.18) : .clear
+        button.contentTintColor = on ? .white : NSColor.white.withAlphaComponent(0.84)
+        button.fill = on ? NSColor.white.withAlphaComponent(0.18) : .clear
         if !button.title.isEmpty {
             button.attributedTitle = NSAttributedString(string: button.title, attributes: [
-                .font: NSFont.systemFont(ofSize: 12, weight: .medium),
-                .foregroundColor: on ? NSColor.systemMint : NSColor.white
+                .font: NSFont.systemFont(ofSize: 12, weight: on ? .semibold : .medium),
+                .foregroundColor: on ? NSColor.white : NSColor.white.withAlphaComponent(0.88)
             ])
         }
     }
 
     @objc private func arrow() { setTool(.arrow) }
+    @objc private func selectBorderToolAction() { selectBorderTool() }
     func selectBorderTool() { setTool(borderTool) }
     @objc private func cover() { setTool(.cover) }
     @objc private func text() { setTool(.text) }
@@ -813,6 +889,9 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
         shadowButton = nil
         formatButton = nil
         borderButton = nil
+        borderPickerButton = nil
+        borderGroup = nil
+        colorButton = nil
     }
 
     private var formatTitle: String {
@@ -826,92 +905,187 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
         self.pickerView = nil
         picker = nil
         pickerItems.removeAll()
-        if let formatButton { styleSelection(formatButton, on: false) }
-        if let borderButton { styleSelection(borderButton, on: tool.isBorder) }
+        if let formatButton {
+            styleSelection(formatButton, on: false)
+            formatButton.fill = NSColor.white.withAlphaComponent(0.07)
+        }
+        updateToolSelection()
         refresh()
         return true
     }
 
     @objc private func selectFileFormat() { showPicker(.format) }
     @objc private func selectBorderShape() { showPicker(.border) }
+    @objc private func selectMarkColor() { showPicker(.color) }
 
     private func showPicker(_ kind: Picker) {
         if picker == kind { closePicker(); return }
         closePicker()
         guard !draggingMark, finishText(commit: true) else { return }
-        guard let button = kind == .format ? formatButton : borderButton,
-              let canvas = button.window?.contentView else { return }
-        let options: [(String, CaptureGlyph?)]
+        let anchorButton: CaptureHUDButton?
         switch kind {
-        case .format:
-            options = Self.fileFormats.map { ($0.1, $0.0 == fileFormat ? .check : nil) }
-            pickerFocus = Self.fileFormats.firstIndex(where: { $0.0 == fileFormat }) ?? 0
-        case .border:
-            options = MarkupTool.borders.map { ($0.borderLabel, $0.borderGlyph) }
-            pickerFocus = MarkupTool.borders.firstIndex(of: borderTool) ?? 0
+        case .format: anchorButton = formatButton
+        case .border: anchorButton = borderPickerButton ?? borderButton
+        case .color: anchorButton = colorButton
         }
+        guard let button = anchorButton, let canvas = button.window?.contentView else { return }
         let position = canvas.convert(button.bounds, from: button)
-        let size = CGSize(width: 104, height: 12 + 28 * options.count)
+
+        let size: CGSize
+        switch kind {
+        case .color:
+            size = CGSize(width: 16 + CGFloat(CaptureColor.allCases.count) * 30, height: 42)
+        case .format:
+            size = CGSize(width: 108, height: 12 + 30 * CGFloat(Self.fileFormats.count))
+        case .border:
+            size = CGSize(width: 108, height: 12 + 30 * CGFloat(MarkupTool.borders.count))
+        }
         let x = min(max(8, position.midX - size.width / 2), canvas.bounds.maxX - size.width - 8)
-        let above = position.maxY + 10
-        let y = above + size.height <= canvas.bounds.maxY - 8 ? above : max(8, position.minY - size.height - 10)
+        let above = position.maxY + 12
+        let y = above + size.height <= canvas.bounds.maxY - 8 ? above : max(8, position.minY - size.height - 12)
         let list = hud(frame: CGRect(origin: CGPoint(x: x, y: y), size: size))
-        list.setAccessibilityLabel(kind == .format ? "截图文件格式" : "边框形状")
-        for (index, option) in options.enumerated() {
-            let item = hudButton(option.0, glyph: option.1, action: #selector(applyPickerItem(_:)), title: option.0)
-            item.tag = index
-            item.frame = CGRect(x: 4, y: size.height - 32 - CGFloat(index) * 28, width: 96, height: 28)
-            list.addSubview(item)
-            pickerItems.append(item)
-            styleSelection(item, on: index == pickerFocus)
+        let content = hudContent(of: list)
+        switch kind {
+        case .color:
+            list.setAccessibilityLabel("标注颜色")
+            let current = displayedColor
+            pickerFocus = CaptureColor.allCases.firstIndex(of: current) ?? 0
+            for (index, swatch) in CaptureColor.allCases.enumerated() {
+                let item = CaptureHUDButton(frame: CGRect(x: 8 + CGFloat(index) * 30, y: 6, width: 30, height: 30))
+                item.target = self
+                item.action = #selector(applyPickerItem(_:))
+                item.tag = index
+                item.isBordered = false
+                item.bezelStyle = .accessoryBarAction
+                item.setButtonType(.momentaryPushIn)
+                item.refusesFirstResponder = true
+                item.imagePosition = .imageOnly
+                item.image = Self.colorSwatchImage(swatch, selected: index == pickerFocus, size: 15)
+                item.wantsLayer = true
+                item.layer?.cornerRadius = 15
+                item.toolTip = swatch.title
+                item.setAccessibilityLabel(swatch.title)
+                item.setAccessibilityValue(index == pickerFocus ? "已选择" : "未选择")
+                content.addSubview(item)
+                pickerItems.append(item)
+            }
+        case .format, .border:
+            let options: [(String, CaptureGlyph?)]
+            if kind == .format {
+                options = Self.fileFormats.map { ($0.1, $0.0 == fileFormat ? .check : nil) }
+                pickerFocus = Self.fileFormats.firstIndex(where: { $0.0 == fileFormat }) ?? 0
+                list.setAccessibilityLabel("截图文件格式")
+            } else {
+                options = MarkupTool.borders.map { ($0.borderLabel, $0.borderGlyph) }
+                pickerFocus = MarkupTool.borders.firstIndex(of: borderTool) ?? 0
+                list.setAccessibilityLabel("边框形状")
+            }
+            for (index, option) in options.enumerated() {
+                let item = hudButton(option.0, glyph: option.1, action: #selector(applyPickerItem(_:)), title: option.0)
+                item.tag = index
+                item.frame = CGRect(x: 6, y: size.height - 36 - CGFloat(index) * 30, width: size.width - 12, height: 28)
+                content.addSubview(item)
+                pickerItems.append(item)
+                styleSelection(item, on: index == pickerFocus)
+            }
         }
         canvas.addSubview(list)
         pickerView = list
         picker = kind
-        styleSelection(button, on: true)
+        if kind == .format { styleSelection(button, on: true) }
+        updateToolSelection()
         hoverCorner(nil)
         refresh()
     }
 
     @objc private func applyPickerItem(_ sender: NSButton) {
         guard let picker, pickerItems.indices.contains(sender.tag) else { return }
+        let tag = sender.tag
         closePicker()
         if picker == .border {
-            setTool(MarkupTool.borders[sender.tag])
+            setTool(MarkupTool.borders[tag])
             return
         }
-        fileFormat = Self.fileFormats[sender.tag].0
+        if picker == .color {
+            setColor(CaptureColor.allCases[tag])
+            return
+        }
+        fileFormat = Self.fileFormats[tag].0
         if let formatButton {
             formatButton.title = formatTitle
             formatButton.setAccessibilityValue(formatTitle)
             styleSelection(formatButton, on: false)
+            formatButton.fill = NSColor.white.withAlphaComponent(0.07)
         }
     }
 
     func handlePickerKey(_ key: UInt16) -> Bool {
-        guard pickerView != nil else { return false }
+        guard pickerView != nil, let picker else { return false }
         switch key {
         case 53: closePicker()
         case 36, 76: applyPickerItem(pickerItems[pickerFocus])
-        case 125, 126:
-            pickerFocus = (pickerFocus + (key == 125 ? 1 : -1) + pickerItems.count) % pickerItems.count
-            for (index, item) in pickerItems.enumerated() { styleSelection(item, on: index == pickerFocus) }
+        case 123, 126:
+            pickerFocus = (pickerFocus - 1 + pickerItems.count) % pickerItems.count
+            updatePickerFocus(for: picker)
+        case 124, 125:
+            pickerFocus = (pickerFocus + 1) % pickerItems.count
+            updatePickerFocus(for: picker)
         default: break
         }
         return true
     }
 
+    private func updatePickerFocus(for picker: Picker) {
+        for (index, item) in pickerItems.enumerated() {
+            if picker == .color {
+                let swatch = CaptureColor.allCases[index]
+                item.image = Self.colorSwatchImage(swatch, selected: index == pickerFocus, size: 15)
+            } else {
+                styleSelection(item, on: index == pickerFocus)
+            }
+        }
+    }
+
+    private func hudContent(of container: NSView) -> NSView {
+        container.subviews.first ?? container
+    }
+
     private func hud(frame: CGRect = .zero) -> NSView {
-        let view = NSView(frame: frame)
-        view.appearance = NSAppearance(named: .darkAqua)
-        view.wantsLayer = true
+        let wrapper = NSView(frame: frame)
+        wrapper.appearance = NSAppearance(named: .darkAqua)
+        wrapper.wantsLayer = true
+        wrapper.layer?.masksToBounds = false
+        let shadow = NSShadow()
+        shadow.shadowOffset = NSSize(width: 0, height: -6)
+        shadow.shadowBlurRadius = 18
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.42)
+        wrapper.shadow = shadow
+
         let opaque = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        view.layer?.backgroundColor = NSColor(white: 0.10, alpha: opaque ? 1 : 0.96).cgColor
-        view.layer?.cornerRadius = 12
-        view.layer?.borderWidth = 1
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        view.layer?.borderColor = NSColor.white.withAlphaComponent(contrast ? 0.38 : 0.15).cgColor
-        return view
+        let surface: NSView
+        if opaque {
+            let solid = NSView(frame: wrapper.bounds)
+            solid.wantsLayer = true
+            solid.layer?.backgroundColor = NSColor(srgbRed: 0.11, green: 0.12, blue: 0.14, alpha: 1).cgColor
+            surface = solid
+        } else {
+            let blur = NSVisualEffectView(frame: wrapper.bounds)
+            blur.material = .hudWindow
+            blur.blendingMode = .withinWindow
+            blur.state = .active
+            blur.appearance = NSAppearance(named: .darkAqua)
+            blur.wantsLayer = true
+            blur.layer?.backgroundColor = NSColor(srgbRed: 0.09, green: 0.10, blue: 0.12, alpha: 0.68).cgColor
+            surface = blur
+        }
+        surface.autoresizingMask = [.width, .height]
+        surface.layer?.cornerRadius = 13
+        surface.layer?.masksToBounds = true
+        surface.layer?.borderWidth = 1
+        surface.layer?.borderColor = NSColor.white.withAlphaComponent(contrast ? 0.36 : 0.14).cgColor
+        wrapper.addSubview(surface)
+        return wrapper
     }
 
     private func hudButton(_ label: String, glyph: CaptureGlyph?, action: Selector, title: String = "") -> CaptureHUDButton {
@@ -929,7 +1103,7 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
         button.toolTip = label
         button.setAccessibilityLabel(label)
         button.wantsLayer = true
-        button.layer?.cornerRadius = 6
+        button.layer?.cornerRadius = 8
         styleSelection(button, on: false)
         return button
     }
@@ -942,79 +1116,120 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
             })
         guard let panel, let canvas = panel.contentView else { return }
         let stack = NSStackView()
-        let compact = panel.frame.width < 650
-        stack.orientation = .horizontal; stack.alignment = .centerY; stack.spacing = compact ? 1 : 3
-        stack.edgeInsets = NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6)
-        func control(_ label: String, _ glyph: CaptureGlyph?, _ selector: Selector, text: String = "", width: CGFloat = 27) -> CaptureHUDButton {
+        let compact = panel.frame.width < 720
+        let iconSize: CGFloat = compact ? 26 : 30
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = compact ? 1 : 4
+        stack.edgeInsets = NSEdgeInsets(top: 7, left: compact ? 6 : 8, bottom: 7, right: compact ? 6 : 8)
+        func control(_ label: String, _ glyph: CaptureGlyph?, _ selector: Selector, text: String = "", width: CGFloat? = nil) -> CaptureHUDButton {
             let button = hudButton(label, glyph: glyph, action: selector, title: text)
-            NSLayoutConstraint.activate([button.widthAnchor.constraint(equalToConstant: width),
-                                         button.heightAnchor.constraint(equalToConstant: 28)])
+            NSLayoutConstraint.activate([button.widthAnchor.constraint(equalToConstant: width ?? iconSize),
+                                         button.heightAnchor.constraint(equalToConstant: 30)])
             stack.addArrangedSubview(button)
             return button
         }
         func divider() {
             let line = NSView()
             line.wantsLayer = true
-            line.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.15).cgColor
-            line.widthAnchor.constraint(equalToConstant: 1).isActive = true
-            line.heightAnchor.constraint(equalToConstant: 16).isActive = true
+            line.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.14).cgColor
+            NSLayoutConstraint.activate([line.widthAnchor.constraint(equalToConstant: 1),
+                                         line.heightAnchor.constraint(equalToConstant: 18)])
             stack.addArrangedSubview(line)
         }
         if !choosesScrollRegion {
             toolButtons[.arrow] = control("画箭头 (A)", .arrow, #selector(arrow))
-            borderButton = control("边框形状", nil, #selector(selectBorderShape), width: 39)
+
+            let groupWidth: CGFloat = compact ? 40 : 45
+            let mainWidth: CGFloat = compact ? 26 : 29
+            let chevWidth: CGFloat = groupWidth - mainWidth - 1
+            let group = NSView()
+            group.wantsLayer = true
+            group.layer?.cornerRadius = 8
+            group.layer?.borderWidth = 1
+            group.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([group.widthAnchor.constraint(equalToConstant: groupWidth),
+                                         group.heightAnchor.constraint(equalToConstant: 30)])
+            let mainShape = hudButton("边框形状", glyph: borderTool.borderGlyph, action: #selector(selectBorderToolAction))
+            mainShape.frame = CGRect(x: 0, y: 0, width: mainWidth, height: 30)
+            let splitLine = NSView(frame: CGRect(x: mainWidth, y: 7, width: 1, height: 16))
+            splitLine.wantsLayer = true
+            splitLine.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
+            let chevron = hudButton("选择其他形状", glyph: .disclosure, action: #selector(selectBorderShape))
+            chevron.frame = CGRect(x: mainWidth + 1, y: 0, width: chevWidth, height: 30)
+            group.addSubview(mainShape)
+            group.addSubview(splitLine)
+            group.addSubview(chevron)
+            stack.addArrangedSubview(group)
+            borderGroup = group
+            borderButton = mainShape
+            borderPickerButton = chevron
+
             toolButtons[.cover] = control("实心遮盖 (B)", .cover, #selector(cover))
             toolButtons[.text] = control("文字 (T)", .text, #selector(text))
             toolButtons[.number] = control("步骤序号 (N)", .number, #selector(number))
+
+            let swatch = hudButton("标注颜色", glyph: nil, action: #selector(selectMarkColor))
+            NSLayoutConstraint.activate([swatch.widthAnchor.constraint(equalToConstant: iconSize),
+                                         swatch.heightAnchor.constraint(equalToConstant: 30)])
+            stack.addArrangedSubview(swatch)
+            colorButton = swatch
+
             divider()
             let shadow = control("图片阴影", .shadow, #selector(toggleImageShadow))
             styleSelection(shadow, on: imageShadow)
             shadow.setAccessibilityValue(imageShadow ? "已开启" : "已关闭")
             shadowButton = shadow
-            divider()
             undoButton = control("撤销上一次标注 (⌘Z)", .undo, #selector(undo))
             redoButton = control("重做上一次标注 (⇧⌘Z)", .redo, #selector(redo))
             divider()
         }
         if !editsPin { _ = control("重新框选", .reselect, #selector(reselect)) }
-        _ = control("取消 (Esc)", .close, #selector(cancelButton))
         if choosesScrollRegion {
-            _ = control("开始长截图 (Return)", .scroll, #selector(copyButton), text: "开始长截图", width: 99)
+            let start = control("开始长截图 (Return)", .scroll, #selector(copyButton), text: "开始长截图", width: 104)
+            stylePrimary(start)
         } else if editsPin {
-            let done = control("完成编辑 (Return)", nil, #selector(saveButton), text: "完成", width: 50)
+            let done = control("完成编辑 (Return)", nil, #selector(saveButton), text: "完成", width: 54)
             stylePrimary(done)
         } else {
-            divider()
-            let format = control("保存格式", .disclosure, #selector(selectFileFormat), text: formatTitle, width: 58)
+            let format = control("保存格式", .disclosure, #selector(selectFileFormat), text: formatTitle, width: compact ? 52 : 60)
             format.imagePosition = .imageTrailing
+            format.fill = NSColor.white.withAlphaComponent(0.07)
             format.setAccessibilityValue(formatTitle)
             formatButton = format
-            _ = control("保存到设置的目录 (⌘S)", nil, #selector(saveButton), text: "保存", width: 38)
-            let pin = control("钉图 (⌘P)", nil, #selector(pinButton), text: compact ? "" : "钉图", width: compact ? 27 : 56)
+            _ = control("保存到设置的目录 (⌘S)", nil, #selector(saveButton), text: "保存", width: compact ? 38 : 42)
+            let pin = control("钉图 (⌘P)", nil, #selector(pinButton), text: compact ? "" : "钉图", width: compact ? iconSize : 58)
             pin.image = NSImage(systemSymbolName: "pin", accessibilityDescription: nil)
-            let shelf = control("放入暂存架 (⌘J)", nil, #selector(shelfButton), text: compact ? "" : "暂存架", width: compact ? 27 : 69)
+            let shelf = control("放入暂存架 (⌘J)", nil, #selector(shelfButton), text: compact ? "" : "暂存架", width: compact ? iconSize : 72)
             shelf.image = NSImage(systemSymbolName: "tray.and.arrow.down", accessibilityDescription: nil)
-            let copy = control("复制到剪贴板 (Return)", nil, #selector(copyButton), text: "复制", width: 43)
+            let copy = control("复制到剪贴板 (Return)", nil, #selector(copyButton), text: "复制", width: compact ? 42 : 48)
             stylePrimary(copy)
         }
+        divider()
+        let dismiss = control("取消 (Esc)", .close, #selector(cancelButton))
+        dismiss.contentTintColor = NSColor(srgbRed: 1.0, green: 0.62, blue: 0.59, alpha: 0.92)
+        dismiss.toolTip = "取消 (Esc)"
+
         let bar = hud()
         bar.setAccessibilityElement(false)
-        let size = NSSize(width: ceil(stack.fittingSize.width), height: 38)
+        let size = NSSize(width: ceil(stack.fittingSize.width), height: 44)
         let frame = CaptureGeometry.toolbarFrame(selection: selection, visible: panel.frame.intersection(panel.screen?.visibleFrame ?? panel.frame), size: size)
         bar.frame = panel.convertFromScreen(frame)
-        stack.frame = bar.bounds
+        let content = hudContent(of: bar)
+        stack.frame = content.bounds
         stack.autoresizingMask = [.width, .height]
-        bar.addSubview(stack)
+        content.addSubview(stack)
         canvas.addSubview(bar)
         toolbar = bar
         updateToolSelection()
     }
 
     private func stylePrimary(_ button: CaptureHUDButton) {
-        button.fill = NSColor(srgbRed: 0.69, green: 0.92, blue: 0.85, alpha: 1)
+        button.fill = NSColor(srgbRed: 0.95, green: 0.96, blue: 0.98, alpha: 1)
+        button.contentTintColor = NSColor(srgbRed: 0.08, green: 0.09, blue: 0.11, alpha: 1)
         button.attributedTitle = NSAttributedString(string: button.title, attributes: [
             .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: NSColor(white: 0.09, alpha: 1)
+            .foregroundColor: NSColor(srgbRed: 0.08, green: 0.09, blue: 0.11, alpha: 1)
         ])
     }
 }

@@ -6,7 +6,7 @@ enum CaptureGlyph {
     case shadow, undo, redo, reselect, close, check, disclosure, scroll, pencil, copy, background
 
     func image(disclosure: Bool = false) -> NSImage {
-        let width: CGFloat = disclosure ? 27 : self == .disclosure ? 9 : 18
+        let width: CGFloat = disclosure ? 27 : self == .disclosure ? 10 : 18
         let image = NSImage(size: CGSize(width: width, height: 18), flipped: false) { bounds in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.saveGState()

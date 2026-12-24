@@ -391,6 +391,30 @@ checkSnapTargets()
     let other = try await scene.capture(outside, live: live)
     precondition(requested == [larger, outside] && isRed(pixel(other, x: 20, bottomY: 20)))
     print("Menu snapshot: click after dismissal, expanded selection, negative origin, Retina and unaffected live regions passed")
+
+    // Full-screen WYSIWYG freeze must serve both single-display and cross-display crops without live capture.
+    let leftFrame = CGRect(x: -100, y: 0, width: 100, height: 80)
+    let rightFrame = CGRect(x: 0, y: 0, width: 100, height: 80)
+    let frozenScene = CaptureScene(
+        windows: [leftFrame, rightFrame],
+        menus: [],
+        tiles: [
+            .init(rect: leftFrame, scale: 2, image: bitmap(width: 200, height: 160, color: blue)),
+            .init(rect: rightFrame, scale: 2, image: bitmap(width: 200, height: 160, color: red))
+        ],
+        frozenFullScreen: true
+    )
+    var frozenLiveCalls = 0
+    let frozenLive: (CGRect) async throws -> CGImage = { rect in
+        frozenLiveCalls += 1
+        return bitmap(width: Int(rect.width), height: Int(rect.height), color: CGColor(gray: 0, alpha: 1))
+    }
+    let singleCrop = try await frozenScene.capture(CGRect(x: 10, y: 10, width: 40, height: 30), live: frozenLive)
+    precondition(frozenLiveCalls == 0 && singleCrop.width == 80 && singleCrop.height == 60 && isRed(pixel(singleCrop, x: 20, bottomY: 20)))
+    let crossCrop = try await frozenScene.capture(CGRect(x: -30, y: 10, width: 60, height: 30), live: frozenLive)
+    precondition(frozenLiveCalls == 0 && crossCrop.width == 120 && crossCrop.height == 60)
+    precondition(pixel(crossCrop, x: 20, bottomY: 20)[2] > 200 && isRed(pixel(crossCrop, x: 100, bottomY: 20)))
+    print("Full-screen WYSIWYG freeze: single-display and cross-display crops bypass live capture")
 }
 
 private func checkRepeatedAndScrollingCapture() throws {
@@ -809,16 +833,36 @@ try checkRepeatedAndScrollingCapture()
     try await Task.sleep(for: .milliseconds(160))
     precondition(editor.selection == initialRect && editor.image?.width == Int(initialRect.width * 2))
     let border = button("边框形状", in: canvas)!
+    let shapePicker = button("选择其他形状", in: canvas)!
     let firstCopy = button("复制到剪贴板 (Return)", in: canvas)!
+    let firstCancel = button("取消 (Esc)", in: canvas)!
     let toolbarRect = panel.convertToScreen(canvas.convert(firstCopy.bounds, from: firstCopy))
+    let cancelRect = panel.convertToScreen(canvas.convert(firstCancel.bounds, from: firstCancel))
     precondition(toolbarRect.maxY < editor.selection.minY && rect.contains(toolbarRect),
                  "Toolbar copy button \(toolbarRect) outside \(rect) or overlapping \(editor.selection)")
+    precondition(cancelRect.minX > toolbarRect.maxX, "Cancel button must sit on the far right of the toolbar")
+    // Clicking the main shape button selects rectangle directly without opening the picker.
     border.performClick(nil)
-    button("矩形", in: canvas)!.performClick(nil)
+    precondition(editor.tool == .rectangle && button("圆形", in: canvas) == nil)
     drag(CGPoint(x: start.x+12, y: start.y+15), CGPoint(x:start.x+115, y:start.y+58))
-    precondition(editor.marks.count == 1 && button("撤销上一次标注 (⌘Z)", in: canvas)!.isEnabled)
+    precondition(editor.marks.count == 1 && editor.marks[0].color == .crimson && button("撤销上一次标注 (⌘Z)", in: canvas)!.isEnabled)
+    // Switching color with nothing selected affects only future marks, not existing ones.
+    button("标注颜色", in: canvas)!.performClick(nil)
+    button("钴蓝", in: canvas)!.performClick(nil)
+    precondition(editor.markColor == .cobalt && editor.marks[0].color == .crimson)
+    // Selecting an existing mark and switching color recolors only that mark (undoable).
     let box = editor.marks[0]
     let boxEdge = CGPoint(x: start.x + 66, y: start.y + 15)
+    drag(boxEdge, boxEdge)
+    precondition(editor.selectedMark == 0)
+    button("标注颜色", in: canvas)!.performClick(nil)
+    button("翠青", in: canvas)!.performClick(nil)
+    precondition(editor.marks[0].color == .teal)
+    button("撤销上一次标注 (⌘Z)", in: canvas)!.performClick(nil)
+    precondition(editor.marks[0].color == .crimson)
+    button("标注颜色", in: canvas)!.performClick(nil)
+    button("绯红", in: canvas)!.performClick(nil)
+    precondition(editor.markColor == .crimson)
     drag(boxEdge, CGPoint(x: boxEdge.x + 14, y: boxEdge.y + 11))
     precondition(editor.marks == [box.translated(x: 14, y: 11)])
     button("撤销上一次标注 (⌘Z)", in: canvas)!.performClick(nil)
@@ -844,7 +888,7 @@ try checkRepeatedAndScrollingCapture()
     precondition(editor.marks == [box.translated(x: 14, y: 11)] && !redo.isEnabled)
     undo.performClick(nil)
     undo.performClick(nil)
-    border.performClick(nil)
+    shapePicker.performClick(nil)
     precondition(button("圆形", in: canvas)?.image?.size == CGSize(width: 18, height: 18))
     arrowKey(125)
     arrowKey(36)
@@ -863,7 +907,7 @@ try checkRepeatedAndScrollingCapture()
     precondition(editor.marks == [movedCircle])
     redo.performClick(nil)
     precondition(editor.marks.isEmpty)
-    border.performClick(nil)
+    shapePicker.performClick(nil)
     button("椭圆", in: canvas)!.performClick(nil)
     drag(roundStart, CGPoint(x: roundStart.x + 70, y: roundStart.y + 30))
     let oval = editor.marks[0]
@@ -1043,7 +1087,6 @@ try checkRepeatedAndScrollingCapture()
     tool.captureArea()
     let second = try await selectArea()
     try await press("边框形状", in: second)
-    try await press("矩形", in: second)
     draw(in: second, from: CGPoint(x: 107, y: 210), to: CGPoint(x: 154, y: 247))
     try await press("复制到剪贴板 (Return)", in: second)
     try await wait("Second capture did not complete") { !tool.busy }
@@ -1118,7 +1161,10 @@ try checkRepeatedAndScrollingCapture()
     precondition(edited.editDocument?.marks.contains(where: { $0.caption == "钉图补充" }) == true && edited.file == nil)
     precondition(pin.frame == resizedPin && pin.contentView === pinView && tool.pinnedCount == 1)
     precondition(board.changeCount == pendingBoard && board.data(forType: .png) == originallyCopied)
-    precondition(activeWindow("截图背景") === backgroundDuringPinEdit && backgroundHost.rootView.source.image === edited.image)
+    precondition(activeWindow("截图背景") === backgroundDuringPinEdit
+                 && backgroundHost.rootView.source.id == edited.id
+                 && backgroundHost.rootView.source.image.width == edited.image.width
+                 && backgroundHost.rootView.source.image.height == edited.image.height)
     precondition(pixel(backgroundHost.rootView.source.image, x: 80, bottomY: 36) == [0, 0, 0, 255])
     backgroundDuringPinEdit.close()
     try await wait("Closing background did not return to the edited result") {

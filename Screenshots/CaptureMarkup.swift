@@ -27,6 +27,58 @@ enum MarkupTool: CaseIterable, Equatable {
     }
 }
 
+enum CaptureColor: String, CaseIterable, Equatable, Codable {
+    case crimson, amber, teal, cobalt, iris, obsidian
+
+    var title: String {
+        switch self {
+        case .crimson: return "绯红"
+        case .amber: return "琥珀"
+        case .teal: return "翠青"
+        case .cobalt: return "钴蓝"
+        case .iris: return "暮紫"
+        case .obsidian: return "曜黑"
+        }
+    }
+
+    var strokeRGB: (CGFloat, CGFloat, CGFloat) {
+        switch self {
+        case .crimson: return (0.89, 0.20, 0.20)
+        case .amber: return (0.91, 0.54, 0.12)
+        case .teal: return (0.10, 0.64, 0.52)
+        case .cobalt: return (0.18, 0.43, 0.88)
+        case .iris: return (0.48, 0.32, 0.82)
+        case .obsidian: return (0.16, 0.17, 0.20)
+        }
+    }
+
+    var badgeRGB: (CGFloat, CGFloat, CGFloat) {
+        switch self {
+        case .crimson: return (0.76, 0.15, 0.17)
+        case .amber: return (0.78, 0.42, 0.06)
+        case .teal: return (0.08, 0.50, 0.41)
+        case .cobalt: return (0.14, 0.34, 0.74)
+        case .iris: return (0.39, 0.24, 0.70)
+        case .obsidian: return (0.13, 0.14, 0.17)
+        }
+    }
+
+    var strokeCGColor: CGColor {
+        let (r, g, b) = strokeRGB
+        return CGColor(srgbRed: r, green: g, blue: b, alpha: 1)
+    }
+
+    var badgeCGColor: CGColor {
+        let (r, g, b) = badgeRGB
+        return CGColor(srgbRed: r, green: g, blue: b, alpha: 1)
+    }
+
+    var nsColor: NSColor {
+        let (r, g, b) = strokeRGB
+        return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+    }
+}
+
 struct CaptureMark: Equatable {
     private struct CaptionLayout {
         let line: CTLine
@@ -39,6 +91,7 @@ struct CaptureMark: Equatable {
     var end: CGPoint
     var caption = ""
     var isSealed = false
+    var color: CaptureColor = .crimson
 
     var isEditableLabel: Bool { tool == .text || tool == .number }
 
@@ -92,7 +145,7 @@ struct CaptureMark: Equatable {
     func translated(x: CGFloat, y: CGFloat) -> Self {
         Self(tool: tool,
              start: CGPoint(x: start.x + x, y: start.y + y),
-             end: CGPoint(x: end.x + x, y: end.y + y), caption: caption, isSealed: isSealed)
+             end: CGPoint(x: end.x + x, y: end.y + y), caption: caption, isSealed: isSealed, color: color)
     }
 
     var isVisible: Bool {
@@ -123,8 +176,8 @@ struct CaptureMark: Equatable {
         context.saveGState()
         context.setLineCap(.round)
         context.setLineJoin(.round)
-        for (color, width) in [(CGColor(gray: 1, alpha: 0.9), 4.5), (CGColor(srgbRed: 0.91, green: 0.16, blue: 0.13, alpha: 1), 3.0)] {
-            context.setLineWidth(width); context.setStrokeColor(color)
+        for (strokeColor, width) in [(CGColor(gray: 1, alpha: 0.88), 4.5), (color.strokeCGColor, 3.0)] {
+            context.setLineWidth(width); context.setStrokeColor(strokeColor)
             context.addPath(path); context.strokePath()
         }
         context.restoreGState()
@@ -186,9 +239,7 @@ struct CaptureMark: Equatable {
         context.saveGState()
         context.saveGState()
         context.setShadow(offset: CGSize(width: 0, height: -1), blur: 2, color: CGColor(gray: 0, alpha: 0.28))
-        let fill = tool == .number
-            ? CGColor(srgbRed: 0.76, green: 0.13, blue: 0.17, alpha: 1)
-            : CGColor(srgbRed: 0.66, green: 0.09, blue: 0.12, alpha: 1)
+        let fill = color.badgeCGColor
         context.setFillColor(fill)
         context.addPath(outline)
         context.fillPath()

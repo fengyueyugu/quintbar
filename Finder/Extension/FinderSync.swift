@@ -49,7 +49,9 @@ final class QuintBarFinderSync: FIFinderSync {
                                 layout: FinderMenuPreferences.refreshLayout(),
                                 hasContainer: hasContainer,
                                 defaultIconStyle: defaultIconStyle,
-                                iconStyles: iconStyles)
+                                iconStyles: iconStyles,
+                                actionPlacements: FinderMenuPreferences.refreshActionPlacements(),
+                                actionOrder: FinderMenuPreferences.refreshActionOrder())
     }
 
     private static let formatActions: [(FinderCommand, Selector, Selector)] = [
@@ -181,6 +183,22 @@ final class QuintBarFinderSync: FIFinderSync {
         #endif
     }
 
+    private static func actionSelector(for command: FinderCommand, background: Bool) -> Selector? {
+        switch command {
+        case .copyPaths: return background ? #selector(copyContainer(_:)) : #selector(copyItems(_:))
+        case .copyNames: return background ? #selector(copyContainerName(_:)) : #selector(copyNames(_:))
+        case .cut: return background ? nil : #selector(cutItems(_:))
+        case .copyTo: return background ? nil : #selector(copyToFolder(_:))
+        case .moveTo: return background ? nil : #selector(moveToFolder(_:))
+        case .stageForShelf: return background ? nil : #selector(stageForShelfItems(_:))
+        case .paste: return background ? #selector(pasteInContainer(_:)) : #selector(pasteInItem(_:))
+        case .terminal: return background ? #selector(terminalInContainer(_:)) : #selector(terminalInItem(_:))
+        case .appleTerminal: return background ? #selector(systemTerminalInContainer(_:)) : #selector(systemTerminalInItem(_:))
+        case .openInCode: return background ? #selector(codeInContainer(_:)) : #selector(codeInItem(_:))
+        default: return nil
+        }
+    }
+
     static func commandMenu(
         background: Bool,
         hidden: Set<String>,
@@ -188,14 +206,20 @@ final class QuintBarFinderSync: FIFinderSync {
         layout: FinderMenuLayout = .tiled,
         hasContainer: Bool = true,
         defaultIconStyle: FinderMenuIconStyle = .brandColor,
-        iconStyles: [String: FinderMenuIconStyle] = [:]
+        iconStyles: [String: FinderMenuIconStyle] = [:],
+        actionPlacements: [String: FinderMenuPlacement] = [:],
+        actionOrder: [String] = []
     ) -> NSMenu? {
-        let contentMenu = NSMenu(title: "QuintBar")
-        contentMenu.autoenablesItems = false
-        func add(_ command: FinderCommand, _ selector: Selector) {
+        let topMenu = NSMenu(title: "QuintBar")
+        topMenu.autoenablesItems = false
+        let subMenu = NSMenu(title: "QuintBar")
+        subMenu.autoenablesItems = false
+        let defaultPlacement: FinderMenuPlacement = layout == .tiled ? .topLevel : .submenu
+
+        func add(_ command: FinderCommand, _ selector: Selector, to targetMenu: NSMenu) {
             guard !hidden.contains(command.rawValue) else { return }
             let title = command.template == nil ? command.title : "新建" + command.title
-            contentMenu.addItem(makeMenuItem(
+            targetMenu.addItem(makeMenuItem(
                 command,
                 title: title,
                 action: selector,
@@ -204,49 +228,42 @@ final class QuintBarFinderSync: FIFinderSync {
                 iconStyles: iconStyles
             ))
         }
+
         if hasContainer {
+            let formatTarget = defaultPlacement == .topLevel ? topMenu : subMenu
             for (command, selected, container) in formatActions {
-                add(command, background ? container : selected)
+                add(command, background ? container : selected, to: formatTarget)
             }
         }
-        let startOfActions = contentMenu.numberOfItems
-        add(.copyPaths, background ? #selector(copyContainer(_:)) : #selector(copyItems(_:)))
-        add(.copyNames, background ? #selector(copyContainerName(_:)) : #selector(copyNames(_:)))
-        if !background {
-            add(.cut, #selector(cutItems(_:)))
-            add(.copyTo, #selector(copyToFolder(_:)))
-            add(.moveTo, #selector(moveToFolder(_:)))
-            add(.stageForShelf, #selector(stageForShelfItems(_:)))
+        let topActionsStart = topMenu.numberOfItems
+        let subActionsStart = subMenu.numberOfItems
+        for command in FinderMenuPreferences.resolvedActionOrder(actionOrder) {
+            if command == .paste && !hasContainer { continue }
+            guard let selector = actionSelector(for: command, background: background) else { continue }
+            let placement = actionPlacements[command.rawValue] ?? defaultPlacement
+            add(command, selector, to: placement == .topLevel ? topMenu : subMenu)
         }
-        if hasContainer {
-            add(.paste, background ? #selector(pasteInContainer(_:)) : #selector(pasteInItem(_:)))
+        if topActionsStart > 0 && topMenu.numberOfItems > topActionsStart {
+            topMenu.insertItem(.separator(), at: topActionsStart)
         }
-        if startOfActions > 0 && contentMenu.numberOfItems > startOfActions {
-            contentMenu.insertItem(.separator(), at: startOfActions)
+        if subActionsStart > 0 && subMenu.numberOfItems > subActionsStart {
+            subMenu.insertItem(.separator(), at: subActionsStart)
         }
-        let startOfOpen = contentMenu.numberOfItems
-        add(.terminal, background ? #selector(terminalInContainer(_:)) : #selector(terminalInItem(_:)))
-        add(.appleTerminal, background ? #selector(systemTerminalInContainer(_:)) : #selector(systemTerminalInItem(_:)))
-        add(.openInCode, background ? #selector(codeInContainer(_:)) : #selector(codeInItem(_:)))
-        if startOfOpen > 0 && contentMenu.numberOfItems > startOfOpen {
-            contentMenu.insertItem(.separator(), at: startOfOpen)
-        }
-        guard !contentMenu.items.isEmpty else { return nil }
 
-        switch layout {
-        case .tiled:
-            return contentMenu
-        case .merged:
-            let outer = NSMenu(title: "QuintBar")
-            outer.autoenablesItems = false
-            let root = NSMenuItem(title: "QuintBar", action: nil, keyEquivalent: "")
-            // Always show QuintBar's colorful brand icon in front of the merged "QuintBar" primary menu item.
-            root.image = FinderMenuIcons.brandLogoImage(size: 16)
-            applyMenuImageVisibility(root)
-            root.submenu = contentMenu
-            outer.addItem(root)
-            return outer
+        guard topMenu.numberOfItems > 0 || subMenu.numberOfItems > 0 else { return nil }
+        if subMenu.numberOfItems == 0 {
+            return topMenu
         }
+        if topMenu.numberOfItems > 0 {
+            topMenu.addItem(.separator())
+        }
+        let root = NSMenuItem(title: "QuintBar", action: nil, keyEquivalent: "")
+        // Always show QuintBar's colorful brand icon in front of the merged "QuintBar" primary menu item.
+        root.image = FinderMenuIcons.brandLogoImage(size: 16)
+        applyMenuImageVisibility(root)
+        root.submenu = subMenu
+        topMenu.addItem(root)
+        return topMenu
     }
 
     @objc private func createText(_ sender: Any?) { run(.newText) }

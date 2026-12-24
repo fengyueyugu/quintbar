@@ -49,14 +49,15 @@ struct CaptureSnapTargets {
     }
 
     static func scene(primaryTop: CGFloat, screens: [CGRect], including ownWindows: Set<CGWindowID>,
-                      includeOwnMenus: Bool = true) async -> CaptureScene {
+                      includeOwnMenus: Bool = true, includeAllOwn: Bool = false) async -> CaptureScene {
         let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                kCGNullWindowID) as? [[String: Any]] ?? []
         let ownPID = getpid()
         var scene = CaptureScene()
         for row in rows {
             guard let candidate = window(row, primaryTop: primaryTop, screens: screens,
-                                         excluding: ownPID, including: ownWindows) else { continue }
+                                         excluding: ownPID, including: ownWindows,
+                                         includeAllOwn: includeAllOwn) else { continue }
             if candidate.ownID != nil && candidate.isMenu && !includeOwnMenus { continue }
             scene.windows.append(candidate.rect)
             if candidate.isMenu {
@@ -79,7 +80,8 @@ struct CaptureSnapTargets {
     }
 
     static func window(_ row: [String: Any], primaryTop: CGFloat, screens: [CGRect],
-                       excluding pid: pid_t, including ownWindows: Set<CGWindowID> = []) -> Window? {
+                       excluding pid: pid_t, including ownWindows: Set<CGWindowID> = [],
+                       includeAllOwn: Bool = false) -> Window? {
         guard let owner = row[kCGWindowOwnerPID as String] as? pid_t,
               let level = row[kCGWindowLayer as String] as? Int,
               level >= NSWindow.Level.normal.rawValue, level <= NSWindow.Level.popUpMenu.rawValue,
@@ -104,7 +106,7 @@ struct CaptureSnapTargets {
         let menu = popup || topPanel
         guard menu || level <= NSWindow.Level.modalPanel.rawValue else { return nil }
         let ownID = owner == pid ? row[kCGWindowNumber as String] as? CGWindowID : nil
-        if owner == pid {
+        if owner == pid && !includeAllOwn {
             // Continue excluding our HUD, result cards and pins, even if they
             // sit near the menu bar. Only real menus and opted-in windows return.
             guard let ownID, ownWindows.contains(ownID) || popup

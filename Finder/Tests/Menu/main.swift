@@ -124,3 +124,42 @@ precondition(!contextTitles.contains("显示隐藏文件") && !contextTitles.con
 let ext = QuintBarFinderSync()
 precondition(ext.toolbarItemName == "QuintBar" && !ext.toolbarItemToolTip.isEmpty && ext.toolbarItemImage.size.width > 0)
 print("Finder toolbar quick-actions menu, format filtering, containerless view, fallback and metadata passed")
+
+// 6. Per-item 1st/2nd-level placement and custom drag ordering.
+let normalizedOrder = FinderMenuPreferences.resolvedActionOrder([
+    FinderCommand.openInCode.rawValue,
+    "unknownCommand",
+    FinderCommand.copyPaths.rawValue,
+    FinderCommand.openInCode.rawValue,
+    FinderCommand.newText.rawValue
+])
+precondition(normalizedOrder.prefix(2) == [.openInCode, .copyPaths])
+precondition(normalizedOrder.count == FinderMenuPreferences.defaultActionOrder.count)
+
+let mixedPlacementMenu = QuintBarFinderSync.commandMenu(
+    background: false,
+    hidden: [],
+    receiver: target,
+    layout: .merged,
+    actionPlacements: [
+        FinderCommand.openInCode.rawValue: .topLevel,
+        FinderCommand.copyPaths.rawValue: .topLevel
+    ],
+    actionOrder: [
+        FinderCommand.openInCode.rawValue,
+        FinderCommand.copyPaths.rawValue,
+        FinderCommand.appleTerminal.rawValue,
+        FinderCommand.cut.rawValue
+    ]
+)!.items
+precondition(mixedPlacementMenu.count == 4, "openInCode, copyPaths, separator, QuintBar")
+precondition(mixedPlacementMenu[0].title == FinderCommand.openInCode.title)
+precondition(mixedPlacementMenu[1].title == FinderCommand.copyPaths.title)
+precondition(mixedPlacementMenu[2].isSeparatorItem)
+precondition(mixedPlacementMenu[3].title == "QuintBar" && mixedPlacementMenu[3].submenu != nil)
+let subActionTitles = mixedPlacementMenu[3].submenu!.items.filter { !$0.isSeparatorItem }.map(\.title)
+let terminalPos = subActionTitles.firstIndex(of: FinderCommand.appleTerminal.title)!
+let cutPos = subActionTitles.firstIndex(of: FinderCommand.cut.title)!
+precondition(terminalPos < cutPos, "custom actionOrder must be preserved inside submenu")
+precondition(!subActionTitles.contains(FinderCommand.openInCode.title) && !subActionTitles.contains(FinderCommand.copyPaths.title))
+print("Finder per-item 1st/2nd-level placement and custom drag order passed")

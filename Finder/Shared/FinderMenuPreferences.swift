@@ -42,12 +42,40 @@ enum FinderMenuLayout: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum FinderMenuPlacement: String, Codable, CaseIterable, Identifiable, Sendable {
+    case topLevel
+    case submenu
+
+    var id: String { rawValue }
+
+    var shortTitle: String {
+        switch self {
+        case .topLevel: return "1级"
+        case .submenu: return "2级"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .topLevel: return "1级菜单"
+        case .submenu: return "2级菜单（QuintBar 下）"
+        }
+    }
+}
+
 enum FinderMenuPreferences {
     static let suite = "local.quintbar.findermenu"
     static let key = "disabledCommands"
     static let layoutKey = "menuLayout"
     static let defaultIconStyleKey = "defaultIconStyle"
     static let commandIconStylesKey = "commandIconStyles"
+    static let actionPlacementsKey = "actionPlacements"
+    static let actionOrderKey = "actionOrder"
+
+    static let defaultActionOrder: [FinderCommand] = [
+        .copyPaths, .copyNames, .cut, .copyTo, .moveTo, .stageForShelf, .paste,
+        .terminal, .appleTerminal, .openInCode
+    ]
 
     static func refresh(suite: String = FinderMenuPreferences.suite) -> Set<String> {
         CFPreferencesAppSynchronize(suite as CFString)
@@ -69,10 +97,36 @@ enum FinderMenuPreferences {
         return readCommandIconStyles(suite)
     }
 
+    static func refreshActionPlacements(suite: String = FinderMenuPreferences.suite) -> [String: FinderMenuPlacement] {
+        CFPreferencesAppSynchronize(suite as CFString)
+        return readActionPlacements(suite)
+    }
+
+    static func refreshActionOrder(suite: String = FinderMenuPreferences.suite) -> [String] {
+        CFPreferencesAppSynchronize(suite as CFString)
+        return readActionOrder(suite)
+    }
+
     static var disabled: Set<String> { read(suite) }
     static var layout: FinderMenuLayout { readLayout(suite) }
     static var defaultIconStyle: FinderMenuIconStyle { readDefaultIconStyle(suite) }
     static var commandIconStyles: [String: FinderMenuIconStyle] { readCommandIconStyles(suite) }
+    static var actionPlacements: [String: FinderMenuPlacement] { readActionPlacements(suite) }
+    static var actionOrder: [String] { readActionOrder(suite) }
+
+    static func resolvedActionOrder(_ saved: [String]) -> [FinderCommand] {
+        var result: [FinderCommand] = []
+        var seen = Set<FinderCommand>()
+        for raw in saved {
+            guard let command = FinderCommand(rawValue: raw), command.isContextMenuAction,
+                  seen.insert(command).inserted else { continue }
+            result.append(command)
+        }
+        for command in defaultActionOrder where seen.insert(command).inserted {
+            result.append(command)
+        }
+        return result
+    }
 
     private static var configurableCommands: Set<String> {
         Set(FinderCommand.allCases.filter(\.isConfigurable).map(\.rawValue))
@@ -113,6 +167,25 @@ enum FinderMenuPreferences {
         return parsed
     }
 
+    private static func readActionPlacements(_ suite: String) -> [String: FinderMenuPlacement] {
+        guard let raw = CFPreferencesCopyAppValue(actionPlacementsKey as CFString, suite as CFString) as? [String: String] else {
+            return [:]
+        }
+        let valid = Set(defaultActionOrder.map(\.rawValue))
+        var parsed: [String: FinderMenuPlacement] = [:]
+        for (k, v) in raw where valid.contains(k) {
+            if let placement = FinderMenuPlacement(rawValue: v) {
+                parsed[k] = placement
+            }
+        }
+        return parsed
+    }
+
+    private static func readActionOrder(_ suite: String) -> [String] {
+        let saved = CFPreferencesCopyAppValue(actionOrderKey as CFString, suite as CFString) as? [String] ?? []
+        return resolvedActionOrder(saved).map(\.rawValue)
+    }
+
     static func isEnabled(_ command: FinderCommand) -> Bool { !disabled.contains(command.rawValue) }
 
     static func save(_ disabled: Set<String>) -> Bool {
@@ -122,8 +195,41 @@ enum FinderMenuPreferences {
         return true
     }
 
-    static func saveLayout(_ layout: FinderMenuLayout, suite: String = FinderMenuPreferences.suite) -> Bool {
+    static func saveLayout(
+        _ layout: FinderMenuLayout,
+        clearOverrides: Bool = false,
+        suite: String = FinderMenuPreferences.suite
+    ) -> Bool {
         CFPreferencesSetAppValue(layoutKey as CFString, layout.rawValue as CFString, suite as CFString)
+        if clearOverrides {
+            CFPreferencesSetAppValue(actionPlacementsKey as CFString, nil, suite as CFString)
+        }
+        guard CFPreferencesAppSynchronize(suite as CFString) else { return false }
+        return true
+    }
+
+    static func saveActionPlacements(
+        _ placements: [String: FinderMenuPlacement],
+        suite: String = FinderMenuPreferences.suite
+    ) -> Bool {
+        let valid = Set(defaultActionOrder.map(\.rawValue))
+        let filtered = placements.filter { valid.contains($0.key) }
+        if filtered.isEmpty {
+            CFPreferencesSetAppValue(actionPlacementsKey as CFString, nil, suite as CFString)
+        } else {
+            let encoded = Dictionary(uniqueKeysWithValues: filtered.map { ($0.key, $0.value.rawValue) })
+            CFPreferencesSetAppValue(actionPlacementsKey as CFString, encoded as CFDictionary, suite as CFString)
+        }
+        guard CFPreferencesAppSynchronize(suite as CFString) else { return false }
+        return true
+    }
+
+    static func saveActionOrder(
+        _ order: [String],
+        suite: String = FinderMenuPreferences.suite
+    ) -> Bool {
+        let normalized = resolvedActionOrder(order).map(\.rawValue)
+        CFPreferencesSetAppValue(actionOrderKey as CFString, normalized as CFArray, suite as CFString)
         guard CFPreferencesAppSynchronize(suite as CFString) else { return false }
         return true
     }

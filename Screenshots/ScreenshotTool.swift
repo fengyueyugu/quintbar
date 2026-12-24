@@ -161,6 +161,7 @@ enum CaptureOutput {
     private let pasteboard: () -> NSPasteboard
     private let customSnapshot: ((CGRect) async throws -> CGImage)?
     private var work: Task<Void, Never>?
+    private var startingCapture = false
     private var recallTask: Task<Void, Never>?
     private var process: Process?
     private var areaEditor: AreaCaptureEditor?
@@ -685,7 +686,7 @@ enum CaptureOutput {
     }
 
     private func capture(using captureMode: CaptureMode, repeating region: CaptureRegion? = nil) {
-        guard !busy else { return }
+        guard !busy && !startingCapture else { return }
         guard CGPreflightScreenCaptureAccess() else {
             status = "需要屏幕录制权限才能截图。"
             needsPermission = true
@@ -696,17 +697,32 @@ enum CaptureOutput {
         let toBoard = clipboard
         let folder = directory
         let previousApp = NSWorkspace.shared.frontmostApplication
+        let shouldHideWorkbench = hideWorkbench
         needsPermission = false
-        let preserveMenus = captureMode == .area && !hideWorkbench
-        let keptWindows = beginScreenOperation(keepWorkbench: !hideWorkbench, preserveMenus: preserveMenus)
-        let snapshot = snapshotter(including: keptWindows)
-        // Preserve the workbench and its sheet without exposing temporary panels.
-        let hidden = NSApp.windows.filter {
-            $0.isVisible && $0.canBecomeMain && $0.styleMask.contains(.titled) &&
-                !keptWindows.contains(CGWindowID(clamping: $0.windowNumber))
+        let freezeWYSIWYG = captureMode == .area && !shouldHideWorkbench && customSnapshot == nil
+        let preserveMenus = captureMode == .area && !shouldHideWorkbench
+        var keptWindows: Set<CGWindowID> = []
+        var hidden: [NSWindow] = []
+        var beganOperation = false
+        func enterScreenOperation() {
+            guard !beganOperation else { return }
+            beganOperation = true
+            keptWindows = beginScreenOperation(keepWorkbench: !shouldHideWorkbench, preserveMenus: preserveMenus)
+            // Preserve the workbench and its sheet without exposing temporary panels.
+            hidden = NSApp.windows.filter {
+                $0.isVisible && $0.canBecomeMain && $0.styleMask.contains(.titled) &&
+                    !keptWindows.contains(CGWindowID(clamping: $0.windowNumber))
+            }
+            hidden.forEach { $0.orderOut(nil) }
         }
-        status = options.delay == 0 ? "准备截屏…" : "\(options.delay) 秒后截屏…"
-        hidden.forEach { $0.orderOut(nil) }
+        if freezeWYSIWYG {
+            // Keep busy=false until full displays finish freezing so Combine observers
+            // (Shelf, status item, popovers) stay completely visible at T=0.
+            startingCapture = true
+        } else {
+            enterScreenOperation()
+            status = options.delay == 0 ? "准备截屏…" : "\(options.delay) 秒后截屏…"
+        }
         work = Task { [self] in
             var returnToPreviousApp = true
             var delivered: CaptureResult?
@@ -719,6 +735,7 @@ enum CaptureOutput {
             defer {
                 workspace.removeObserver(sleepObserver)
                 try? FileManager.default.removeItem(at: temporary)
+                startingCapture = false
                 busy = false
                 process = nil
                 areaEditor = nil
@@ -737,12 +754,25 @@ enum CaptureOutput {
                 if options.mode.usesSelection {
                     let displays = CaptureDisplay.current
                     let scene: CaptureScene?
-                    if captureMode == .area {
-                        defer { if preserveMenus { onDismissCaptureMenus?() } }
-                        scene = customSnapshot == nil ? try await CaptureScene.prepare(
-                            displays: displays, including: keptWindows, includeOwnMenus: preserveMenus) : nil
+                    if captureMode == .area && customSnapshot == nil {
+                        if freezeWYSIWYG {
+                            // Capture every display verbatim before activating QuintBar or
+                            // dismissing any transient popover, menu, Launchpad or Dock state.
+                            scene = try await CaptureScene.freezeAllDisplays(
+                                displays: displays, including: [], includeOwnMenus: true)
+                            try Task.checkCancellation()
+                            enterScreenOperation()
+                            onDismissCaptureMenus?()
+                        } else {
+                            // User explicitly requested hiding QuintBar windows first.
+                            try await Task.sleep(for: .milliseconds(80))
+                            try Task.checkCancellation()
+                            scene = try await CaptureScene.freezeAllDisplays(
+                                displays: displays, including: keptWindows, includeOwnMenus: false, excludeOwn: true)
+                        }
                         try Task.checkCancellation()
                     } else { scene = nil }
+                    let snapshot = snapshotter(including: keptWindows)
                     let initial = region?.rect(for: displays)
                     let guidance = region != nil && initial == nil ? "显示器布局已变化，请重新框选。" : nil
                     var seed: (CGImage, CaptureRegion)?

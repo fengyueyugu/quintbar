@@ -1,10 +1,14 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct FinderMenuSettingsView: View {
     @State private var disabled = FinderMenuPreferences.disabled
     @State private var layout = FinderMenuPreferences.layout
     @State private var defaultIconStyle = FinderMenuPreferences.defaultIconStyle
     @State private var commandIconStyles = FinderMenuPreferences.commandIconStyles
+    @State private var actionPlacements = FinderMenuPreferences.actionPlacements
+    @State private var actionOrder: [FinderCommand] = FinderMenuPreferences.resolvedActionOrder(FinderMenuPreferences.actionOrder)
+    @State private var draggedCommand: FinderCommand?
     @State private var message: String?
     private let columns = [GridItem(.adaptive(minimum: 185), spacing: 12)]
 
@@ -24,8 +28,9 @@ struct FinderMenuSettingsView: View {
                     Picker("显示方式", selection: Binding(
                         get: { layout },
                         set: { next in
-                            if FinderMenuPreferences.saveLayout(next) {
+                            if FinderMenuPreferences.saveLayout(next, clearOverrides: true) {
                                 layout = next
+                                actionPlacements = [:]
                                 message = nil
                             } else {
                                 message = "菜单显示方式暂未保存，请重试。"
@@ -69,7 +74,7 @@ struct FinderMenuSettingsView: View {
             }
             group("新建文件类型", caption: "同时用于 Finder 右键菜单与工具栏「新建文件」子菜单。", commands: FinderCommand.allCases.filter { $0.template != nil })
             Divider()
-            group("右键操作", commands: FinderCommand.allCases.filter(\.isContextMenuAction))
+            contextActionsEditor
             Divider()
             group("工具栏显示开关", caption: "在 Finder 工具栏按钮的「显示开关」子菜单中使用，实时生效且不重启 Finder；扩展名开关会同步修改全局设置及选中项/当前目录第一层文件。", commands: FinderCommand.allCases.filter(\.isDisplayToggle))
             if let message { Text(message).foregroundStyle(.red).font(.caption) }
@@ -78,6 +83,148 @@ struct FinderMenuSettingsView: View {
             defaultIconStyle = FinderMenuPreferences.defaultIconStyle
             commandIconStyles = FinderMenuPreferences.commandIconStyles
         }
+    }
+
+    private var defaultPlacement: FinderMenuPlacement {
+        layout == .tiled ? .topLevel : .submenu
+    }
+
+    private func placement(for command: FinderCommand) -> FinderMenuPlacement {
+        actionPlacements[command.rawValue] ?? defaultPlacement
+    }
+
+    private func setPlacement(_ next: FinderMenuPlacement, for command: FinderCommand) {
+        var updated = actionPlacements
+        if next == defaultPlacement {
+            updated.removeValue(forKey: command.rawValue)
+        } else {
+            updated[command.rawValue] = next
+        }
+        if FinderMenuPreferences.saveActionPlacements(updated) {
+            actionPlacements = updated
+            message = nil
+        } else {
+            message = "菜单层级暂未保存，请重试。"
+        }
+    }
+
+    private func toggleCommand(_ command: FinderCommand) {
+        var updated = disabled
+        if updated.contains(command.rawValue) { updated.remove(command.rawValue) }
+        else { updated.insert(command.rawValue) }
+        if FinderMenuPreferences.save(updated) {
+            disabled = updated
+            message = nil
+        } else {
+            message = "菜单选项暂未保存，请重试。"
+        }
+    }
+
+    private var contextActionsEditor: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("右键操作").font(.headline)
+                    Text("拖动左侧把手调整顺序，右侧可为每项单独选择放在「1级」菜单或「QuintBar」下「2级」菜单。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if actionOrder != FinderMenuPreferences.defaultActionOrder {
+                    Button("恢复默认顺序") {
+                        let defaults = FinderMenuPreferences.defaultActionOrder
+                        if FinderMenuPreferences.saveActionOrder(defaults.map(\.rawValue)) {
+                            withAnimation(.easeInOut(duration: 0.16)) { actionOrder = defaults }
+                            message = nil
+                        } else {
+                            message = "菜单顺序暂未保存，请重试。"
+                        }
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            VStack(spacing: 0) {
+                ForEach(Array(actionOrder.enumerated()), id: \.element.id) { index, command in
+                    if index > 0 {
+                        Divider().padding(.leading, 36)
+                    }
+                    contextActionRow(command)
+                        .onDrag {
+                            draggedCommand = command
+                            return NSItemProvider(object: command.rawValue as NSString)
+                        }
+                        .onDrop(
+                            of: [.text],
+                            delegate: FinderActionDropDelegate(
+                                target: command,
+                                items: $actionOrder,
+                                dragged: $draggedCommand
+                            ) { updated in
+                                if FinderMenuPreferences.saveActionOrder(updated.map(\.rawValue)) {
+                                    message = nil
+                                } else {
+                                    message = "菜单顺序暂未保存，请重试。"
+                                }
+                            }
+                        )
+                }
+            }
+            .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(.primary.opacity(0.08))
+            }
+        }
+    }
+
+    private func contextActionRow(_ command: FinderCommand) -> some View {
+        let isHidden = disabled.contains(command.rawValue)
+        let isDragging = draggedCommand == command
+        return HStack(spacing: 10) {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.tertiary)
+                .frame(width: 18, height: 22)
+                .help("拖动调整顺序")
+                .accessibilityLabel("拖动调整\(command.title)顺序")
+
+            Toggle(isOn: Binding(
+                get: { !isHidden },
+                set: { _ in toggleCommand(command) }
+            )) { EmptyView() }
+            .toggleStyle(.checkbox)
+            .labelsHidden()
+
+            iconToggleButton(key: command.rawValue, symbol: command.semanticSymbol, label: command.title)
+
+            Text(command.title)
+                .font(.callout)
+                .lineLimit(1)
+                .foregroundStyle(isHidden ? .secondary : .primary)
+                .onTapGesture { toggleCommand(command) }
+
+            Spacer(minLength: 10)
+
+            Picker("\(command.title)层级", selection: Binding(
+                get: { placement(for: command) },
+                set: { setPlacement($0, for: command) }
+            )) {
+                ForEach(FinderMenuPlacement.allCases) { level in
+                    Text(level.shortTitle).tag(level)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+            .frame(width: 96)
+            .help(placement(for: command).title)
+            .accessibilityLabel("\(command.title)菜单层级")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(isDragging ? Color.accentColor.opacity(0.10) : Color.clear)
+        .contentShape(Rectangle())
     }
 
     private func style(for key: String) -> FinderMenuIconStyle {
@@ -148,18 +295,8 @@ struct FinderMenuSettingsView: View {
                     HStack(spacing: 6) {
                         Toggle(isOn: Binding(
                             get: { !disabled.contains(command.rawValue) },
-                            set: { visible in
-                                var updated = disabled
-                                if visible { updated.remove(command.rawValue) }
-                                else { updated.insert(command.rawValue) }
-                                if FinderMenuPreferences.save(updated) {
-                                    disabled = updated
-                                    message = nil
-                                } else { message = "菜单选项暂未保存，请重试。" }
-                            }
-                        )) {
-                            EmptyView()
-                        }
+                            set: { _ in toggleCommand(command) }
+                        )) { EmptyView() }
                         .toggleStyle(.checkbox)
                         .labelsHidden()
 
@@ -169,18 +306,36 @@ struct FinderMenuSettingsView: View {
                             .font(.callout)
                             .lineLimit(1)
                             .foregroundStyle(disabled.contains(command.rawValue) ? .secondary : .primary)
-                            .onTapGesture {
-                                var updated = disabled
-                                if updated.contains(command.rawValue) { updated.remove(command.rawValue) }
-                                else { updated.insert(command.rawValue) }
-                                if FinderMenuPreferences.save(updated) {
-                                    disabled = updated
-                                    message = nil
-                                } else { message = "菜单选项暂未保存，请重试。" }
-                            }
+                            .onTapGesture { toggleCommand(command) }
                     }
                 }
             }
         }
+    }
+}
+
+private struct FinderActionDropDelegate: DropDelegate {
+    let target: FinderCommand
+    @Binding var items: [FinderCommand]
+    @Binding var dragged: FinderCommand?
+    let onCommit: ([FinderCommand]) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let dragged, dragged != target,
+              let from = items.firstIndex(of: dragged),
+              let to = items.firstIndex(of: target) else { return }
+        withAnimation(.easeInOut(duration: 0.14)) {
+            items.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dragged = nil
+        onCommit(items)
+        return true
     }
 }
