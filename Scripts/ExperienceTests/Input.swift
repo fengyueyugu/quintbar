@@ -102,7 +102,7 @@ extension ExperienceTests {
         check(initial.count == 5 && initial.first?.id == "7", "上下文首屏五项且固定优先")
         check(QuickAction.matches(actions, query: "任务6", pinned: "7").first?.id == "6", "搜索未展示项")
         let keyboardPage = QuickAction("page.keyboard", "打开" + ToolPage.keyboard.title, ToolPage.keyboard.icon) {}
-        for query in ["键盘管理", "键盘映射", "简单修改", "复杂修改", "option", "karabiner"] {
+        for query in ["键盘管理", "键盘映射", "简单修改", "复杂修改", "option"] {
             check(QuickAction.matches([keyboardPage], query: query, pinned: "").first?.id == keyboardPage.id,
                   "键盘管理可按功能搜索")
         }

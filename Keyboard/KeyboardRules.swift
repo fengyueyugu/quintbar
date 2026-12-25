@@ -55,10 +55,18 @@ enum KeyboardKeys {
 }
 
 /// A device fingerprint is stable across connections. Live sender IDs never
-/// enter the preferences. nil means all keyboards.
+/// enter the preferences. nil means all keyboards; `externalID` matches
+/// non-built-in keyboards (local external, virtual, Universal Control, and
+/// QuintBar CrossScreen input).
 struct KeyboardScope: Codable, Hashable {
+    static let externalID = "quintbar.scope.external"
     let deviceID: String?
     static let all = KeyboardScope(deviceID: nil)
+    static let external = KeyboardScope(deviceID: externalID)
+
+    var isAll: Bool { deviceID == nil }
+    var isExternal: Bool { deviceID == Self.externalID }
+    var isDevice: Bool { deviceID != nil && deviceID != Self.externalID }
 }
 
 struct KeyMapping: Codable, Identifiable, Equatable {
@@ -152,7 +160,7 @@ struct KeyboardRules: Codable, Equatable {
     var deviceNames: [String: String] = [:]
 
     var active: Bool { mappings.contains(where: \.enabled) || macros.contains(where: \.enabled) }
-    var deviceIDs: Set<String> { Set((mappings.map(\.scope) + macros.map(\.scope)).compactMap(\.deviceID)) }
+    var deviceIDs: Set<String> { Set((mappings.map(\.scope) + macros.map(\.scope)).filter(\.isDevice).compactMap(\.deviceID)) }
 
     func validate() throws {
         guard Set(mappings.map(\.id)).count == mappings.count,

@@ -2,28 +2,35 @@ import AppKit
 import Carbon.HIToolbox
 
 /// Quartz has no public, device-specific keyboard field. Some macOS versions
-/// carry the IORegistry sender in field 87. Only exact matches to the connected
-/// service tree are trusted; a missing/unknown sender only gets global rules.
+/// carry the IORegistry sender in field 87. Only exact matches to connected
+/// service trees are identified as specific devices; other hardware/virtual
+/// senders (including Universal Control) and same-process Thunderbolt
+/// CrossScreen injections fall through to the non-built-in scope before global rules.
 enum KeyboardEventAdapter {
     static let senderField = CGEventField(rawValue: 87)
 
-    static func stroke(_ type: CGEventType, _ event: CGEvent) -> KeyboardStroke? {
+    static func stroke(_ type: CGEventType, _ event: CGEvent, ownerPID: Int64 = Int64(getpid())) -> KeyboardStroke? {
         // Ignore programmatic events (including our own shortcuts) before
-        // reading key data. Never read the event's Unicode payload.
-        guard event.getIntegerValueField(.eventSourceUnixProcessID) == 0,
-              event.getIntegerValueField(.eventSourceUserData) != KeyboardPlayback.marker else { return nil }
+        // reading key data, except authenticated same-process CrossScreen input.
+        // Never read the event's Unicode payload.
+        let sourcePID = event.getIntegerValueField(.eventSourceUnixProcessID)
+        let userData = event.getIntegerValueField(.eventSourceUserData)
+        guard userData != KeyboardPlayback.marker else { return nil }
+        let isCrossScreen = sourcePID == ownerPID && userData == CrossScreenInputMarker.value
+        guard sourcePID == 0 || isCrossScreen else { return nil }
         let phase: KeyboardStroke.Phase
         switch type {
         case .flagsChanged: phase = .flags
         case .keyDown: phase = .down
         case .keyUp: phase = .up
         default:
-            return KeyboardStroke(sender: 0, code: 0, phase: .pointer, flags: event.flags)
+            return KeyboardStroke(sender: 0, code: 0, phase: .pointer, flags: event.flags, isRemote: isCrossScreen)
         }
-        let sender = senderField.map { UInt64(bitPattern: event.getIntegerValueField($0)) } ?? 0
+        let sender = isCrossScreen ? 0 : (senderField.map { UInt64(bitPattern: event.getIntegerValueField($0)) } ?? 0)
         guard let code = UInt16(exactly: event.getIntegerValueField(.keyboardEventKeycode)) else { return nil }
         return KeyboardStroke(sender: sender, code: code, phase: phase, flags: event.flags,
-                              repeating: type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) != 0)
+                              repeating: type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) != 0,
+                              isRemote: isCrossScreen)
     }
 
     static func apply(_ result: KeyboardStroke, to event: CGEvent) {
@@ -65,7 +72,12 @@ final class KeyboardEventTap: @unchecked Sendable {
         case missingText(UUID)
         case issue(String)
         case didSendText
-        case sender(UInt64)
+        case source(sender: UInt64, isRemote: Bool)
+    }
+
+    private struct SourceKey: Equatable {
+        let sender: UInt64
+        let isRemote: Bool
     }
 
     private let startup = ShortcutTapStartup()
@@ -79,7 +91,7 @@ final class KeyboardEventTap: @unchecked Sendable {
     // Only accessed on the worker.
     private var port: CFMachPort?
     private var router: KeyboardRouter
-    private var lastSender: UInt64?
+    private var lastSource: SourceKey?
 
     init(rules: KeyboardRules, devices: [KeyboardDevice], vault: KeyboardVault, testingText: Bool,
          notify: @escaping @MainActor (KeyboardEventTap, Notice) -> Void) {
@@ -205,9 +217,10 @@ final class KeyboardEventTap: @unchecked Sendable {
             type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
             cancelPlayback()
         }
-        if stroke.phase != .pointer, lastSender != stroke.sender {
-            lastSender = stroke.sender
-            report(.sender(stroke.sender))
+        let currentSource = SourceKey(sender: stroke.sender, isRemote: stroke.isRemote)
+        if stroke.phase != .pointer, lastSource != currentSource {
+            lastSource = currentSource
+            report(.source(sender: stroke.sender, isRemote: stroke.isRemote))
         }
         // Date the request where it enters our process. Quartz hardware
         // timestamps can be zero or use a different sleep/timebase epoch.

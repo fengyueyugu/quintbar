@@ -6,6 +6,7 @@ struct KeyboardDevice: Identifiable, Equatable {
     let id: String
     let name: String
     let detail: String
+    let isBuiltIn: Bool
     let isVirtual: Bool
     let senders: Set<UInt64>
 
@@ -22,6 +23,7 @@ struct KeyboardDevice: Identifiable, Equatable {
         let vendor = properties["VendorID"] as? Int ?? 0
         let product = properties["ProductID"] as? Int ?? 0
         let builtIn = properties["Built-In"] as? Bool == true
+        isBuiltIn = builtIn
         let transport = properties["Transport"] as? String ?? ""
         let label = (properties["Product"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let location = (properties["LocationID"] as? NSNumber)?.uint32Value ?? 0
@@ -44,6 +46,7 @@ struct KeyboardDevice: Identifiable, Equatable {
         self.id = device.id
         self.name = name
         detail = device.detail
+        isBuiltIn = device.isBuiltIn
         isVirtual = device.isVirtual
         self.senders = senders
     }

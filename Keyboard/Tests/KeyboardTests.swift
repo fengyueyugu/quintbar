@@ -27,8 +27,17 @@ struct KeyboardTests {
         "Transport": "USB", "LocationID": 10
     ], senders: [100, 101])!
 
+    static let builtInKeyboard = KeyboardDevice(properties: [
+        "PrimaryUsagePage": 1, "PrimaryUsage": 6, "VendorID": 1452, "ProductID": 834,
+        "Built-In": true, "Product": "Apple Internal Keyboard / Trackpad"
+    ], senders: [200, 201])!
+
     static func rulesAndDevices() throws {
-        check(keyboard.name == "USB 键盘" && keyboard.detail == "VID 4660 · PID 22136", "unnamed USB keyboard")
+        check(keyboard.name == "USB 键盘" && keyboard.detail == "VID 4660 · PID 22136" && !keyboard.isBuiltIn,
+              "unnamed USB keyboard")
+        check(builtInKeyboard.isBuiltIn, "built-in keyboard detected")
+        let builtInGrouped = KeyboardDevice.grouped([builtInKeyboard])
+        check(builtInGrouped.first?.isBuiltIn == true, "grouping preserves isBuiltIn")
         let pairs = ["DeviceUsagePairs": [["DeviceUsagePage": 1, "DeviceUsage": 6]]]
         let another = KeyboardDevice(properties: pairs, senders: [103])!
         let alias = KeyboardDevice(properties: pairs, senders: [104])!
@@ -36,11 +45,16 @@ struct KeyboardTests {
         check(grouped.count == 2 && grouped.contains { $0.senders == [103, 104] }, "coalesce aliases")
         check(KeyboardDevice(properties: ["PrimaryUsagePage": 1, "PrimaryUsage": 2], senders: [12]) == nil, "mouse filtered")
         let virtual = KeyboardDevice(properties: [
-            "PrimaryUsagePage": 1, "PrimaryUsage": 6, "Product": "Karabiner DriverKit VirtualHIDKeyboard"
+            "PrimaryUsagePage": 1, "PrimaryUsage": 6, "Product": "Generic Virtual Keyboard"
         ], senders: [105])!
         check(virtual.isVirtual && virtual.id != keyboard.id, "virtual is separate")
         var rules = KeyboardRules()
         rules.swapOptionCommand(in: keyboard.scope)
+        rules.swapOptionCommand(in: .external)
+        check(rules.deviceIDs == [keyboard.id], "external scope is not treated as a physical device")
+        let decodedScope = try JSONDecoder().decode(KeyboardScope.self, from: JSONEncoder().encode(KeyboardScope.external))
+        check(decodedScope == .external && decodedScope.isExternal && !decodedScope.isDevice, "external scope round-trip")
+        rules.mappings.removeAll { $0.scope == .external }
         let before = rules
         rules.swapOptionCommand(in: keyboard.scope)
         check(rules == before && rules.mappings.count == 4, "swap preset is idempotent")
@@ -111,5 +125,76 @@ struct KeyboardTests {
         rules.macros[1].enabled = false
         router = KeyboardRouter(rules: rules, devices: [keyboard])
         check(router.route(key(f1)) == .perform(global), "disabled local falls back to global complex before simple")
+
+        // External/remote scope excludes built-in keyboards while covering
+        // connected external devices, unmatched virtual senders (e.g. Universal
+        // Control), sender-0 fresh presses, and authenticated CrossScreen input.
+        var scoped = KeyboardRules()
+        scoped.swapOptionCommand(in: .external)
+        let extMacro = KeyboardMacro(scope: .external, trigger: f1, steps: [action])
+        let builtInMap = KeyMapping(scope: builtInKeyboard.scope, from: f1, to: 53)
+        let extOverride = KeyMapping(scope: keyboard.scope, from: 58, to: 59)
+        let globalMap = KeyMapping(scope: .all, from: f2, to: 53)
+        scoped.macros = [extMacro]
+        scoped.mappings += [builtInMap, extOverride, globalMap]
+        try scoped.validate()
+        var scopedRouter = KeyboardRouter(rules: scoped, devices: [keyboard, builtInKeyboard])
+        func remoteKey(_ code: UInt16, _ phase: KeyboardStroke.Phase = .down, _ flags: CGEventFlags = [],
+                       repeatKey: Bool = false) -> KeyboardStroke {
+            KeyboardStroke(sender: 0, code: code, phase: phase, flags: flags, repeating: repeatKey, isRemote: true)
+        }
+        // Built-in keyboard ignores .external mappings and macros, but still uses its own rules and .all.
+        check(scopedRouter.route(key(58, .flags, opt, id: 200)) == .pass, "built-in Option untouched")
+        check(scopedRouter.route(key(f1, id: 200)) == .replace(key(53, .down, id: 200)), "built-in skips external macro")
+        check(scopedRouter.route(key(f1, id: 0, repeatKey: true)) == .replace(key(53, .down, id: 0, repeatKey: true)),
+              "sender-0 repeat keeps following held built-in key")
+        check(scopedRouter.route(key(f1, .up, id: 0)) == .replace(key(53, .up, id: 0)),
+              "sender-0 release clears held built-in key")
+        check(scopedRouter.route(key(f2, id: 201)) == .replace(key(53, .down, id: 201)), "built-in still receives global rules")
+        let ctrl: CGEventFlags = [.maskControl, KeyboardKeys.byCode[59]!.side]
+        // Connected external keyboard uses its own override before .external, and inherits other .external rules.
+        check(scopedRouter.route(key(58, .flags, opt, id: 100)) == .replace(key(59, .flags, ctrl, id: 100)),
+              "device-specific rule overrides external scope")
+        check(scopedRouter.route(key(58, .flags, id: 100)) == .replace(key(59, .flags, id: 100)), "release override")
+        check(scopedRouter.route(key(55, .flags, cmd, id: 100)) == .replace(key(58, .flags, opt, id: 100)),
+              "external device inherits external scope")
+        check(scopedRouter.route(key(55, .flags, id: 100)) == .replace(key(58, .flags, id: 100)), "release inherited external rule")
+        // Unmatched non-zero sender (e.g. Universal Control virtual HID service) matches .external.
+        let ucSender: UInt64 = 0x9648f16000181
+        check(scopedRouter.route(key(58, .flags, opt, id: ucSender)) == .replace(key(55, .flags, cmd, id: ucSender)),
+              "Universal Control unmatched sender uses external scope")
+        check(scopedRouter.route(key(58, .flags, id: ucSender)) == .replace(key(55, .flags, id: ucSender)),
+              "Universal Control release")
+        check(scopedRouter.route(key(f1, id: ucSender)) == .perform(extMacro), "Universal Control triggers external macro")
+        check(scopedRouter.route(key(f1, .up, id: ucSender)) == .consume, "Universal Control macro release")
+        // Fresh sender-0 press matches .external.
+        check(scopedRouter.route(key(58, .flags, opt, id: 0)) == .replace(key(55, .flags, cmd, id: 0)),
+              "fresh sender-0 press uses external scope")
+        check(scopedRouter.route(key(58, .flags, id: 0)) == .replace(key(55, .flags, id: 0)), "sender-0 release")
+        // CrossScreen remote input uses .external and stays isolated from hardware sender-0 state.
+        check(scopedRouter.route(remoteKey(58, .flags, opt)) == .replace(remoteKey(55, .flags, cmd)),
+              "CrossScreen Option maps to Command")
+        check(scopedRouter.route(key(0, .pointer, opt, id: 0)) == .replace(key(0, .pointer, cmd, id: 0)),
+              "CrossScreen Option-Click becomes Command-Click")
+        check(scopedRouter.route(key(58, .flags, id: 0)) == .replace(key(58, .flags, cmd, id: 0)),
+              "hardware sender-0 release cannot clear remote key")
+        check(scopedRouter.route(remoteKey(58, .flags)) == .replace(remoteKey(55, .flags)), "CrossScreen release")
+        check(scopedRouter.route(remoteKey(f1)) == .perform(extMacro), "CrossScreen triggers external macro")
+        check(scopedRouter.route(key(f1, .up, id: 0)) == .pass, "sender-0 release cannot steal remote macro")
+        check(scopedRouter.route(remoteKey(f1, .up)) == .consume, "CrossScreen macro release")
+
+        // Event adapter trusts CrossScreen marker only from our own process PID.
+        let ownPID = Int64(getpid())
+        let remoteEvent = CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: 58, keyDown: true)!
+        remoteEvent.type = .flagsChanged
+        remoteEvent.setIntegerValueField(.eventSourceUserData, value: CrossScreenInputMarker.value)
+        let accepted = KeyboardEventAdapter.stroke(.flagsChanged, remoteEvent, ownerPID: ownPID)
+        check(accepted?.isRemote == true && accepted?.code == 58, "same-PID CrossScreen event accepted")
+        check(KeyboardEventAdapter.stroke(.flagsChanged, remoteEvent, ownerPID: ownPID + 1) == nil,
+              "other-PID event with CrossScreen marker rejected")
+        let playbackEvent = CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: 58, keyDown: true)!
+        playbackEvent.setIntegerValueField(.eventSourceUserData, value: KeyboardPlayback.marker)
+        check(KeyboardEventAdapter.stroke(.keyDown, playbackEvent, ownerPID: ownPID) == nil,
+              "KeyboardPlayback marker still ignored")
     }
 }

@@ -25,7 +25,7 @@ struct QuickAction: Identifiable {
             if needle.isEmpty || action.title.localizedCaseInsensitiveContains(needle) ||
                 action.id.localizedCaseInsensitiveContains(needle) { return true }
             if action.id == "page.keyboard" {
-                return ["键盘映射", "按键映射", "改键", "简单修改", "复杂修改", "快捷输入", "输入文字", "互换 Option 与 Command", "Karabiner"]
+                return ["键盘映射", "按键映射", "改键", "简单修改", "复杂修改", "快捷输入", "输入文字", "互换 Option 与 Command"]
                     .contains { $0.localizedCaseInsensitiveContains(needle) }
             }
             if action.id == "command.quickTools" {

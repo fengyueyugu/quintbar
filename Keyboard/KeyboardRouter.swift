@@ -9,6 +9,7 @@ struct KeyboardStroke: Equatable {
     var phase: Phase
     var flags: CGEventFlags
     var repeating = false
+    var isRemote = false
 }
 
 struct KeyboardRouter {
@@ -19,9 +20,19 @@ struct KeyboardRouter {
         case perform(KeyboardMacro)
     }
 
+    private enum Origin: Hashable {
+        case hardware(UInt64)
+        case remote
+    }
+
     private struct Key: Hashable {
-        let sender: UInt64
+        let origin: Origin
         let code: UInt16
+    }
+
+    private struct DeviceInfo {
+        let scope: KeyboardScope
+        let isBuiltIn: Bool
     }
 
     private enum Held {
@@ -30,22 +41,22 @@ struct KeyboardRouter {
     }
 
     private var held: [Key: Held] = [:]
-    private let scopes: [UInt64: KeyboardScope]
+    private let deviceInfo: [UInt64: DeviceInfo]
     private let canonicalSenders: [UInt64: UInt64]
     private let mappings: [KeyboardScope: [UInt16: UInt16]]
     private let macros: [KeyboardScope: [UInt16: KeyboardMacro]]
 
     init(rules: KeyboardRules, devices: [KeyboardDevice]) {
-        var scopes: [UInt64: KeyboardScope] = [:]
+        var info: [UInt64: DeviceInfo] = [:]
         var canonical: [UInt64: UInt64] = [:]
         for device in devices {
             let first = device.senders.min()
             for id in device.senders {
-                scopes[id] = device.scope
+                info[id] = DeviceInfo(scope: device.scope, isBuiltIn: device.isBuiltIn)
                 canonical[id] = first
             }
         }
-        self.scopes = scopes
+        deviceInfo = info
         canonicalSenders = canonical
         var mappings: [KeyboardScope: [UInt16: UInt16]] = [:]
         for map in rules.mappings where map.enabled { mappings[map.scope, default: [:]][map.from] = map.to }
@@ -84,13 +95,39 @@ struct KeyboardRouter {
         return output.flags == stroke.flags ? .pass : .replace(output)
     }
 
+    private func scopeChain(for stroke: KeyboardStroke) -> [KeyboardScope] {
+        if stroke.isRemote { return [.external, .all] }
+        if let info = deviceInfo[stroke.sender] {
+            return info.isBuiltIn ? [info.scope, .all] : [info.scope, .external, .all]
+        }
+        return [.external, .all]
+    }
+
+    private func lookupMacro(code: UInt16, in chain: [KeyboardScope]) -> KeyboardMacro? {
+        for scope in chain {
+            if let macro = macros[scope]?[code] { return macro }
+        }
+        return nil
+    }
+
+    private func lookupMapping(code: UInt16, in chain: [KeyboardScope]) -> UInt16? {
+        for scope in chain {
+            if let target = mappings[scope]?[code] { return target }
+        }
+        return nil
+    }
+
     mutating func route(_ stroke: KeyboardStroke, allowMacro: (KeyboardMacro) -> Bool = { _ in true }) -> Result {
         guard stroke.phase != .pointer else { return adjustingFlags(stroke) }
-        var key = Key(sender: canonicalSenders[stroke.sender] ?? stroke.sender, code: stroke.code)
-        if stroke.sender == 0, stroke.repeating || stroke.phase == .up, held[key] == nil {
+        let origin: Origin = stroke.isRemote ? .remote : .hardware(canonicalSenders[stroke.sender] ?? stroke.sender)
+        var key = Key(origin: origin, code: stroke.code)
+        if !stroke.isRemote, stroke.sender == 0, stroke.repeating || stroke.phase == .up, held[key] == nil {
             // System-generated repeats can arrive without the original sender.
-            // Never guess between two keyboards holding the same key.
-            let matches = held.keys.filter { $0.code == stroke.code }
+            // Never guess between two hardware keyboards or steal a remote key.
+            let matches = held.keys.filter {
+                guard case .hardware = $0.origin else { return false }
+                return $0.code == stroke.code
+            }
             if matches.count == 1, let original = matches.first { key = original }
         }
         if stroke.phase == .down && !stroke.repeating {
@@ -128,15 +165,15 @@ struct KeyboardRouter {
             if down && (source != nil || KeyboardKeys.byCode[code] != nil) { return .consume }
         } else {
             guard down, !stroke.repeating else { return adjustingFlags(stroke) }
-            let scope = scopes[stroke.sender] ?? .all
+            let chain = scopeChain(for: stroke)
             // A complex rule owns the unmodified physical key. No chaining:
             // F2 → F1 does not run a macro assigned to the physical F1.
-            if source == nil, let macro = macros[scope]?[stroke.code] ?? macros[.all]?[stroke.code],
+            if source == nil, let macro = lookupMacro(code: stroke.code, in: chain),
                translated(stroke.flags).intersection(KeyboardKeys.flags).isEmpty, allowMacro(macro) {
                 held[key] = .consumed
                 return .perform(macro)
             }
-            guard let target = mappings[scope]?[stroke.code] ?? mappings[.all]?[stroke.code] else {
+            guard let target = lookupMapping(code: stroke.code, in: chain) else {
                 return adjustingFlags(stroke)
             }
             destination = target

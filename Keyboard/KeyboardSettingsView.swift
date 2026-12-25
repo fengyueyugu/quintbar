@@ -55,7 +55,7 @@ struct KeyboardSettingsView: View {
         .alert("移除四条互换映射？", isPresented: $confirmRestore) {
             Button("取消", role: .cancel) {}
             Button("移除", role: .destructive) { perform { try controller.removeSwap(in: scope) } }
-        } message: { Text("保留其他规则。如有「所有键盘」的映射，将继续生效。") }
+        } message: { Text("保留其他规则。如有更高范围的通用映射，将继续生效。") }
         .alert("删除这条复杂修改？", isPresented: Binding(get: { deleting != nil },
             set: { if !$0 { deleting = nil } }), presenting: deleting) { macro in
             Button("取消", role: .cancel) {}
@@ -78,11 +78,19 @@ struct KeyboardSettingsView: View {
         if let scopeDevice {
             return (controller.running && scope == controller.lastScope ? "最近使用 · " : "") + scopeDevice.detail
         }
-        if scope == .all, controller.running, let last = controller.lastScope,
-           let device = controller.devices.first(where: { $0.scope == last }) {
-            return "最近使用 · " + device.displayName + " · " + device.detail
+        if scope.isExternal {
+            if controller.running, let recent = controller.lastSource, controller.sourceMatches(recent, scope: .external) {
+                return "最近使用 · " + controller.sourceDescription(recent)
+            }
+            return "外接、通用控制及雷雳跨屏键盘 · 不影响内建键盘"
         }
-        if scope != .all { return "未连接 · 重新连接后自动生效" }
+        if scope.isAll, controller.running, let recent = controller.lastSource {
+            if case .device(let device) = recent {
+                return "最近使用 · " + device.displayName + " · " + device.detail
+            }
+            return "最近使用 · " + controller.sourceDescription(recent)
+        }
+        if !scope.isAll { return "未连接 · 重新连接后自动生效" }
         let physical = controller.devices.filter { !$0.isVirtual }
         if let found = physical.first, physical.count == 1 {
             return found.name + " · " + found.detail
@@ -107,6 +115,7 @@ struct KeyboardSettingsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Menu {
                     scopeButton(.all, title: "所有键盘")
+                    scopeButton(.external, title: "非内建键盘（外接与远端）")
                     if !controller.devices.isEmpty { Divider() }
                     ForEach(controller.devices) { device in
                         scopeButton(device.scope, title: device.displayName + "  ·  " + device.detail)
@@ -184,14 +193,17 @@ struct KeyboardSettingsView: View {
         if !controller.enabled && controller.rules.active {
             SettingsNotice(text: "规则已保存。打开右上角的开关后生效。", tone: accent, symbol: "power")
         }
-        if let recent = controller.lastScope, controller.running && recent != scope && scope != .all {
-            let name = recent == .all ? "未识别的设备" : controller.title(for: recent)
-            Label("最近的按键来自\(name)，不会使用此键盘的专属规则。", systemImage: "keyboard")
-                .font(.callout).foregroundStyle(attention)
-        } else if hasVirtual {
-            Label("若 Karabiner 已接管按键，请选「所有键盘」或对应的虚拟键盘，避免重复改键。",
-                  systemImage: "info.circle")
-                .font(.callout).workbenchSecondaryText().fixedSize(horizontal: false, vertical: true)
+        if let recent = controller.lastSource, controller.running {
+            if !controller.sourceMatches(recent, scope: scope) {
+                let name = controller.sourceDescription(recent)
+                let target = scope.isExternal ? "「非内建键盘」" : "此键盘的专属"
+                Label("最近的按键来自\(name)，不会使用\(target)规则。", systemImage: "keyboard")
+                    .font(.callout).foregroundStyle(attention)
+            } else if scope.isExternal && recent == .noSender && controller.devices.contains(where: \.isBuiltIn) {
+                Label("最近的按键未携带来源 ID（sender 0），当前按「非内建键盘」处理。若该按键来自内建键盘，请改用具体设备范围。",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(attention).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -206,7 +218,7 @@ struct KeyboardSettingsView: View {
                 .popover(isPresented: $showingHelp) {
                     VStack(alignment: .leading, spacing: 9) {
                         Text("规则生效顺序").font(.headline)
-                        Text("单独按下触发键时，先查复杂修改，再查简单修改。同类规则优先使用指定键盘，其次使用「所有键盘」。")
+                        Text("单独按下触发键时，先查复杂修改，再查简单修改。同类规则按「指定设备 → 非内建键盘 → 所有键盘」查找；内建键盘会跳过「非内建键盘」。")
                         Text("直接录入快捷键时会应用当前键盘的简单修改。手动选择时按所选组合保存。")
                         Text("复杂修改仅在其他应用中执行。输出的按键不会触发下一条规则。安全输入开启时暂停。")
                         Text("系统保留的按键可能无法拦截。若 F1 控制亮度，可用 Fn + F1 或在系统设置中启用标准功能键。")

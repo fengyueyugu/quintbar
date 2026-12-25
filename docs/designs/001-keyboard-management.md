@@ -28,13 +28,13 @@
 
 ## 生效顺序与环境限制
 
-- 对**未同时按住 Command、Option、Control、Shift 的单键**，先查复杂修改，再查简单修改。每一类都先查指定键盘，再查「所有键盘」。同一范围的同类规则不能重复占用同一个原按键。按住触发键只执行一次。操作输出不会递归触发映射。
+- 对**未同时按住 Command、Option、Control、Shift 的单键**，先查复杂修改，再查简单修改。每一类按「指定设备 → 非内建键盘 → 所有键盘」查找；内建键盘会跳过「非内建键盘」规则。同一范围的同类规则不能重复占用同一个原按键。按住触发键只执行一次。操作输出不会递归触发映射。
 - 按键到达事件回调时开始用[单调时钟](https://developer.apple.com/documentation/swift/continuousclock)计时。排队超过 800 毫秒的操作会在读取文字文件前取消。读取本机文件与验证焦点另有准备时间限制，规则内主动设置的等待步骤不占用准备时间。
 - 直接录入快捷键时沿用当前键盘已生效的简单修改。例如互换 Option 与 Command 后，按键帽上的 Option + C 会录成 ⌘C，按 Command + C 会录成 ⌥C。手动选择的组合键按所选含义保存。已保存的快捷键不会随改键设置自动改写。
 - 在 QuintBar 内不会触发复杂修改。编辑键盘规则时暂停处理，只有直接录入组合键时临时启用简单修改。切换应用、再次按键、点击鼠标、暂停或注销会中断未完成的步骤。已有按键步骤可以在同一应用内主动切换输入位置。
 - 通过 [Quartz 事件回调](https://developer.apple.com/documentation/coregraphics/cgevent/tapcreate%28tap%3Aplace%3Aoptions%3Aeventsofinterest%3Acallback%3Auserinfo%3A%29) 优先处理系统允许拦截的事件。系统保留快捷键、已被驱动接管的键和安全输入可能无法触发。F1 调节亮度时，可按 Fn + F1 或[启用标准功能键](https://support.apple.com/zh-cn/102439)。
-- 设备发现只读取 IOKit 注册表。按键来源使用 [Quartz 的未公开发送者字段](https://stackoverflow.com/questions/30394429/in-osx-how-to-determine-which-keyboard-generated-an-nsevent/67748321) 与当前连接的设备、接口和服务标识匹配。系统没有提供可核对的来源时，只执行通用规则。无序列号的 USB 键盘按端口区分，换端口可能需要重新选择。硬件无法区分的同型号设备共用一个范围。
-- Karabiner 可能把多台实体键盘合并为一台虚拟键盘。此时可选择该虚拟键盘或「所有键盘」。两边同时互换相同的按键会相互抵消。QuintBar 不改动 Karabiner 的配置和系统键盘映射。
+- 设备发现只读取 IOKit 注册表。按键来源使用 [Quartz 的未公开发送者字段](https://stackoverflow.com/questions/30394429/in-osx-how-to-determine-which-keyboard-generated-an-nsevent/67748321) 与当前连接的设备、接口和服务标识匹配。无序列号的 USB 键盘按端口区分，换端口可能需要重新选择。硬件无法区分的同型号设备共用一个范围。
+- 「非内建键盘（外接与远端）」用于只改外接键盘、Apple 通用控制虚拟键盘以及 QuintBar 雷雳跨屏注入的按键，而不影响 MacBook 内建键盘。雷雳跨屏注入事件仅在来源进程为当前 QuintBar 且携带专用标记时才被识别。页面会显示最近按键的来源类别及未识别来源的 `senderID`（十六进制），方便真机核对。
 
 ### 安全试按
 

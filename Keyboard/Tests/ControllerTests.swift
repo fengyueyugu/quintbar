@@ -60,5 +60,24 @@ extension KeyboardTests {
         let corrupt = KeyboardController(defaults: defaults, vault: vault)
         check(!corrupt.enabled && corrupt.invalidConfiguration, "corrupt rules fail closed")
         check((try? corrupt.swapOptionCommand(in: .all)) == nil, "corrupt data protected")
+
+        // External scope UI metadata and source matching helpers.
+        let scopedSuite = "local.quintbar.keyboard.scope." + UUID().uuidString
+        let scopedDefaults = UserDefaults(suiteName: scopedSuite)!
+        defer { scopedDefaults.removePersistentDomain(forName: scopedSuite) }
+        let scoped = KeyboardController(defaults: scopedDefaults, vault: KeyboardVault(storage: TestStorage()),
+                                        devices: [keyboard, builtInKeyboard])
+        try scoped.swapOptionCommand(in: .external)
+        check(scoped.offline.isEmpty && scoped.rules.deviceNames.isEmpty, "external scope never shows offline")
+        check(scoped.title(for: .external) == "非内建键盘（外接与远端）", "external scope title")
+        check(!scoped.sourceMatches(.device(builtInKeyboard), scope: .external), "built-in excluded from external scope")
+        check(scoped.sourceMatches(.device(keyboard), scope: .external), "USB keyboard matches external scope")
+        check(scoped.sourceMatches(.unmatched(sender: 0x9648f16000181), scope: .external),
+              "unmatched virtual sender matches external scope")
+        check(scoped.sourceMatches(.noSender, scope: .external), "sender-0 matches external scope")
+        check(scoped.sourceMatches(.crossScreen, scope: .external), "CrossScreen matches external scope")
+        check(scoped.sourceDescription(.unmatched(sender: 0x9648f16000181)).contains("9648f16000181"),
+              "unmatched source description shows hex sender ID")
+        check(scoped.sourceDescription(.crossScreen) == "雷雳跨屏", "CrossScreen source description")
     }
 }

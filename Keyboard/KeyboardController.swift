@@ -1,6 +1,13 @@
 import AppKit
 import Combine
 
+enum KeyboardInputSource: Equatable {
+    case device(KeyboardDevice)
+    case unmatched(sender: UInt64)
+    case noSender
+    case crossScreen
+}
+
 @MainActor final class KeyboardController: ObservableObject {
     static let preferenceKey = "keyboard.rules.v1"
     static let enabledKey = "keyboard.enabled"
@@ -17,6 +24,7 @@ import Combine
     @Published private(set) var masks: [UUID: String] = [:]
     @Published private(set) var needsText = Set<UUID>()
     @Published private(set) var lastScope: KeyboardScope?
+    @Published private(set) var lastSource: KeyboardInputSource?
     @Published private(set) var invalidConfiguration = false
     @Published var issue: String?
     var onPlaybackIssue: ((String) -> Void)?
@@ -55,6 +63,7 @@ import Combine
             guard let self, self.devices != devices else { return }
             self.devices = devices
             self.lastScope = nil
+            self.lastSource = nil
             self.restart()
         }
         monitor.start()
@@ -100,7 +109,10 @@ import Combine
     func setEnabled(_ value: Bool) {
         guard !invalidConfiguration else { return }
         enabled = value
-        if !value { lastScope = nil }
+        if !value {
+            lastScope = nil
+            lastSource = nil
+        }
         defaults.set(value, forKey: Self.enabledKey)
         issue = nil
         restart()
@@ -161,8 +173,20 @@ import Combine
                 self.didSendSample = false
                 self.issue = message
                 self.onPlaybackIssue?(message)
-            case .sender(let sender):
-                self.lastScope = self.devices.first { $0.senders.contains(sender) }?.scope ?? .all
+            case .source(let sender, let isRemote):
+                if isRemote {
+                    self.lastSource = .crossScreen
+                    self.lastScope = .external
+                } else if let device = self.devices.first(where: { $0.senders.contains(sender) }) {
+                    self.lastSource = .device(device)
+                    self.lastScope = device.scope
+                } else if sender == 0 {
+                    self.lastSource = .noSender
+                    self.lastScope = .external
+                } else {
+                    self.lastSource = .unmatched(sender: sender)
+                    self.lastScope = .external
+                }
             }
         }
         if next.start() {
@@ -173,8 +197,33 @@ import Combine
     }
 
     func title(for scope: KeyboardScope) -> String {
+        if scope.isAll { return "所有键盘" }
+        if scope.isExternal { return "非内建键盘（外接与远端）" }
         guard let id = scope.deviceID else { return "所有键盘" }
         return devices.first { $0.id == id }?.displayName ?? rules.deviceNames[id] ?? "未连接的键盘"
+    }
+
+    func sourceMatches(_ source: KeyboardInputSource, scope: KeyboardScope) -> Bool {
+        if scope.isAll { return true }
+        if scope.isExternal {
+            if case .device(let device) = source { return !device.isBuiltIn }
+            return true
+        }
+        if case .device(let device) = source { return device.scope == scope }
+        return false
+    }
+
+    func sourceDescription(_ source: KeyboardInputSource) -> String {
+        switch source {
+        case .device(let device):
+            return device.displayName
+        case .unmatched(let sender):
+            return "未识别的外部/远端来源（0x\(String(sender, radix: 16))）"
+        case .noSender:
+            return "无来源标识（sender 0）"
+        case .crossScreen:
+            return "雷雳跨屏"
+        }
     }
 
     var offline: [KeyboardScope] {
