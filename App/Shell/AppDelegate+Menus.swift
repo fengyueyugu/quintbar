@@ -35,6 +35,7 @@ extension AppDelegate {
         addMain(MenuBarLabels.options + "…", #selector(showMenuBarSettings), symbol: "slider.horizontal.3")
         addMain("键盘管理…", #selector(showKeyboard), symbol: "keyboard")
         addMain("当前应用快捷键…", #selector(showFrontAppShortcuts), symbol: "command.square")
+        addMain("设备互联…", #selector(showCrossScreen), symbol: "rectangle.connected.to.line.below")
         if QuintBarCapabilities.isGesturesBuilt {
             addMain("测试手势…", #selector(showTest), symbol: "hand.tap")
         }
@@ -87,6 +88,7 @@ extension AppDelegate {
         add(shelfCount > 0 ? "暂存架（\(shelfCount)）" : "暂存架", #selector(showShelf), symbol: "tray.full")
         menu.addItem(.separator())
         add("窗口汇聚…", #selector(showWindowGather), symbol: "macwindow.on.rectangle")
+        add("设备互联…", #selector(showCrossScreen), symbol: "rectangle.connected.to.line.below")
         add(MenuBarLabels.feature, #selector(toggleMenuBar), symbol: "menubar.rectangle")
         add(MenuBarLabels.options + "…", #selector(showMenuBarSettings), symbol: "slider.horizontal.3")
         return menu
@@ -172,6 +174,41 @@ extension AppDelegate {
         add("系统监控…", #selector(showFans), symbol: "waveform.path.ecg")
         add("电源与休眠（\(model.powerSleep.mode.title)）…", #selector(showPower), symbol: "bolt.shield")
 
+        section("设备互联")
+        let cross = model.crossScreen.snapshot
+        let crossTitle = !cross.enabled ? "设备互联 · 已关闭" : (cross.paused ? "设备互联 · 已断开接力" : "设备互联 · \(cross.phase.text)")
+        let crossRoot = NSMenuItem(title: crossTitle, action: nil, keyEquivalent: "")
+        QuintBarMenuIcons.applyIcon(to: crossRoot, surface: .statusBar, symbol: "rectangle.connected.to.line.below")
+        let crossMenu = NSMenu(title: "设备互联")
+        let crossState = NSMenuItem(title: "\(cross.phase.text) · \(cross.statusText)", action: nil, keyEquivalent: "")
+        crossState.isEnabled = false
+        crossMenu.addItem(crossState)
+        crossMenu.addItem(.separator())
+        let enableItem = add("启用通用控制有线增强", #selector(toggleCrossScreenEnabled), symbol: "dot.radiowaves.left.and.right", into: crossMenu)
+        enableItem.state = cross.enabled ? .on : .off
+        if cross.enabled {
+            crossMenu.addItem(.separator())
+            if cross.role == .host {
+                if cross.paused {
+                    add("恢复连接", #selector(toggleCrossScreenPause), symbol: "play.circle", into: crossMenu)
+                } else {
+                    add("一键断开（带走设备前）", #selector(terminateCrossScreen), symbol: "power", into: crossMenu)
+                }
+            } else {
+                let note = NSMenuItem(title: "一键断开请在主控端操作", action: nil, keyEquivalent: "")
+                note.isEnabled = false
+                crossMenu.addItem(note)
+            }
+            if cross.transport.connected {
+                add("点亮对端屏幕", #selector(wakeCrossScreenPeer), symbol: "sun.max", into: crossMenu)
+            }
+        }
+        crossMenu.addItem(.separator())
+        add("系统显示器排列（2~3 屏）…", #selector(openCrossScreenDisplays), symbol: "display.2", into: crossMenu)
+        add("打开设备互联…", #selector(showCrossScreen), symbol: "rectangle.connected.to.line.below", into: crossMenu)
+        crossRoot.submenu = crossMenu
+        menu.addItem(crossRoot)
+
         menu.addItem(.separator())
         add("权限与签名…", #selector(showPermissions), symbol: "lock.shield")
         add(model.onlineUpdater.phase.hasNewVersion ? "版本与更新（有新版本）…" : "版本与更新…",
@@ -241,6 +278,35 @@ extension AppDelegate {
         model.showingPluginManager = true
     }
     @objc func showKeyboard() { model.page = .keyboard; showPanel() }
+    @objc func showCrossScreen() { model.page = .interconnect; showPanel() }
+    @objc func toggleCrossScreenEnabled() {
+        let next = !model.crossScreen.snapshot.enabled
+        model.crossScreen.setEnabled(next)
+        model.objectWillChange.send()
+        if next { model.page = .interconnect; showPanel() }
+    }
+    @objc func toggleCrossScreenPause() {
+        if model.crossScreen.snapshot.paused { model.crossScreen.resume() }
+        else { _ = model.crossScreen.terminateInterconnect() }
+        model.objectWillChange.send()
+    }
+    @objc func wakeCrossScreenPeer() {
+        model.crossScreen.requestPeerWake()
+        model.objectWillChange.send()
+    }
+    @objc func openCrossScreenDisplays() {
+        model.crossScreen.openDisplaysSettings()
+    }
+    @objc func terminateCrossScreen() {
+        guard model.crossScreen.terminateInterconnect() else { return }
+        model.objectWillChange.send()
+        let message = model.crossScreen.snapshot.needsUniversalControlReview
+            ? "已暂停保活；请点此核对关闭系统通用控制，避免带走后光标飘走。"
+            : "已临时关闭本机系统通用控制并暂停保活，回来点「恢复连接」即可恢复。"
+        notices.show(message, on: currentInteractionScreen()) { [weak self] in
+            self?.showCrossScreen()
+        }
+    }
     @objc func toggleKeyboard() {
         model.keyboard.setEnabled(!model.keyboard.enabled)
         if model.keyboard.enabled && !model.keyboard.running { showKeyboard() }

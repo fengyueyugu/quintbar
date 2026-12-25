@@ -6,7 +6,7 @@ import ServiceManagement
 import UserNotifications
 
 enum ToolPage: String, CaseIterable, Identifiable {
-    case overview, settings, quickTools, windowGather, display, menuBar, gestures, keyboard, shortcuts, finder, selection, screenshots, recording, ocr, fans, power
+    case overview, settings, quickTools, windowGather, display, menuBar, gestures, keyboard, shortcuts, finder, selection, screenshots, recording, ocr, fans, power, interconnect
     var id: Self { self }
 
     var title: String {
@@ -24,6 +24,7 @@ enum ToolPage: String, CaseIterable, Identifiable {
         case .ocr: "屏幕 OCR"
         case .fans: "系统监控"
         case .power: "电源与休眠"
+        case .interconnect: "设备互联"
         case .gestures: "触控板手势"
         case .finder: "Finder 扩展"
         case .selection: "屏幕划词"
@@ -45,6 +46,7 @@ enum ToolPage: String, CaseIterable, Identifiable {
         case .ocr: "text.viewfinder"
         case .fans: "waveform.path.ecg"
         case .power: "bolt.shield"
+        case .interconnect: "rectangle.connected.to.line.below"
         case .gestures: "hand.tap"
         case .finder: "folder"
         case .selection: "text.cursor"
@@ -183,6 +185,7 @@ enum WorkbenchRoute: Equatable {
     let menuBarPreferences = MenuBarPreferences()
     let windowGather = WindowGatherController()
     let powerSleep = PowerSleepController()
+    let crossScreen = CrossScreenLinkController()
     lazy var monitorControls = MonitorControls(power: powerSleep, quick: quickTools)
     let displayModes = DisplayModeController()
     let toolCommandDispatcher = ToolCommandDispatcher()
@@ -452,6 +455,7 @@ enum WorkbenchRoute: Equatable {
     func refreshOnActivation() {
         permissionRefresh?.cancel()
         refresh()
+        crossScreen.refreshStatus()
         // Settings can activate us just before the new grant becomes visible to the process.
         guard !trusted || !screenAllowed else { return }
         permissionRefresh = Task { [weak self] in
@@ -505,6 +509,11 @@ enum WorkbenchRoute: Equatable {
     func status(for tool: ToolPage) -> String {
         switch tool {
         case .overview, .settings, .quickTools, .menuBar, .shortcuts, .screenshots, .recording, .ocr, .fans: return ""
+        case .interconnect:
+            let snapshot = crossScreen.snapshot
+            if !snapshot.enabled { return "已关闭" }
+            if snapshot.paused { return "已断开接力" }
+            return snapshot.phase.text
         case .keyboard: return keyboard.running ? "运行中" : (keyboard.enabled ? "已暂停" : "已关闭")
         case .display: return displayModes.summaryStatus
         case .power: return powerSleep.summaryStatus
@@ -788,6 +797,7 @@ enum WorkbenchRoute: Equatable {
         notificationRefreshTask?.cancel()
         windowGather.stop()
         powerSleep.shutdown()
+        crossScreen.shutdown()
         screenshots.cancel()
         gestureController.stop()
         selectionController.setEnabled(false)

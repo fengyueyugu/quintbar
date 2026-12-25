@@ -229,6 +229,7 @@ import Combine
             }
         }
         model.refresh()
+        model.crossScreen.startIfEnabledAtLaunch()
         model.keyboard.onPlaybackIssue = { [weak self] message in
             guard let self, !self.model.screenshots.busy else { return }
             self.notices.show(message, on: self.currentInteractionScreen()) { [weak self] in self?.showKeyboard() }

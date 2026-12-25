@@ -22,4 +22,5 @@
   <key>NSDesktopFolderUsageDescription</key><string>按你的选择索引桌面中已选目录的文件名。</string>
   <key>NSDownloadsFolderUsageDescription</key><string>按你的选择索引下载中已选目录的文件名。</string>
   <key>NSAccessibilityUsageDescription</key><string>用于触控板手势、键盘改键与快捷输入、快捷工具锁屏、屏幕划词，以及打开菜单栏图标。</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>用于双机跨屏的通用控制 BLE 保活：仅在启用该模式时广播和扫描 QuintBar 保活服务，不读取键盘或触控板内容。</string>
 </dict></plist>

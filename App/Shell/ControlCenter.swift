@@ -20,6 +20,7 @@ private extension ToolPage {
         case .ocr: "框选屏幕区域，离线识别文字。"
         case .fans: "查看网络、CPU、内存、磁盘与温度，管理风扇转速。"
         case .power: "在出行休眠与服务器常驻间一键切换，体检阻止休眠应用并支持远程防偷窥黑屏与合盖常驻。"
+        case .interconnect: "基于系统原生「通用控制」的 BLE 防断联保活、雷雳自动发现亮屏联动，以及主控端一键断开/恢复（无钥匙串弹窗）。"
         }
     }
 }
@@ -36,7 +37,7 @@ struct ControlCenter: View {
         ("捕获与识别", [.screenshots, .recording, .ocr]),
         ("输入", [.quickTools, .gestures, .keyboard, .shortcuts, .selection]),
         ("窗口与桌面", [.windowGather, .display, .menuBar]),
-        ("文件与设备", [.finder, .fans, .power])
+        ("文件与设备", [.interconnect, .finder, .fans, .power])
     ]
     private var accent: Color { WorkbenchColors.accent(for: scheme) }
 
@@ -412,6 +413,7 @@ struct ControlCenter: View {
         case .fans:
             MonitorSettingsView(controls: model.monitorControls, menuBar: model.menuBarPreferences)
         case .power: PowerSleepView(controller: model.powerSleep)
+        case .interconnect: CrossScreenSettingsView(controller: model.crossScreen)
         case .shortcuts: EmptyView()
         }
     }

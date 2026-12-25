@@ -2,6 +2,13 @@
 
 All notable changes to QuintBar are documented in this file.
 
+## [0.2.58](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.58) - 2026-12-25
+
+- 新增并重构「文件与设备 → 设备互联」与菜单栏「设备互联」入口（系统「通用控制」有线增强伴侣）：不再自研捕获或注入键鼠事件，将指针、原生多指触控板手势及 2~3 块屏幕排列（含外接屏与笔记本内屏）完全交给 macOS 原生「通用控制」，消除双光标移动与边缘卡顿。
+- 双通道防断联与免配对亮屏联动：启用后双端运行 BLE 脉冲广播与持续扫描保活；同时在雷雳网桥（`bridge0`）上通过链路本地 UDP 自动发现对端、建立轻量 X25519/ChaCha20-Poly1305 控制通道（仅交换心跳、屏幕状态与唤醒信号），主控端亮屏解锁后自动唤醒被控端显示器（Studio Display 实测约 0.30 秒点亮）。
+- 主控端专属「一键断开（带走设备前）」↔「恢复连接」：通过 `ByHost/com.apple.universalcontrol` 与系统 `com.apple.universalcontrol.notifications.displays-preferences` Darwin 通知实时挂起/恢复本机通用控制并暂停保活（不改动系统蓝牙，不影响无线键鼠或耳机），恢复时自动发唤醒脉冲点亮对端屏幕。
+- 彻底移除跨屏模块的 Keychain 调用：本机设备标识改用 `~/Library/Application Support/QuintBar/CrossScreen`（`0700`/`0600`）本地文件存储，重装或升级 QuintBar 不再弹出钥匙串密码框。
+
 ## [0.2.37](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.37) - 2026-12-22
 
 - 主程序通过 Launch Services 启用节省内存的分配选项，减少关窗后保留的空闲内存。启动时从进程环境移除该选项，避免传给其他程序。

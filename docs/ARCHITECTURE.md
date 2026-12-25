@@ -32,6 +32,7 @@ quintbar/
 ├── Gestures/                     # 触控板多指手势（Rust 识别核心 + C MultitouchSupport 采集进程）
 ├── Selection/                    # 屏幕划词（AX 文本提取 + 兼容策略 + 悬浮动作条）
 ├── Keyboard/                     # 键盘发现、按设备改键、可视化多步操作与本机加密文件
+├── CrossScreen/                  # 双机跨屏：雷雳网桥加密会话、配对、输入转发、BLE 保活与按需远端画面
 ├── QuickTools/                   # 应用与项目启动器、文件名索引、Quick Look 和系统指令
 ├── Shortcuts/                    # 全局/应用快捷键索引、Electron 菜单扫描与前台应用速查
 ├── Finder/                       # FinderSync 右键扩展（QuintBarFinder.appex）与文件传输宿主
@@ -75,6 +76,7 @@ flowchart LR
 | 组件 | 产物路径 | 语言/运行时 | 权限与隔离方式 |
 | --- | --- | --- | --- |
 | 主应用 | `QuintBar.app/Contents/MacOS/QuintBar` | Swift / AppKit / SwiftUI | 常规用户权限；按需申请辅助功能与屏幕录制 |
+| 跨屏会话 | 主应用内 `CrossScreen/` | Swift / CryptoKit / POSIX Socket / CGEvent / CoreBluetooth | 默认关闭；仅在用户启用后运行，模式 A/B 互斥。设备密钥与配对记录保存在 Keychain；网络只绑定雷雳网桥链路本地地址；屏幕仅在主机请求且被控端授权时按需采集 |
 | 触控板采集助手 | `Contents/Helpers/QuintBarTouch` | Rust (`staticlib`) + C | 独立子进程，通过原子管道向主进程上报手势事件 |
 | Finder 扩展 | `Contents/PlugIns/QuintBarFinder.appex` | Swift (`FinderSync`) | 沙箱扩展进程，通过自定义 URL Scheme 与宿主协作 |
 | 风扇控制助手/服务 | `Contents/Helpers/QuintBarFan{,Service}` | ObjC/C + Swift | 构建期将 SHA-256 封入 `Info.plist`，XPC 核对调用方 CDHash 与热安全上限 |
@@ -83,6 +85,8 @@ flowchart LR
 [键盘管理](designs/001-keyboard-management.md)在主应用内使用 IOKit 发现设备。仅在用户启用、辅助功能已授权且有活动规则时安装 Quartz 事件回调。独立线程处理按键，文件读取、文字解密和操作执行在回调之外进行。每条规则有独立的本机密钥和密文文件，均限当前账户读取。快捷输入不访问钥匙串，偏好与配置导出不保存文字内容。
 
 [快捷工具](designs/002-quick-tools.md)通过内置动作分发器接入菜单、全局快捷键和手势。应用发现复用 `AppShortcutScan` 的程序包清单。文件搜索只索引用户选择的目录，在后台生成 SQLite 快照，原子替换同范围索引。FSEvents 合并变更，搜索时刷新。系统指令使用固定操作，应用和卷在执行前再次校验身份。
+
+[设备互联（通用控制增强）](designs/003-dual-mac-crossscreen.md)不拦截或注入键鼠事件，也不采集屏幕画面：指针、原生触控板多指手势与 2~3 块屏幕编排完全交给 macOS 原生「通用控制」。QuintBar 仅负责双端 BLE 脉冲广播/持续扫描保活、`bridge0` 雷雳链路本地 UDP 自动发现与 X25519/ChaCha20-Poly1305 轻量伴侣通道（交换心跳、屏幕状态与 `kIOPMUserActiveLocal` 临时亮屏请求），以及主控端基于 `ByHost/com.apple.universalcontrol` + Darwin 通知的一键断开/恢复；本机标识采用 `Application Support/QuintBar/CrossScreen` 下的 `0700`/`0600` 文件存储，避免本地自签升级触发钥匙串弹窗。
 
 ## 4. 构建、测试与发布流水线
 
