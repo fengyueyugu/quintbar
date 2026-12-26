@@ -12,7 +12,9 @@ final class FinderIntegration: NSObject, ObservableObject {
     private var terminationPending = false
     private var choosingDestination = false
     var onStageFiles: (([URL]) -> Void)?
+    var onOpenImageTranslation: (([URL]) -> Void)?
     var onOpenImageTools: (([URL]) -> Void)?
+    var onOpenPDFTools: (([URL]) -> Void)?
     var onOpenSettings: (() -> Void)?
     private let worker = DispatchQueue(label: "local.quintbar.finder.move", qos: .userInitiated)
     private let displayQueue = DispatchQueue(label: "local.quintbar.finder.display", qos: .userInitiated)
@@ -96,9 +98,15 @@ final class FinderIntegration: NSObject, ObservableObject {
         case .stageForShelf:
             guard let onStageFiles else { throw FinderError("暂存架尚未就绪。") }
             onStageFiles(urls)
+        case .imageTranslation:
+            guard let onOpenImageTranslation else { throw FinderError("图片翻译模块尚未就绪。") }
+            onOpenImageTranslation(urls)
         case .imageTools:
             guard let onOpenImageTools else { throw FinderError("图片处理模块尚未就绪。") }
             onOpenImageTools(urls)
+        case .pdfTools:
+            guard let onOpenPDFTools else { throw FinderError("PDF 处理模块尚未就绪。") }
+            onOpenPDFTools(urls)
         case .showHiddenFiles, .hideHiddenFiles:
             let visible = command == .showHiddenFiles
             // Let Finder finish dismissing the toolbar menu before delivering Cmd+Shift+.

@@ -31,7 +31,11 @@ enum PDFCompressionEngine {
 
         let workDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("quintbar-pdf-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: workDir,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
         defer { try? FileManager.default.removeItem(at: workDir) }
 
         let stagedURL = workDir.appendingPathComponent("staged.pdf")
@@ -57,10 +61,20 @@ enum PDFCompressionEngine {
 
         if Task.isCancelled { throw PDFToolError.cancelled }
 
-        // Restore outlines (bookmarks), safe link annotations, and document metadata if present.
+        let reencryptPassword: String? = {
+            guard preflight.isEncrypted,
+                  options.preserveEncryptionOnOutput,
+                  let pw = password, !pw.isEmpty else {
+                return nil
+            }
+            return pw
+        }()
+
+        // Restore outlines (bookmarks), safe link annotations, user metadata, and optional password re-encryption.
         try restoreMetadataOutlinesAndLinks(
             fromSourceURL: url,
             password: password,
+            reencryptPassword: reencryptPassword,
             intoStagedURL: stagedURL
         )
 
@@ -70,7 +84,15 @@ enum PDFCompressionEngine {
         }
 
         let verifyDoc = PDFDocument(url: stagedURL)
-        guard let verifyDoc, verifyDoc.pageCount == preflight.pageCount else {
+        guard let verifyDoc else {
+            throw PDFToolError.processingFailed("输出副本无法被 PDFKit 解析。")
+        }
+        if verifyDoc.isLocked, let reencryptPassword {
+            guard verifyDoc.unlock(withPassword: reencryptPassword) else {
+                throw PDFToolError.processingFailed("输出副本重新加密校验未通过。")
+            }
+        }
+        guard verifyDoc.pageCount == preflight.pageCount else {
             throw PDFToolError.processingFailed("输出副本页数校验未通过。")
         }
 
@@ -102,6 +124,7 @@ enum PDFCompressionEngine {
             preservedOutlines: restoredOutlines,
             signatureInvalidatedInCopy: preflight.hasDigitalSignature,
             embeddedOCRLayer: didEmbedOCR,
+            preservedEncryption: reencryptPassword != nil,
             sizeIncreasedWarning: stagedSize >= preflight.sourceBytes
         )
     }
@@ -151,22 +174,31 @@ enum PDFCompressionEngine {
                 if mediaBox.width <= 0 || mediaBox.height <= 0 {
                     mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
                 }
-                let pageInfo: [CFString: Any] = [
-                    kCGPDFContextMediaBox: NSValue(rect: mediaBox)
-                ]
-                pdfCtx.beginPDFPage(pageInfo as CFDictionary)
-                // Respect original page rotation when streaming via CGPDFContext.
-                let rotation = page.rotationAngle
+                let rotation = (((Int(page.rotationAngle) % 360) + 360) % 360)
                 if rotation != 0 {
-                    let transform = page.getDrawingTransform(.mediaBox, rect: mediaBox, rotate: 0, preserveAspectRatio: true)
+                    let outW = (rotation == 90 || rotation == 270) ? mediaBox.height : mediaBox.width
+                    let outH = (rotation == 90 || rotation == 270) ? mediaBox.width : mediaBox.height
+                    let outBox = CGRect(x: 0, y: 0, width: outW, height: outH)
+                    let boxData = withUnsafeBytes(of: outBox) { Data($0) as CFData }
+                    let pageInfo: [CFString: Any] = [
+                        kCGPDFContextMediaBox: boxData
+                    ]
+                    pdfCtx.beginPDFPage(pageInfo as CFDictionary)
+                    let transform = page.getDrawingTransform(.mediaBox, rect: outBox, rotate: 0, preserveAspectRatio: true)
                     pdfCtx.saveGState()
                     pdfCtx.concatenate(transform)
                     pdfCtx.drawPDFPage(page)
                     pdfCtx.restoreGState()
+                    pdfCtx.endPDFPage()
                 } else {
+                    let boxData = withUnsafeBytes(of: mediaBox) { Data($0) as CFData }
+                    let pageInfo: [CFString: Any] = [
+                        kCGPDFContextMediaBox: boxData
+                    ]
+                    pdfCtx.beginPDFPage(pageInfo as CFDictionary)
                     pdfCtx.drawPDFPage(page)
+                    pdfCtx.endPDFPage()
                 }
-                pdfCtx.endPDFPage()
             }
         }
         pdfCtx.closePDF()
@@ -235,6 +267,9 @@ enum PDFCompressionEngine {
                 throw PDFToolError.incorrectPassword(sourceURL.lastPathComponent)
             }
         }
+        guard cgDoc.numberOfPages <= 200 else {
+            throw PDFToolError.processingFailed("带离线 OCR 层的扫描件重构单次最多支持 200 页，请先按区间拆分或关闭 OCR 开关。")
+        }
 
         let outDoc = PDFDocument()
         let scale = CGFloat(preset.targetDPI) / 72.0
@@ -245,15 +280,25 @@ enum PDFCompressionEngine {
                 guard let cgPage = cgDoc.page(at: pageNumber) else {
                     throw PDFToolError.processingFailed("读取第 \(pageNumber) 页失败。")
                 }
-                let box = cgPage.getBoxRect(.mediaBox)
-                let pxW = max(64, min(preset.maxImagePixels, Int((box.width * scale).rounded())))
-                let pxH = max(64, min(preset.maxImagePixels, Int((box.height * scale).rounded())))
+                var rawBox = cgPage.getBoxRect(.mediaBox)
+                if rawBox.width <= 0 || rawBox.height <= 0 {
+                    rawBox = CGRect(x: 0, y: 0, width: 612, height: 792)
+                }
+                let rotation = (((Int(cgPage.rotationAngle) % 360) + 360) % 360)
+                let displayW = (rotation == 90 || rotation == 270) ? rawBox.height : rawBox.width
+                let displayH = (rotation == 90 || rotation == 270) ? rawBox.width : rawBox.height
+                let outBox = CGRect(x: 0, y: 0, width: displayW, height: displayH)
+                let longest = max(displayW, displayH)
+                let targetMax = min(CGFloat(preset.maxImagePixels), (longest * scale).rounded())
+                let effectiveScale = targetMax / max(1, longest)
+                let pxW = max(64, Int((displayW * effectiveScale).rounded()))
+                let pxH = max(64, Int((displayH * effectiveScale).rounded()))
                 guard let raster = renderCGPDFPageToImage(cgPage, pixelWidth: pxW, pixelHeight: pxH) else {
                     throw PDFToolError.processingFailed("渲染扫描页 #\(pageNumber) 失败。")
                 }
-                let nsImg = NSImage(cgImage: raster, size: box.size)
+                let nsImg = NSImage(cgImage: raster, size: outBox.size)
                 guard let newPage = PDFPage(image: nsImg, options: [
-                    .mediaBox: NSValue(rect: box),
+                    .mediaBox: NSValue(rect: outBox),
                     .compressionQuality: preset.jpegQuality
                 ]) else {
                     throw PDFToolError.processingFailed("编码扫描页 #\(pageNumber) 失败。")
@@ -274,11 +319,12 @@ enum PDFCompressionEngine {
         }
     }
 
-    // MARK: - Bookmark Outline & Link Annotation Cloning
+    // MARK: - Bookmark Outline, Link Annotation Cloning & Re-encryption
 
     private static func restoreMetadataOutlinesAndLinks(
         fromSourceURL sourceURL: URL,
         password: String?,
+        reencryptPassword: String?,
         intoStagedURL stagedURL: URL
     ) throws {
         guard let srcDoc = PDFDocument(url: sourceURL) else { return }
@@ -290,14 +336,29 @@ enum PDFCompressionEngine {
         let hasOutlines = (srcDoc.outlineRoot?.numberOfChildren ?? 0) > 0
         var hasLinks = false
         for i in 0..<srcDoc.pageCount {
-            if let page = srcDoc.page(at: i),
-               page.annotations.contains(where: { $0.type == "Link" || $0.type == "/Link" }) {
-                hasLinks = true
-                break
+            autoreleasepool {
+                if let page = srcDoc.page(at: i),
+                   page.annotations.contains(where: { $0.type == "Link" || $0.type == "/Link" }) {
+                    hasLinks = true
+                }
             }
+            if hasLinks { break }
         }
         let attrs = srcDoc.documentAttributes ?? [:]
-        guard hasOutlines || hasLinks || !attrs.isEmpty else { return }
+        let preservedAttrKeys = [
+            PDFDocumentAttribute.titleAttribute,
+            PDFDocumentAttribute.authorAttribute,
+            PDFDocumentAttribute.subjectAttribute,
+            PDFDocumentAttribute.keywordsAttribute
+        ]
+        let hasUserMetadata = preservedAttrKeys.contains { key in
+            if let str = attrs[key] as? String { return !str.isEmpty }
+            if let arr = attrs[key] as? [Any] { return !arr.isEmpty }
+            return attrs[key] != nil
+        }
+        let needsReencrypt = (reencryptPassword != nil)
+
+        guard hasOutlines || hasLinks || hasUserMetadata || needsReencrypt else { return }
 
         guard let loadedOutDoc = PDFDocument(url: stagedURL),
               loadedOutDoc.pageCount == srcDoc.pageCount else { return }
@@ -316,14 +377,11 @@ enum PDFCompressionEngine {
             outDoc = loadedOutDoc
         }
 
-        var mutated = false
+        var mutated = needsReencrypt
 
-        if !attrs.isEmpty {
+        if hasUserMetadata {
             var filtered: [AnyHashable: Any] = outDoc.documentAttributes ?? [:]
-            for key in [PDFDocumentAttribute.titleAttribute,
-                        PDFDocumentAttribute.authorAttribute,
-                        PDFDocumentAttribute.subjectAttribute,
-                        PDFDocumentAttribute.keywordsAttribute] {
+            for key in preservedAttrKeys {
                 if let val = attrs[key] {
                     filtered[key] = val
                     mutated = true
@@ -343,23 +401,25 @@ enum PDFCompressionEngine {
 
         if hasLinks {
             for pageIdx in 0..<srcDoc.pageCount {
-                guard let srcPage = srcDoc.page(at: pageIdx),
-                      let dstPage = outDoc.page(at: pageIdx) else { continue }
-                let existingLinks = dstPage.annotations.filter { $0.type == "Link" || $0.type == "/Link" }
-                guard existingLinks.isEmpty else { continue }
-                for ann in srcPage.annotations where ann.type == "Link" || ann.type == "/Link" {
-                    let cloned = PDFAnnotation(bounds: ann.bounds, forType: .link, withProperties: nil)
-                    if let url = ann.url {
-                        cloned.url = url
-                        dstPage.addAnnotation(cloned)
-                        mutated = true
-                    } else if let dest = ann.destination,
-                              let destPage = dest.page {
-                        let targetIdx = srcDoc.index(for: destPage)
-                        if targetIdx != NSNotFound, let mappedPage = outDoc.page(at: targetIdx) {
-                            cloned.destination = PDFDestination(page: mappedPage, at: dest.point)
+                autoreleasepool {
+                    guard let srcPage = srcDoc.page(at: pageIdx),
+                          let dstPage = outDoc.page(at: pageIdx) else { return }
+                    let existingLinks = dstPage.annotations.filter { $0.type == "Link" || $0.type == "/Link" }
+                    guard existingLinks.isEmpty else { return }
+                    for ann in srcPage.annotations where ann.type == "Link" || ann.type == "/Link" {
+                        let cloned = PDFAnnotation(bounds: ann.bounds, forType: .link, withProperties: nil)
+                        if let url = ann.url {
+                            cloned.url = url
                             dstPage.addAnnotation(cloned)
                             mutated = true
+                        } else if let dest = ann.destination,
+                                  let destPage = dest.page {
+                            let targetIdx = srcDoc.index(for: destPage)
+                            if targetIdx != NSNotFound, let mappedPage = outDoc.page(at: targetIdx) {
+                                cloned.destination = PDFDestination(page: mappedPage, at: dest.point)
+                                dstPage.addAnnotation(cloned)
+                                mutated = true
+                            }
                         }
                     }
                 }
@@ -368,9 +428,18 @@ enum PDFCompressionEngine {
 
         if mutated {
             let rewritten = stagedURL.deletingLastPathComponent().appendingPathComponent("staged_meta.pdf")
-            if outDoc.write(to: rewritten) {
-                _ = try? FileManager.default.replaceItemAt(stagedURL, withItemAt: rewritten)
+            var writeOpts: [PDFDocumentWriteOption: Any] = [:]
+            if let pw = reencryptPassword, !pw.isEmpty {
+                writeOpts[.userPasswordOption] = pw
+                writeOpts[.ownerPasswordOption] = pw
             }
+            guard outDoc.write(to: rewritten, withOptions: writeOpts) else {
+                if needsReencrypt {
+                    throw PDFToolError.processingFailed("无法为压缩后的 PDF 副本重新写入密码加密保护。")
+                }
+                return
+            }
+            _ = try FileManager.default.replaceItemAt(stagedURL, withItemAt: rewritten)
         }
     }
 

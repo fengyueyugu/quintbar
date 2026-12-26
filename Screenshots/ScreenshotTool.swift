@@ -639,6 +639,37 @@ enum CaptureOutput {
         }
     }
 
+    func captureAreaForImageTranslation(onCaptured: @escaping @MainActor (CGImage) -> Void) {
+        guard !busy else { return }
+        guard CGPreflightScreenCaptureAccess() else {
+            status = "需要屏幕录制权限才能框选图片翻译。"
+            needsPermission = true
+            onNeedsAttention?(.recognition)
+            return
+        }
+        needsPermission = false
+        beginScreenOperation()
+        status = "请框选要翻译的图片区域…"
+        work = Task { [self] in
+            defer {
+                busy = false
+                work = nil
+                presentation.resumeAfterCapture(showing: nil, replaced: false)
+            }
+            do {
+                let region = try await CaptureRegionSelection.pick(purpose: .text)
+                let image = try await snapshotter()(region.rect)
+                try Task.checkCancellation()
+                status = "正在本机识别与翻译图片…"
+                onCaptured(image)
+            } catch is CancellationError {
+                status = "已取消框选图片翻译"
+            } catch {
+                status = error.localizedDescription
+            }
+        }
+    }
+
     func recognizeResult(_ result: CaptureResult) {
         let previousApp = NSWorkspace.shared.frontmostApplication
         ensureOCRPreviewWired(previousApp: previousApp)

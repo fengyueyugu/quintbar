@@ -19,6 +19,7 @@ import Quartz
     private let fileFilter = NSTextField(labelWithString: "")
     private let fileKeys = NSTextField(labelWithString: "")
     private var preview: QLPreviewView?
+    private(set) var previewedURL: URL?
     private let previewTitle = NSTextField(labelWithString: "")
     private let confirmation = NSView()
     private let question = NSTextField(labelWithString: "")
@@ -206,8 +207,15 @@ import Quartz
         confirmation.isHidden = true
         let height = max(120, min(390, screenFrame.height / 2 - 18))
         resize(height: height + 100)
+        previewedURL = url
         previewTitle.frame = NSRect(x: 14, y: 69, width: frame.width - 28, height: 20)
-        previewTitle.stringValue = url.lastPathComponent + "   ·   空格关闭预览"
+        if QuickOperation.isSupportedImageFile(url) {
+            previewTitle.stringValue = url.lastPathComponent + "   ·   ⌘T 翻译图片   ·   空格关闭预览"
+        } else if QuickOperation.isSupportedPDFFile(url) {
+            previewTitle.stringValue = url.lastPathComponent + "   ·   ⌘T 处理 PDF   ·   空格关闭预览"
+        } else {
+            previewTitle.stringValue = url.lastPathComponent + "   ·   空格关闭预览"
+        }
         previewTitle.isHidden = false
         if preview == nil {
             let bounds = NSRect(x: 9, y: 92, width: frame.width - 18, height: height)
@@ -221,6 +229,7 @@ import Quartz
     }
 
     func hidePreview() {
+        previewedURL = nil
         previewTitle.isHidden = true
         preview?.close()
         preview?.removeFromSuperview()

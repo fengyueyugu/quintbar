@@ -324,6 +324,7 @@ extension ShortcutReviewTarget {
         case .quickActions: .actions
         case .quickTools: .quickTools
         case .clipboardHistory: .clipboardHistory
+        case .translateImage: .imageTranslation
         case .restoreWorkspace: .workspace(command.workspaceID)
         }
     }

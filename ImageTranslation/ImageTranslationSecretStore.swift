@@ -29,7 +29,7 @@ final class ImageTranslationSecretStore: @unchecked Sendable {
         defer { lock.unlock() }
         guard FileManager.default.fileExists(atPath: secretFileURL.path),
               let key = try? loadOrCreateSymmetricKeyLocked(),
-              let raw = try? Data(contentsOf: secretFileURL),
+              let raw = Self.readRegularProtectedFile(at: secretFileURL),
               let box = try? AES.GCM.SealedBox(combined: raw),
               let opened = try? AES.GCM.open(box, using: key) else {
             return nil
@@ -43,7 +43,7 @@ final class ImageTranslationSecretStore: @unchecked Sendable {
         defer { lock.unlock() }
         let trimmed = (apiKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            try? FileManager.default.removeItem(at: secretFileURL)
+            _ = unlink(secretFileURL.path)
             return
         }
         try ensureDirectoryPermissionsLocked()
@@ -64,13 +64,30 @@ final class ImageTranslationSecretStore: @unchecked Sendable {
 
     private func loadOrCreateSymmetricKeyLocked() throws -> SymmetricKey {
         try ensureDirectoryPermissionsLocked()
-        if let data = try? Data(contentsOf: keyFileURL), data.count == 32 {
+        if let data = Self.readRegularProtectedFile(at: keyFileURL, maxBytes: 128), data.count == 32 {
             return SymmetricKey(data: data)
         }
         let generated = SymmetricKey(size: .bits256)
         let raw = generated.withUnsafeBytes { Data($0) }
         try writeProtectedFileLocked(raw, to: keyFileURL)
         return generated
+    }
+
+    private static func readRegularProtectedFile(at url: URL, maxBytes: Int = 65_536) -> Data? {
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var st = stat()
+        guard fstat(fd, &st) == 0,
+              (st.st_mode & S_IFMT) == S_IFREG,
+              st.st_size > 0,
+              st.st_size <= maxBytes else {
+            try? handle.close()
+            return nil
+        }
+        let data = try? handle.readToEnd()
+        try? handle.close()
+        return data
     }
 
     private func writeProtectedFileLocked(_ data: Data, to url: URL) throws {
@@ -81,12 +98,13 @@ final class ImageTranslationSecretStore: @unchecked Sendable {
         }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         do {
+            _ = fchmod(fd, 0o600)
             try handle.write(contentsOf: data)
             try handle.synchronize()
             try handle.close()
-            _ = chmod(tmpURL.path, 0o600)
-            _ = try FileManager.default.replaceItemAt(url, withItemAt: tmpURL)
-            _ = chmod(url.path, 0o600)
+            guard Darwin.rename(tmpURL.path, url.path) == 0 else {
+                throw ImageTranslationError.outputWriteFailed("原子替换加密凭证文件失败。")
+            }
         } catch {
             try? handle.close()
             _ = unlink(tmpURL.path)

@@ -14,6 +14,8 @@ struct UpdateActivityState: Equatable, Sendable {
     var pluginSessionActive: Bool = false
     var configMigrationActive: Bool = false
     var imageBatchActive: Bool = false
+    var pdfBatchActive: Bool = false
+    var imageTranslationActive: Bool = false
     var appUninstallActive: Bool = false
     var workbenchFocused: Bool = false
 
@@ -32,6 +34,8 @@ struct UpdateActivityState: Equatable, Sendable {
         if pluginSessionActive { reasons.append("用户插件正在运行或播放提醒铃声") }
         if configMigrationActive { reasons.append("配置迁移事务正在进行") }
         if imageBatchActive { reasons.append("批量图片处理正在进行") }
+        if pdfBatchActive { reasons.append("PDF 处理任务正在进行") }
+        if imageTranslationActive { reasons.append("图片翻译任务正在进行") }
         if appUninstallActive { reasons.append("应用卸载操作正在进行") }
         if workbenchFocused { reasons.append("工作台窗口处于前台焦点") }
         return reasons

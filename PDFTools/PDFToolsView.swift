@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import Darwin
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -12,7 +13,15 @@ private enum PDFPageThumbnailCache {
     }()
 
     static func load(url: URL, password: String?, pageIndex: Int, maxPixel: Int) async -> NSImage? {
-        let key = "\(url.path)#\(pageIndex)#\(maxPixel)#\(password?.count ?? 0)" as NSString
+        var st = stat()
+        let stamp: String
+        if stat(url.path, &st) == 0 {
+            stamp = "\(st.st_size)-\(st.st_mtimespec.tv_sec)-\(st.st_mtimespec.tv_nsec)"
+        } else {
+            stamp = "0"
+        }
+        let pwTag = (password?.isEmpty == false) ? "pw1" : "pw0"
+        let key = "\(url.path)#\(stamp)#\(pageIndex)#\(maxPixel)#\(pwTag)" as NSString
         if let hit = cache.object(forKey: key) {
             return hit
         }
@@ -100,28 +109,32 @@ struct PDFToolsView: View {
             .workbenchSecondaryButton()
             .disabled(controller.isBusy)
 
-            if controller.mode == .compress {
-                if controller.isBusy {
-                    Button("取消处理", role: .destructive) {
-                        controller.cancelActiveTask()
-                    }
-                    .workbenchGlassButton(prominent: true)
-                    .tint(.red)
-                } else {
-                    Button("开始批量输出压缩副本") {
-                        controller.startCompressionBatch()
-                    }
-                    .workbenchGlassButton(prominent: true)
-                    .tint(controlTint)
-                    .disabled(controller.items.isEmpty)
+            Button("粘贴 PDF") {
+                _ = controller.enqueueFromClipboard()
+            }
+            .workbenchSecondaryButton()
+            .disabled(controller.isBusy)
+
+            if controller.isBusy {
+                Button("取消处理", role: .destructive) {
+                    controller.cancelActiveTask()
                 }
+                .workbenchGlassButton(prominent: true)
+                .tint(.red)
+            } else if controller.mode == .compress {
+                Button("开始批量输出压缩副本") {
+                    controller.startCompressionBatch()
+                }
+                .workbenchGlassButton(prominent: true)
+                .tint(controlTint)
+                .disabled(controller.items.isEmpty)
             } else {
                 Button("合并队列 PDF") {
                     Task { await controller.performMergeQueue() }
                 }
                 .workbenchGlassButton(prominent: true)
                 .tint(controlTint)
-                .disabled(controller.items.count < 2 || controller.isBusy)
+                .disabled(controller.items.count < 2)
             }
 
             if !controller.completedOutputURLs.isEmpty {
@@ -196,7 +209,7 @@ struct PDFToolsView: View {
         } else {
             HStack(alignment: .top, spacing: 14) {
                 queueListCard
-                    .frame(minWidth: 326, maxWidth: 368)
+                    .frame(minWidth: 264, idealWidth: 286, maxWidth: 306)
                 if controller.mode == .compress {
                     compressionInspectorCard
                         .frame(maxWidth: .infinity)
@@ -246,7 +259,7 @@ struct PDFToolsView: View {
                 .padding(.top, 2)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 24)
+            .padding(.vertical, 18)
             .padding(.horizontal, 20)
             .background(
                 dashShape.fill(isDropTargeted ? accent.opacity(scheme == .dark ? 0.10 : 0.06) : Color.primary.opacity(0.015))
@@ -384,7 +397,7 @@ struct PDFToolsView: View {
     private func passwordUnlockSection(for item: PDFBatchItem) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SettingsNotice(
-                text: "此 PDF 受打开密码保护；密码仅在当前内存中用于本机解锁，绝不写入配置或网络。",
+                text: "此 PDF 受打开密码保护；密码仅在当前内存会话中使用，且输出压缩/拆分副本默认自动继承原密码保护（可在下方关闭）。",
                 tone: WorkbenchColors.attention(for: scheme),
                 symbol: "lock.fill"
             )
@@ -520,30 +533,33 @@ struct PDFToolsView: View {
 
     private func preflightMetadataFooter(for item: PDFBatchItem) -> some View {
         let pf = item.preflight
-        return HStack(spacing: 10) {
-            Label("\(pf.pageCount) 页", systemImage: "doc.on.doc")
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-            Label(pf.hasSelectableTextLayer ? "含可选文字层" : "无文字层(扫描件)",
-                  systemImage: pf.hasSelectableTextLayer ? "text.magnifyingglass" : "scanner")
-                .foregroundStyle(pf.hasSelectableTextLayer ? WorkbenchColors.success(for: scheme) : WorkbenchColors.secondaryText(for: scheme))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
+        return HStack(spacing: 7) {
+            metaChip("\(pf.pageCount) 页", symbol: "doc.on.doc", tone: nil)
+            metaChip(pf.hasSelectableTextLayer ? "可选文字层" : "扫描件(无文字层)",
+                     symbol: pf.hasSelectableTextLayer ? "text.magnifyingglass" : "scanner",
+                     tone: pf.hasSelectableTextLayer ? WorkbenchColors.success(for: scheme) : nil)
             if pf.outlineCount > 0 {
-                Label("\(pf.outlineCount) 项目录书签", systemImage: "list.bullet.indent")
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                metaChip("\(pf.outlineCount) 书签", symbol: "list.bullet.indent", tone: nil)
             }
             if pf.hasDigitalSignature {
-                Label("含数字签名", systemImage: "signature")
-                    .foregroundStyle(WorkbenchColors.attention(for: scheme))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                metaChip("含数字签名", symbol: "signature", tone: WorkbenchColors.attention(for: scheme))
             }
-            Spacer()
+            if pf.isEncrypted {
+                metaChip("加密保护", symbol: "lock.shield", tone: WorkbenchColors.attention(for: scheme))
+            }
+            Spacer(minLength: 0)
         }
-        .font(.system(size: 11.5).monospacedDigit())
-        .workbenchSecondaryText()
+    }
+
+    private func metaChip(_ label: String, symbol: String, tone: Color?) -> some View {
+        Label(label, systemImage: symbol)
+            .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(tone ?? WorkbenchColors.secondaryText(for: scheme))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background((tone ?? Color.primary).opacity(tone != nil ? 0.12 : 0.045), in: Capsule())
     }
 
     // MARK: - Right Card B: Interactive Page Workshop Grid
@@ -633,6 +649,19 @@ struct PDFToolsView: View {
                     symbol: "signature"
                 ) {
                     Toggle("知晓副本数字签名失效", isOn: $controller.options.allowSignedDocumentCopy)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
+            }
+            if controller.anyEncryptedDocumentInQueue {
+                SettingsDivider()
+                SettingsRow(
+                    title: "加密文档输出副本继续保留原打开密码",
+                    caption: "默认开启，防止机密 PDF 压缩后意外降级为无密码明文副本。",
+                    symbol: "lock.shield"
+                ) {
+                    Toggle("输出副本保留原打开密码", isOn: $controller.options.preserveEncryptionOnOutput)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.small)
@@ -799,7 +828,7 @@ struct PDFToolsView: View {
         if case .succeeded(let res) = item.state {
             let out = await PDFPageThumbnailCache.load(
                 url: res.outputURL,
-                password: nil,
+                password: res.preservedEncryption ? item.password : nil,
                 pageIndex: pageIdx,
                 maxPixel: 960
             )

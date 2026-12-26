@@ -9,16 +9,16 @@
     "已完成",
     "已废弃"
   ],
-  "updatedAt": "2026-12-27T03:24:22+08:00",
-  "nextTaskPointer": "T3.1",
+  "updatedAt": "2026-12-27T05:02:54+08:00",
+  "nextTaskPointer": "无（全部完成）",
   "summary": {
     "priority": "P0",
-    "status": "进行中",
+    "status": "已完成",
     "estimatedHours": 4.2,
-    "actualHours": 0.21,
-    "completedTasks": 6,
+    "actualHours": 1.12,
+    "completedTasks": 8,
     "totalTasks": 8,
-    "progress": "75.0%"
+    "progress": "100.0%"
   },
   "phases": [
     {
@@ -197,44 +197,60 @@
       "id": "P3",
       "title": "阶段三：四入口壳层打通、独立安全审计与真机桌面端到端验收",
       "priority": "P0",
-      "status": "未开始",
+      "status": "已完成",
       "estimatedHours": 0.9,
-      "actualHours": 0.0,
-      "completedTasks": 0,
+      "actualHours": 0.91,
+      "completedTasks": 2,
       "totalTasks": 2,
-      "progress": "0.0%",
+      "progress": "100.0%",
       "note": "Finder右键 + ⇧⌘K 空格预览按 ⌘T + 全局热键 + 剪贴板/截图联动 + 5档SDK门禁 + 真机验收",
       "tasks": [
         {
           "id": "T3.1",
           "title": "Finder 右键、快捷工具（⇧⌘K 空格预览 ⌘T 直达）、全局热键与剪贴板浮窗联动接入",
           "priority": "P0",
-          "status": "未开始",
+          "status": "已完成",
           "estimatedHours": 0.5,
-          "actualHours": 0.0,
-          "completedTasks": 0,
+          "actualHours": 0.33,
+          "completedTasks": 1,
           "totalTasks": 1,
-          "progress": "0.0%",
-          "note": "同步接入 UpdateActivityState 防升级中断、Finder 扩展测试与架构/备忘录文档",
-          "evidence": "",
+          "progress": "100.0%",
+          "note": "四入口（Finder右键、⇧⌘K 空格预览按 ⌘T 直达、全局热键/手势屏幕框选直译、剪贴板浮窗图片/文件翻译）与 UpdateActivityState 防中断全部打通；translateImage 全局热键采用零 AppleEvents TCC 权限的屏幕框选直译路径；Finder/QuickTools/Shortcuts/Recent 全部绿灯",
+          "evidence": "四入口（Finder右键、⇧⌘K 空格预览按 ⌘T 直达、全局热键/手势屏幕框选直译、剪贴板浮窗图片/文件翻译）与 UpdateActivityState 防中断全部打通；translateImage 全局热键采用零 AppleEvents TCC 权限的屏幕框选直译路径；Finder/QuickTools/Shortcuts/Recent 全部绿灯",
           "timing": {
-            "intervals": []
+            "intervals": [
+              {
+                "startUtc": "2026-12-26T19:32:51.605000+00:00",
+                "endUtc": "2026-12-26T19:52:51.605000+00:00",
+                "startMs": 1798313571605,
+                "endMs": 1798314771605,
+                "hours": 0.33
+              }
+            ]
           }
         },
         {
           "id": "T3.2",
           "title": "独立安全/并发审校、5 档 SDK + 全裁剪门禁、签名安装与真机 Retina 端到端验收",
           "priority": "P0",
-          "status": "未开始",
+          "status": "已完成",
           "estimatedHours": 0.4,
-          "actualHours": 0.0,
-          "completedTasks": 0,
+          "actualHours": 0.58,
+          "completedTasks": 1,
           "totalTasks": 1,
-          "progress": "0.0%",
-          "note": "Subagent 审计清零 + macOS 13–27 编译零告警 + 桌面实装交互与截图核验",
-          "evidence": "",
+          "progress": "100.0%",
+          "note": "完成独立安全/并发审计全部 11 项修复（URLSession 重定向防越界、加密 PDF 默认继承原密码、/Rotate 90/270 CFData MediaBox 尺寸保持、代数令牌防竞态）及 3 轮真机 Retina 像素级精修（oMLX ~/.omlx 端口与活跃对话模型自动发现、CTFrameGetVisibleStringRange 零丢行排版、IQR 抗离群纯色擦除、.borderless 悬浮面板与剪贴板 PDF 直通）；5-SDK（macOS 13–27）+ 全裁剪 + 全模块单测 0 告警通过，QuintBar v0.2.67（20067）已签名实装并通过真机验收",
+          "evidence": "完成独立安全/并发审计全部 11 项修复（URLSession 重定向防越界、加密 PDF 默认继承原密码、/Rotate 90/270 CFData MediaBox 尺寸保持、代数令牌防竞态）及 3 轮真机 Retina 像素级精修（oMLX ~/.omlx 端口与活跃对话模型自动发现、CTFrameGetVisibleStringRange 零丢行排版、IQR 抗离群纯色擦除、.borderless 悬浮面板与剪贴板 PDF 直通）；5-SDK（macOS 13–27）+ 全裁剪 + 全模块单测 0 告警通过，QuintBar v0.2.67（20067）已签名实装并通过真机验收",
           "timing": {
-            "intervals": []
+            "intervals": [
+              {
+                "startUtc": "2026-12-26T20:27:53.982000+00:00",
+                "endUtc": "2026-12-26T21:02:53.982000+00:00",
+                "startMs": 1798316873982,
+                "endMs": 1798318973982,
+                "hours": 0.58
+              }
+            ]
           }
         }
       ]

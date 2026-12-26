@@ -86,12 +86,16 @@ enum PDFPageWorkshop {
         let mergedDoc = PDFDocument()
         let rootOutline = PDFOutline()
         var currentOffset = 0
+        var hadEncryptedSource = false
 
         for entry in inputs {
             if Task.isCancelled { throw PDFToolError.cancelled }
             _ = try PDFPreflightInspector.validateRegularPDFFile(entry.url)
             guard let srcDoc = PDFDocument(url: entry.url) else {
                 throw PDFToolError.invalidPDF(entry.url.lastPathComponent)
+            }
+            if srcDoc.isEncrypted {
+                hadEncryptedSource = true
             }
             if srcDoc.isLocked {
                 if let pw = entry.password, !pw.isEmpty {
@@ -140,7 +144,11 @@ enum PDFPageWorkshop {
 
         let workDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("quintbar-pdf-merge-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: workDir,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
         defer { try? FileManager.default.removeItem(at: workDir) }
 
         let stagedURL = workDir.appendingPathComponent("merged.pdf")
@@ -156,10 +164,11 @@ enum PDFPageWorkshop {
             destination: destination
         )
 
+        let pwNote = hadEncryptedSource ? "（注：多文件合并副本未设置打开密码）" : ""
         return PDFWorkshopResult(
             outputURLs: [outURL],
             totalOutputPages: mergedDoc.pageCount,
-            summary: "已合并 \(inputs.count) 份文档（共 \(mergedDoc.pageCount) 页）→ \(outURL.lastPathComponent)"
+            summary: "已合并 \(inputs.count) 份文档（共 \(mergedDoc.pageCount) 页）→ \(outURL.lastPathComponent)\(pwNote)"
         )
     }
 
@@ -170,12 +179,14 @@ enum PDFPageWorkshop {
         rangeExpression: String = "",
         extraRotations: [Int: Int] = [:],
         deletedZeroBasedPages: Set<Int> = [],
+        preserveEncryption: Bool = true,
         destination: PDFOutputDestination
     ) throws -> PDFWorkshopResult {
         _ = try PDFPreflightInspector.validateRegularPDFFile(url)
         guard let srcDoc = PDFDocument(url: url) else {
             throw PDFToolError.invalidPDF(url.lastPathComponent)
         }
+        let wasEncrypted = srcDoc.isEncrypted
         if srcDoc.isLocked {
             if let password, !password.isEmpty {
                 guard srcDoc.unlock(withPassword: password) else {
@@ -212,11 +223,22 @@ enum PDFPageWorkshop {
 
         let workDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("quintbar-pdf-edit-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: workDir,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
         defer { try? FileManager.default.removeItem(at: workDir) }
 
         let stagedURL = workDir.appendingPathComponent("edited.pdf")
-        guard outDoc.write(to: stagedURL) else {
+        var writeOpts: [PDFDocumentWriteOption: Any] = [:]
+        var didReencrypt = false
+        if wasEncrypted, preserveEncryption, let pw = password, !pw.isEmpty {
+            writeOpts[.userPasswordOption] = pw
+            writeOpts[.ownerPasswordOption] = pw
+            didReencrypt = true
+        }
+        guard outDoc.write(to: stagedURL, withOptions: writeOpts) else {
             throw PDFToolError.processingFailed("写出提取/编辑后的 PDF 失败。")
         }
 
@@ -230,10 +252,11 @@ enum PDFPageWorkshop {
             destination: destination
         )
 
+        let lockNote = didReencrypt ? "（已保留原密码加密）" : ""
         return PDFWorkshopResult(
             outputURLs: [outURL],
             totalOutputPages: outDoc.pageCount,
-            summary: "已输出 \(outDoc.pageCount) 页副本 → \(outURL.lastPathComponent)"
+            summary: "已输出 \(outDoc.pageCount) 页副本 → \(outURL.lastPathComponent)\(lockNote)"
         )
     }
 

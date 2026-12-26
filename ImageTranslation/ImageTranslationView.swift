@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-private enum TranslationPreviewMode: String, CaseIterable, Identifiable {
+enum ImageTranslationPreviewMode: String, CaseIterable, Identifiable {
     case split
     case translated
     case original
@@ -22,7 +22,6 @@ struct ImageTranslationComparisonWorkspace: View {
     @ObservedObject var controller: ImageTranslationController
     var compactFloatingMode: Bool = false
 
-    @State private var previewMode: TranslationPreviewMode = .translated
     @State private var splitRatio: CGFloat = 0.48
     @State private var showParagraphSidebar: Bool = true
     @Environment(\.colorScheme) private var scheme
@@ -37,23 +36,23 @@ struct ImageTranslationComparisonWorkspace: View {
             HStack(alignment: .top, spacing: 12) {
                 opticalCanvas
                     .frame(maxWidth: .infinity)
-                    .frame(height: compactFloatingMode ? 392 : 318)
+                    .frame(height: compactFloatingMode ? 392 : 324)
 
                 if showParagraphSidebar && !controller.blocks.isEmpty {
                     paragraphSidebar
-                        .frame(width: compactFloatingMode ? 276 : 284)
-                        .frame(height: compactFloatingMode ? 392 : 318)
+                        .frame(width: compactFloatingMode ? 268 : 264)
+                        .frame(height: compactFloatingMode ? 392 : 324)
                 }
             }
         }
     }
 
     private var toolbarStrip: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             HStack(spacing: 4) {
-                ForEach(TranslationPreviewMode.allCases) { mode in
-                    pillButton(label: mode.title, selected: previewMode == mode) {
-                        previewMode = mode
+                ForEach(ImageTranslationPreviewMode.allCases) { mode in
+                    pillButton(label: mode.title, selected: controller.previewMode == mode) {
+                        controller.previewMode = mode
                     }
                 }
             }
@@ -62,17 +61,19 @@ struct ImageTranslationComparisonWorkspace: View {
                 Text(badge)
                     .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 168)
                     .foregroundStyle(WorkbenchColors.success(for: scheme))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(WorkbenchColors.success(for: scheme).opacity(0.14), in: Capsule())
+                    .help(badge)
             }
 
-            Spacer(minLength: 6)
+            Spacer(minLength: 4)
 
             if !controller.blocks.isEmpty {
-                Button(showParagraphSidebar ? "收起双语段落" : "展开双语段落 (\(controller.blocks.count))") {
+                Button(showParagraphSidebar ? "收起对照" : "双语对照 (\(controller.blocks.count))") {
                     showParagraphSidebar.toggle()
                 }
                 .controlSize(.small)
@@ -92,7 +93,7 @@ struct ImageTranslationComparisonWorkspace: View {
                 .controlSize(.small)
                 .workbenchSecondaryButton()
 
-                Button("另存译图副本") {
+                Button("另存副本") {
                     do {
                         _ = try controller.saveTranslatedImageCopy()
                     } catch {
@@ -127,7 +128,7 @@ struct ImageTranslationComparisonWorkspace: View {
                         return srcNS
                     }()
 
-                    switch previewMode {
+                    switch controller.previewMode {
                     case .translated:
                         stageImage(outNS, width: width, height: height)
                         cornerTag(controller.renderedImage != nil ? "译文回填" : "原图", alignment: .topTrailing)
@@ -167,14 +168,18 @@ struct ImageTranslationComparisonWorkspace: View {
 
                     if controller.isTranslating {
                         HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
+                            ProgressView()
+                                .controlSize(.small)
+                                .colorScheme(.dark)
                             Text(controller.statusMessage ?? "正在本机识别与翻译…")
                                 .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.95))
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(.regularMaterial, in: Capsule())
-                        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                        .background(Color.black.opacity(0.76), in: Capsule())
+                        .overlay { Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.8) }
+                        .shadow(color: .black.opacity(0.28), radius: 8, y: 2)
                     }
                 }
             }
@@ -188,7 +193,7 @@ struct ImageTranslationComparisonWorkspace: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        guard previewMode == .split else { return }
+                        guard controller.previewMode == .split else { return }
                         splitRatio = min(max(value.location.x / width, 0.06), 0.94)
                     }
             )
@@ -336,12 +341,19 @@ struct ImageTranslationView: View {
             title: "图片翻译与原位版面回填",
             caption: "基于 Vision 33 语种段落聚类，联合 Apple 原生离线翻译与本机 oMLX 引擎将外文覆盖回原图版面，支持拉帘对比与双语微调。"
         ) {
-            Button("选择图片…") {
-                controller.openFilePicker()
+            if controller.sourceImage == nil {
+                Button("选择图片…") {
+                    controller.openFilePicker()
+                }
+                .workbenchSecondaryButton()
+                .disabled(controller.isTranslating)
+            } else {
+                Button("更换图片…") {
+                    controller.openFilePicker()
+                }
+                .workbenchSecondaryButton()
+                .disabled(controller.isTranslating)
             }
-            .workbenchGlassButton(prominent: true)
-            .tint(controlTint)
-            .disabled(controller.isTranslating)
 
             if let onCapture = controller.onRequestScreenAreaCapture {
                 Button("框选屏幕翻译") {
@@ -448,7 +460,7 @@ struct ImageTranslationView: View {
                     .padding(.top, 2)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
+                .padding(.vertical, 18)
                 .padding(.horizontal, 20)
                 .background(
                     dashShape.fill(isDropTargeted ? accent.opacity(scheme == .dark ? 0.10 : 0.06) : Color.primary.opacity(0.015))
@@ -496,7 +508,7 @@ struct ImageTranslationView: View {
             SettingsDivider()
             SettingsRow(
                 title: "本机 oMLX 离线端点（回环地址）",
-                caption: "模型填 auto 时自动探测已加载的本地聊天模型。",
+                caption: "自动探测 ~/.omlx 实际监听端口（如 8001/8000）与活跃对话模型，并跳过 OCR / Embedding 专用模型。",
                 symbol: "desktopcomputer"
             ) {
                 HStack(spacing: 6) {

@@ -79,10 +79,15 @@ enum PDFPreflightInspector {
             }
         }
 
-        // Also scan up to first 30 pages' annotations for Widget `/FT /Sig` dictionaries.
+        // Also scan page annotations for Widget `/FT /Sig` dictionaries (up to 1000 pages, or head+tail 50 pages on giant books).
         if !hasSig && pageCount > 0 {
-            let inspectLimit = min(pageCount, 30)
-            for pageIdx in 1...inspectLimit {
+            let pageIndicesToScan: [Int] = {
+                if pageCount <= 1000 {
+                    return Array(1...pageCount)
+                }
+                return Array(1...50) + Array((pageCount - 49)...pageCount)
+            }()
+            for pageIdx in pageIndicesToScan {
                 guard let cgPage = cgDoc.page(at: pageIdx),
                       let pageDict = cgPage.dictionary else { continue }
                 var annots: CGPDFArrayRef?

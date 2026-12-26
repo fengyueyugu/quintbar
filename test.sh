@@ -80,6 +80,8 @@ bash Power/Tests/run.sh
 bash CrossScreen/Tests/run.sh
 bash Clipboard/Tests/run.sh
 bash ImageTools/Tests/run.sh
+bash ImageTranslation/Tests/run.sh
+bash PDFTools/Tests/run.sh
 bash AppUninstaller/Tests/run.sh
 bash Scripts/test-recent.sh
 bash Selection/Tests/WebFixtures/run.sh

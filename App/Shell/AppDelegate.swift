@@ -192,16 +192,50 @@ import Combine
             switch tool {
             case .clipboardHistory:
                 self.model.clipboard.showPanel()
+            case .imageTranslation:
+                let targetImage = urls.first(where: { ImageTranslationController.isSupportedImageExtension($0.pathExtension) }) ?? urls.first
+                if let targetImage {
+                    self.model.imageTranslation.translateFile(url: targetImage, presentFloatingPanel: true)
+                } else {
+                    self.model.page = .imageTranslation
+                    self.showPanel()
+                }
             case .imageTools:
                 if !urls.isEmpty {
                     _ = self.model.imageTools.enqueue(urls: urls)
                 }
                 self.model.page = .imageTools
                 self.showPanel()
+            case .pdfTools:
+                if !urls.isEmpty {
+                    _ = self.model.pdfTools.enqueue(urls: urls)
+                }
+                self.model.page = .pdfTools
+                self.showPanel()
             case .appUninstaller:
                 self.model.page = .appUninstaller
                 self.showPanel()
             }
+        }
+        model.imageTranslation.onRequestScreenAreaCapture = { [weak self] in
+            guard let self else { return }
+            self.model.screenshots.captureAreaForImageTranslation { [weak self] cgImage in
+                self?.model.imageTranslation.translateCGImage(cgImage, title: "屏幕框选图片", presentFloatingPanel: true)
+            }
+        }
+        model.clipboard.onTranslateImageData = { [weak self] data, title in
+            guard let self, let nsImg = NSImage(data: data),
+                  let cg = nsImg.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+            self.model.imageTranslation.translateCGImage(cg, title: title, presentFloatingPanel: true)
+        }
+        model.clipboard.onTranslateImageFileURL = { [weak self] url in
+            self?.model.imageTranslation.translateFile(url: url, presentFloatingPanel: true)
+        }
+        model.clipboard.onOpenPDFFileURLs = { [weak self] urls in
+            guard let self else { return }
+            _ = self.model.pdfTools.enqueue(urls: urls)
+            self.model.page = .pdfTools
+            self.showPanel()
         }
         if QuintBarCapabilities.isFinderBuilt {
             FinderIntegration.shared.onStageFiles = { [weak self] urls in
@@ -213,10 +247,22 @@ import Combine
                     self.model.feedback = error.localizedDescription
                 }
             }
+            FinderIntegration.shared.onOpenImageTranslation = { [weak self] urls in
+                guard let self else { return }
+                let targetImage = urls.first(where: { ImageTranslationController.isSupportedImageExtension($0.pathExtension) }) ?? urls.first
+                guard let targetImage else { return }
+                self.model.imageTranslation.translateFile(url: targetImage, presentFloatingPanel: true)
+            }
             FinderIntegration.shared.onOpenImageTools = { [weak self] urls in
                 guard let self else { return }
                 _ = self.model.imageTools.enqueue(urls: urls)
                 self.model.page = .imageTools
+                self.showPanel()
+            }
+            FinderIntegration.shared.onOpenPDFTools = { [weak self] urls in
+                guard let self else { return }
+                _ = self.model.pdfTools.enqueue(urls: urls)
+                self.model.page = .pdfTools
                 self.showPanel()
             }
             FinderIntegration.shared.onOpenSettings = { [weak self] in
@@ -462,6 +508,14 @@ import Combine
         }
         if model.imageTools.isRunningBatch {
             notices.show("正在批量处理图片，请先取消或等待完成后再退出。", on: currentInteractionScreen())
+            return .terminateCancel
+        }
+        if model.pdfTools.isBusy {
+            notices.show("正在处理 PDF 文档，请先取消或等待完成后再退出。", on: currentInteractionScreen())
+            return .terminateCancel
+        }
+        if model.imageTranslation.isTranslating {
+            notices.show("正在执行图片翻译，请先取消或等待完成后再退出。", on: currentInteractionScreen())
             return .terminateCancel
         }
         let screen = model.powerSleep.blackout

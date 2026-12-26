@@ -26,7 +26,10 @@ extension AppDelegate {
         addMain("开始截图", #selector(capture), symbol: "camera.viewfinder")
         addMain("滚动长截图", #selector(captureScrollingArea), symbol: "rectangle.expand.vertical")
         addMain("屏幕 OCR…", #selector(captureTextArea), symbol: "text.viewfinder")
+        addMain("框选图片翻译", #selector(captureTranslateArea), symbol: "character.bubble")
+        addMain("图片翻译…", #selector(showImageTranslation), symbol: "character.bubble")
         addMain("图片压缩与格式转换…", #selector(showImageTools), symbol: "photo.on.rectangle.angled")
+        addMain("PDF 压缩与页面工坊…", #selector(showPDFTools), symbol: "doc.richtext")
         recordingItem = addMain("开始录制", #selector(startShortRecording), symbol: "record.circle")
         addMain("暂存架…", #selector(showShelf), symbol: "tray.full")
         addMain("剪贴板历史…", #selector(toggleClipboardHistoryPanel), symbol: "doc.on.clipboard")
@@ -89,7 +92,9 @@ extension AppDelegate {
         }
         let shelfCount = shelfPanel.store.items.count
         add(shelfCount > 0 ? "暂存架（\(shelfCount)）" : "暂存架", #selector(showShelf), symbol: "tray.full")
+        add("图片翻译…", #selector(showImageTranslation), symbol: "character.bubble")
         add("图片压缩与格式转换…", #selector(showImageTools), symbol: "photo.on.rectangle.angled")
+        add("PDF 压缩与页面工坊…", #selector(showPDFTools), symbol: "doc.richtext")
         add("剪贴板历史…", #selector(toggleClipboardHistoryPanel), symbol: "doc.on.clipboard")
         menu.addItem(.separator())
         add("窗口汇聚…", #selector(showWindowGather), symbol: "macwindow.on.rectangle")
@@ -135,7 +140,9 @@ extension AppDelegate {
         if shots.pinnedCount > 0 { add("关闭全部钉图", #selector(closeCapturePins), symbol: "pin.slash") }
         let shelfCount = shelfPanel.store.items.count
         add(shelfCount > 0 ? "暂存架（\(shelfCount)）" : "暂存架", #selector(showShelf), symbol: "tray.full")
+        add("图片翻译…", #selector(showImageTranslation), symbol: "character.bubble")
         add("图片压缩与格式转换…", #selector(showImageTools), symbol: "photo.on.rectangle.angled")
+        add("PDF 压缩与页面工坊…", #selector(showPDFTools), symbol: "doc.richtext")
 
         section("窗口与桌面")
         add("窗口汇聚…", #selector(showWindowGather), symbol: "macwindow.on.rectangle")
@@ -197,6 +204,7 @@ extension AppDelegate {
 
         section("文件与设备")
         add("Finder 扩展…", #selector(showFinder), symbol: "folder")
+        add("PDF 压缩与页面工坊…", #selector(showPDFTools), symbol: "doc.richtext")
         add("应用卸载…", #selector(showAppUninstaller), symbol: "trash.square")
         add("系统监控…", #selector(showFans), symbol: "waveform.path.ecg")
         add("电源与休眠（\(model.powerSleep.mode.title)）…", #selector(showPower), symbol: "bolt.shield")
@@ -305,7 +313,10 @@ extension AppDelegate {
         model.showingPluginManager = true
     }
     @objc func showKeyboard() { model.page = .keyboard; showPanel() }
+    @objc func showImageTranslation() { model.page = .imageTranslation; showPanel() }
+    @objc func captureTranslateArea() { _ = model.dispatch(.translateImage, source: .menu) }
     @objc func showImageTools() { model.page = .imageTools; showPanel() }
+    @objc func showPDFTools() { model.page = .pdfTools; showPanel() }
     @objc func showAppUninstaller() { model.page = .appUninstaller; showPanel() }
     @objc func showClipboardSettings() { model.page = .clipboard; showPanel() }
     @objc func toggleClipboardHistoryPanel() { _ = model.dispatch(.clipboardHistory, source: .menu) }

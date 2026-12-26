@@ -46,13 +46,17 @@ struct QuickVolume: Equatable, Sendable {
 
 enum QuickBuiltinTool: String, CaseIterable, Equatable, Sendable {
     case clipboardHistory
+    case imageTranslation
     case imageTools
+    case pdfTools
     case appUninstaller
 
     var title: String {
         switch self {
         case .clipboardHistory: return "剪贴板历史"
+        case .imageTranslation: return "图片翻译"
         case .imageTools: return "图片压缩与格式转换"
+        case .pdfTools: return "PDF 压缩与页面工坊"
         case .appUninstaller: return "应用卸载"
         }
     }
@@ -60,7 +64,9 @@ enum QuickBuiltinTool: String, CaseIterable, Equatable, Sendable {
     var subtitle: String {
         switch self {
         case .clipboardHistory: return "内置工具 · 搜索最近加密保存的复制记录"
+        case .imageTranslation: return "内置工具 · 离线识别图片外文段落并原位覆盖译文"
         case .imageTools: return "内置工具 · 本机离线批量压缩图片、转换格式并移除 GPS"
+        case .pdfTools: return "内置工具 · 本机离线分级压缩 PDF、合并拆分与旋转页面"
         case .appUninstaller: return "内置工具 · 查看应用体积与最近使用时间，安全移入废纸篓"
         }
     }
@@ -68,7 +74,9 @@ enum QuickBuiltinTool: String, CaseIterable, Equatable, Sendable {
     var icon: String {
         switch self {
         case .clipboardHistory: return "doc.on.clipboard"
+        case .imageTranslation: return "character.bubble"
         case .imageTools: return "photo.on.rectangle.angled"
+        case .pdfTools: return "doc.richtext"
         case .appUninstaller: return "trash.square"
         }
     }
@@ -76,7 +84,9 @@ enum QuickBuiltinTool: String, CaseIterable, Equatable, Sendable {
     var searchTerms: [String] {
         switch self {
         case .clipboardHistory: return ["剪贴板历史", "剪切板", "clipboard", "pasteboard"]
+        case .imageTranslation: return ["图片翻译", "看图翻译", "image translate", "ocr 翻译", "外文翻译"]
         case .imageTools: return ["图片压缩与格式转换", "图片处理", "压缩图片", "格式转换", "compress", "convert", "webp", "heic"]
+        case .pdfTools: return ["pdf 压缩与页面工坊", "pdf 处理", "压缩 pdf", "pdf 合并", "pdf 拆分", "pdf compress", "pdf split"]
         case .appUninstaller: return ["应用卸载", "卸载应用", "残留清理", "uninstall", "uninstaller"]
         }
     }
@@ -103,9 +113,17 @@ enum QuickOperation: Equatable, Sendable {
         }
     }
 
-    private static let quickImageExtensions: Set<String> = [
+    static let quickImageExtensions: Set<String> = [
         "jpg", "jpeg", "png", "heic", "heif", "webp", "tif", "tiff", "bmp", "gif"
     ]
+
+    static func isSupportedImageFile(_ url: URL) -> Bool {
+        quickImageExtensions.contains(url.pathExtension.lowercased())
+    }
+
+    static func isSupportedPDFFile(_ url: URL) -> Bool {
+        url.pathExtension.lowercased() == "pdf"
+    }
 
     var menu: [(title: String, icon: String, operation: QuickOperation)] {
         switch self {
@@ -116,8 +134,11 @@ enum QuickOperation: Equatable, Sendable {
                 ("在 Finder 中显示", "folder", self),
                 ("复制路径", "doc.on.doc", .copyPath(url))
             ]
-            if Self.quickImageExtensions.contains(url.pathExtension.lowercased()) {
+            if Self.isSupportedImageFile(url) {
+                actions.append(("翻译图片…", "character.bubble", .builtinTool(.imageTranslation, [url])))
                 actions.append(("压缩与转换图片…", "photo.on.rectangle.angled", .builtinTool(.imageTools, [url])))
+            } else if Self.isSupportedPDFFile(url) {
+                actions.append(("压缩与处理 PDF…", "doc.richtext", .builtinTool(.pdfTools, [url])))
             }
             return actions
         case .project(let url):

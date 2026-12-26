@@ -177,7 +177,7 @@ enum QuintBarCommandKind: String, Codable, CaseIterable, Hashable, Sendable {
     case restoreWorkspace
     case showFrontAppShortcuts
     case toggleMenuBar
-    case captureArea, scrollCapture, toggleRecording, openShelf, quickActions, quickTools, clipboardHistory
+    case captureArea, scrollCapture, toggleRecording, openShelf, quickActions, quickTools, clipboardHistory, translateImage
 }
 
 struct QuintBarCommand: Hashable, Codable, Sendable {
@@ -200,6 +200,7 @@ struct QuintBarCommand: Hashable, Codable, Sendable {
     static let quickActions = QuintBarCommand(kind: .quickActions)
     static let quickTools = QuintBarCommand(kind: .quickTools)
     static let clipboardHistory = QuintBarCommand(kind: .clipboardHistory)
+    static let translateImage = QuintBarCommand(kind: .translateImage)
     static func restoreWorkspace(_ id: UUID) -> QuintBarCommand {
         QuintBarCommand(kind: .restoreWorkspace, workspaceID: id)
     }
@@ -209,7 +210,7 @@ struct QuintBarCommand: Hashable, Codable, Sendable {
         case .restoreWorkspace:
             return workspaceID != nil
         case .recognizeRegion, .repeatCapture, .showFrontAppShortcuts, .toggleMenuBar,
-             .captureArea, .scrollCapture, .toggleRecording, .openShelf, .quickActions, .quickTools, .clipboardHistory:
+             .captureArea, .scrollCapture, .toggleRecording, .openShelf, .quickActions, .quickTools, .clipboardHistory, .translateImage:
             return workspaceID == nil
         }
     }
@@ -228,6 +229,7 @@ struct QuintBarCommand: Hashable, Codable, Sendable {
         case .quickActions: return "呼出快捷操作"
         case .quickTools: return "呼出快捷工具"
         case .clipboardHistory: return "打开剪贴板历史"
+        case .translateImage: return "框选图片翻译"
         }
     }
 }

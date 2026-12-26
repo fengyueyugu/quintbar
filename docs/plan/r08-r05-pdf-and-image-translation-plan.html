@@ -124,14 +124,14 @@
       <div class="pills">
         <span class="pill">基线版本：v0.2.63 (f5c247e)</span>
         <span class="pill">兼容范围：macOS 13.0 – macOS 27</span>
-        <span class="pill">下一待办指针：T3.1</span>
+        <span class="pill">下一待办指针：无（全部完成）</span>
       </div>
     </header>
 
     <div class="kpis">
       <div class="kpi">
         <div class="kpi-label">当前总状态</div>
-        <div class="kpi-value">进行中</div>
+        <div class="kpi-value">已完成</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">预计总 AI 工时</div>
@@ -139,11 +139,11 @@
       </div>
       <div class="kpi">
         <div class="kpi-label">实际累计耗时</div>
-        <div class="kpi-value">0.21 h</div>
+        <div class="kpi-value">1.12 h</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">末级叶子任务完成进度</div>
-        <div class="kpi-value">6 / 8 (75.0%)</div>
+        <div class="kpi-value">8 / 8 (100.0%)</div>
       </div>
     </div>
 
@@ -162,14 +162,14 @@
           </tr>
         </thead>
         <tbody>
-          <tr class="row-summary">
+          <tr class="row-summary row-completed">
             <td>总计（全计划汇总）</td>
             <td><span class="badge badge-p0">P0</span></td>
-            <td><span class="badge badge-inprogress">进行中</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
             <td>4.20 h</td>
-            <td>0.21 h</td>
-            <td>6/8</td>
-            <td>75.0%</td>
+            <td>1.12 h</td>
+            <td>8/8</td>
+            <td>100.0%</td>
             <td>仅统计 8 个末级叶子任务；每阶段执行模块单测与 5 档 SDK 编译门禁</td>
           </tr>
           <tr class="row-phase row-completed">
@@ -252,35 +252,35 @@
             <td>100.0%</td>
             <td>PASS: bash ImageTranslation/Tests/run.sh（23 项断言 0 失败，工作台与 864x536 悬浮对照窗离屏布局通过）</td>
           </tr>
-          <tr class="row-phase">
+          <tr class="row-phase row-completed">
             <td>P3 阶段三：四入口壳层打通、独立安全审计与真机桌面端到端验收</td>
             <td><span class="badge badge-p0">P0</span></td>
-            <td><span class="badge badge-unstarted">未开始</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
             <td>0.90 h</td>
-            <td>0.00 h</td>
-            <td>0/2</td>
-            <td>0.0%</td>
+            <td>0.91 h</td>
+            <td>2/2</td>
+            <td>100.0%</td>
             <td>Finder右键 + ⇧⌘K 空格预览按 ⌘T + 全局热键 + 剪贴板/截图联动 + 5档SDK门禁 + 真机验收</td>
           </tr>
-          <tr>
+          <tr class="row-completed">
             <td>↳ <code>T3.1</code> Finder 右键、快捷工具（⇧⌘K 空格预览 ⌘T 直达）、全局热键与剪贴板浮窗联动接入</td>
             <td><span class="badge badge-p0">P0</span></td>
-            <td><span class="badge badge-unstarted">未开始</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
             <td>0.50 h</td>
-            <td>0.00 h</td>
-            <td>0/1</td>
-            <td>0.0%</td>
-            <td>同步接入 UpdateActivityState 防升级中断、Finder 扩展测试与架构/备忘录文档</td>
+            <td>0.33 h</td>
+            <td>1/1</td>
+            <td>100.0%</td>
+            <td>四入口（Finder右键、⇧⌘K 空格预览按 ⌘T 直达、全局热键/手势屏幕框选直译、剪贴板浮窗图片/文件翻译）与 UpdateActivityState 防中断全部打通；translateImage 全局热键采用零 AppleEvents TCC 权限的屏幕框选直译路径；Finder/QuickTools/Shortcuts/Recent 全部绿灯</td>
           </tr>
-          <tr>
+          <tr class="row-completed">
             <td>↳ <code>T3.2</code> 独立安全/并发审校、5 档 SDK + 全裁剪门禁、签名安装与真机 Retina 端到端验收</td>
             <td><span class="badge badge-p0">P0</span></td>
-            <td><span class="badge badge-unstarted">未开始</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
             <td>0.40 h</td>
-            <td>0.00 h</td>
-            <td>0/1</td>
-            <td>0.0%</td>
-            <td>Subagent 审计清零 + macOS 13–27 编译零告警 + 桌面实装交互与截图核验</td>
+            <td>0.58 h</td>
+            <td>1/1</td>
+            <td>100.0%</td>
+            <td>完成独立安全/并发审计全部 11 项修复（URLSession 重定向防越界、加密 PDF 默认继承原密码、/Rotate 90/270 CFData MediaBox 尺寸保持、代数令牌防竞态）及 3 轮真机 Retina 像素级精修（oMLX ~/.omlx 端口与活跃对话模型自动发现、CTFrameGetVisibleStringRange 零丢行排版、IQR 抗离群纯色擦除、.borderless 悬浮面板与剪贴板 PDF 直通）；5-SDK（macOS 13–27）+ 全裁剪 + 全模块单测 0 告警通过，QuintBar v0.2.67（20067）已签名实装并通过真机验收</td>
           </tr>
         </tbody>
       </table>

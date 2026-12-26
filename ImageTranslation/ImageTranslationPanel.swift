@@ -56,20 +56,16 @@ final class ImageTranslationPanelWindowController: NSObject, NSWindowDelegate {
         let frame = NSRect(x: 0, y: 0, width: 864, height: 536)
         let panel = ImageTranslationNSPanel(
             contentRect: frame,
-            styleMask: [.titled, .closable, .fullSizeContentView],
+            styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: false
         )
         panel.title = "QuintBar 图片翻译预览"
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.standardWindowButton(.closeButton)?.isHidden = true
-        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        panel.standardWindowButton(.zoomButton)?.isHidden = true
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
+        panel.isMovableByWindowBackground = false
         panel.level = .floating
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.delegate = self
@@ -84,9 +80,41 @@ final class ImageTranslationPanelWindowController: NSObject, NSWindowDelegate {
             if let editor = self.window?.firstResponder as? NSTextView, editor.hasMarkedText() {
                 return false
             }
+            let isEditingText = (self.window?.firstResponder is NSTextView)
+            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+
             if event.keyCode == 53 { // Esc
                 self.dismiss()
                 return true
+            }
+            if !isEditingText && flags.isEmpty && event.keyCode == 49 { // Spacebar cycles view mode
+                if !event.isARepeat {
+                    self.controller.toggleOriginalTranslatedPreview()
+                }
+                return true
+            }
+            if flags == .command, let ch = event.charactersIgnoringModifiers?.lowercased() {
+                switch ch {
+                case "1":
+                    self.controller.previewMode = .split
+                    return true
+                case "2":
+                    self.controller.previewMode = .translated
+                    return true
+                case "3":
+                    self.controller.previewMode = .original
+                    return true
+                case "c" where !isEditingText:
+                    if !event.isARepeat { self.controller.copyAllTranslations() }
+                    return true
+                case "s":
+                    if !event.isARepeat {
+                        _ = try? self.controller.saveTranslatedImageCopy()
+                    }
+                    return true
+                default:
+                    break
+                }
             }
             return false
         }
@@ -163,15 +191,18 @@ struct ImageTranslationFloatingPanelView: View {
 
             Rectangle().fill(.primary.opacity(0.09)).frame(height: 1)
 
-            HStack {
+            HStack(spacing: 12) {
                 Text(controller.statusMessage ?? "纯本机离线识别与版面回填，原图文件保持不变")
                     .font(.system(size: 11.5))
                     .workbenchSecondaryText()
                     .lineLimit(1)
-                Spacer()
-                Text("切换「分屏对比」后可左右拖动白线对照原图")
-                    .font(.system(size: 11))
-                    .workbenchTertiaryText()
+                Spacer(minLength: 8)
+                HStack(spacing: 10) {
+                    keyHint("Space", "切换对比")
+                    keyHint("⌘1-3", "视图")
+                    keyHint("⌘C", "复制译文")
+                    keyHint("⌘S", "另存副本")
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -185,5 +216,20 @@ struct ImageTranslationFloatingPanelView: View {
                 .strokeBorder(.primary.opacity(scheme == .dark ? 0.16 : 0.12), lineWidth: 1)
                 .allowsHitTesting(false)
         }
+    }
+
+    private func keyHint(_ key: String, _ label: String) -> some View {
+        HStack(spacing: 4) {
+            Text(key)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundStyle(.primary.opacity(0.75))
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1.5)
+                .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            Text(label)
+                .font(.system(size: 10.5))
+                .workbenchTertiaryText()
+        }
+        .fixedSize(horizontal: true, vertical: false)
     }
 }

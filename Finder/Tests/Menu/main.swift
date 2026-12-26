@@ -15,7 +15,9 @@ for background in [false, true] {
     precondition(items.contains { $0.title.hasPrefix("新建Markdown") && $0.action ==
         NSSelectorFromString(background ? "createMarkdownHere:" : "createMarkdown:") })
     precondition(items.contains { $0.title == FinderCommand.stageForShelf.title } == !background)
+    precondition(items.contains { $0.title == FinderCommand.imageTranslation.title } == !background)
     precondition(items.contains { $0.title == FinderCommand.imageTools.title } == !background)
+    precondition(items.contains { $0.title == FinderCommand.pdfTools.title } == !background)
     let all = Set(FinderCommand.allCases.map(\.rawValue))
     precondition(menu(background, all, layout: .tiled).isEmpty)
     precondition(menu(background, all, layout: .merged).isEmpty)
@@ -60,7 +62,9 @@ for background in [false, true] {
         precondition(!containerless.contains { $0.title.hasPrefix("新建") || $0.title == FinderCommand.paste.title })
         precondition(containerless.contains { $0.title == FinderCommand.copyPaths.title })
         precondition(containerless.contains { $0.title == FinderCommand.stageForShelf.title })
+        precondition(containerless.contains { $0.title == FinderCommand.imageTranslation.title })
         precondition(containerless.contains { $0.title == FinderCommand.imageTools.title })
+        precondition(containerless.contains { $0.title == FinderCommand.pdfTools.title })
     }
 }
 print("Tiled & merged QuintBar Finder menus, colorful/monochrome icons, containerless selections and selectors passed")

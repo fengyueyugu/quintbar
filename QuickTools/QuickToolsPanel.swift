@@ -263,6 +263,15 @@ import Combine
             return true
         }
         if modifiers == .command {
+            if key == "t", window.previewing, let url = window.previewedURL {
+                if QuickOperation.isSupportedImageFile(url) {
+                    if !event.isARepeat { request(.builtinTool(.imageTranslation, [url])) }
+                    return true
+                } else if QuickOperation.isSupportedPDFFile(url) {
+                    if !event.isARepeat { request(.builtinTool(.pdfTools, [url])) }
+                    return true
+                }
+            }
             if key == "," { settingsPressed(); return true }
             if key == "y", QuickQuery(window.input.stringValue, preferences: store.preferences).searchesFiles {
                 if event.isARepeat { return true }

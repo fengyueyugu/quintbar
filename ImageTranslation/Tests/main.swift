@@ -16,6 +16,75 @@ private func expect(_ condition: @autoclosure () throws -> Bool, _ message: Stri
     passedChecks += 1
 }
 
+/// Minimal one-shot loopback HTTP server (`127.0.0.1:0`) to verify real CFNetwork HTTP 302 redirect blocking & header stripping.
+private final class OneShotLoopbackHTTPServer: @unchecked Sendable {
+    let port: UInt16
+    private let listenFD: Int32
+    private let lock = NSLock()
+    private var capturedRequestRaw = ""
+
+    init(rawHTTPResponse: String) throws {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw POSIXError(.EIO) }
+        var yes: Int32 = 1
+        _ = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = 0
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+
+        let bindRes = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                bind(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bindRes == 0, listen(fd, 4) == 0 else {
+            close(fd)
+            throw POSIXError(.EADDRINUSE)
+        }
+
+        var bound = sockaddr_in()
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &bound) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                getsockname(fd, sa, &len)
+            }
+        }
+        self.listenFD = fd
+        self.port = UInt16(bigEndian: bound.sin_port)
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let client = accept(fd, nil, nil)
+            guard client >= 0 else { return }
+            var buf = [UInt8](repeating: 0, count: 8192)
+            let n = recv(client, &buf, buf.count, 0)
+            if n > 0, let self {
+                self.lock.lock()
+                self.capturedRequestRaw = String(decoding: buf.prefix(n), as: UTF8.self)
+                self.lock.unlock()
+            }
+            let bytes = Array(rawHTTPResponse.utf8)
+            _ = bytes.withUnsafeBytes { rawPtr in
+                send(client, rawPtr.baseAddress, bytes.count, 0)
+            }
+            shutdown(client, SHUT_RDWR)
+            close(client)
+        }
+    }
+
+    var lastRequestText: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return capturedRequestRaw
+    }
+
+    deinit {
+        close(listenFD)
+    }
+}
+
 private struct MockTranslationBackend: ImageBatchTranslatorBackend {
     var dictionary: [String: String]
     var engineName: String = "MockOfflineEngine"
@@ -115,6 +184,56 @@ private func testLoopbackPrivacyGateOpenAIParserAndEncryptedAPIKeyStore() throws
            && DefaultTranslationEngineRouter.isLoopbackURL(local2)
            && DefaultTranslationEngineRouter.isLoopbackURL(local3),
            "Loopback endpoints must be recognized as local")
+
+    // Reject URLs embedding credentials, query parameters, or fragments
+    var rejectedCredURL = false
+    do {
+        _ = try DefaultTranslationEngineRouter.validateEndpointURL(
+            rawBaseURL: "http://user:secret@127.0.0.1:8000/v1",
+            allowRemote: false
+        )
+    } catch ImageTranslationError.invalidEndpointURL {
+        rejectedCredURL = true
+    }
+    expect(rejectedCredURL, "Endpoint URL with user:password credentials must be rejected")
+
+    var rejectedQueryURL = false
+    do {
+        _ = try DefaultTranslationEngineRouter.validateEndpointURL(
+            rawBaseURL: "http://127.0.0.1:8000/v1?foo=bar",
+            allowRemote: false
+        )
+    } catch ImageTranslationError.invalidEndpointURL {
+        rejectedQueryURL = true
+    }
+    expect(rejectedQueryURL, "Endpoint URL with query string must be rejected")
+
+    let siblingModels = DefaultTranslationEngineRouter.appendEndpointPath(
+        baseURL: URL(string: "http://127.0.0.1:8000/v1/chat/completions")!,
+        suffix: "models"
+    )
+    expect(siblingModels.absoluteString == "http://127.0.0.1:8000/v1/models",
+           "appendEndpointPath must normalize /chat/completions to sibling /models, got \(siblingModels.absoluteString)")
+
+    // Smart model selection must skip OCR/Embedding specialist models and prefer active/last chat LLM
+    let mockModelEntries: [[String: Any]] = [
+        ["id": "GLM-OCR-bf16", "model_type": "vlm"],
+        ["id": "PaddleOCR-VL-1.5-bf16", "model_type": "vlm"],
+        ["id": "Qwen3-Embedding-8B-4bit-DWQ", "model_type": "embedding"],
+        ["id": "NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp", "model_type": "vlm"],
+        ["id": "Qwen4-35B-A3B-Dflash2", "model_type": "llm"],
+        ["id": "Qwen4-35B-A3B-oQ4e-mtp", "model_type": "vlm"]
+    ]
+    let chosenDefault = DefaultTranslationEngineRouter.selectBestTranslationModel(from: mockModelEntries)
+    expect(chosenDefault == "Qwen4-35B-A3B-Dflash2",
+           "Must skip OCR/Embedding models and prefer <=35B LLM over 95B model, got \(chosenDefault ?? "nil")")
+    let chosenLast = DefaultTranslationEngineRouter.selectBestTranslationModel(
+        from: mockModelEntries,
+        activeModelIDs: [],
+        preferredLastModelID: "Qwen4-35B-A3B-oQ4e-mtp"
+    )
+    expect(chosenLast == "Qwen4-35B-A3B-oQ4e-mtp",
+           "Must honor user's preferredLastModelID when chat-capable, got \(chosenLast ?? "nil")")
 
     // 2. Qwen3 / oMLX `<think>...</think>` + fenced JSON response parser
     let samplePayload = """
@@ -218,6 +337,13 @@ private func testFullVisionOCROverlayOrientationCopySaveAndUI() async throws {
     expect(pixel[0] > 230 && pixel[1] > 230 && pixel[2] > 225,
            "Lower untouched region must stay light warm background, got RGB(\(pixel[0]),\(pixel[1]),\(pixel[2]))")
 
+    // Regression check: Vision OCR on the rendered output CGImage MUST actually read back the drawn Chinese characters
+    // (proving CoreText CTFrame did NOT drop single-line headings or truncate multi-line wrapped CJK text!).
+    let renderedOCRBlocks = try await ImageParagraphClusterer.recognizeAndCluster(rendered)
+    let renderedJoinedText = renderedOCRBlocks.map(\.sourceText).joined(separator: " ")
+    expect(renderedJoinedText.contains("隐私") && renderedJoinedText.contains("备份"),
+           "Rendered overlay image MUST visibly contain complete Chinese heading & body glyphs (OCR read back: '\(renderedJoinedText)')")
+
     // Atomic `O_EXCL` save copy & collision auto-numbering
     let saved1 = try controller.saveTranslatedImageCopy(to: root)
     let saved2 = try controller.saveTranslatedImageCopy(to: root)
@@ -235,6 +361,73 @@ private func testFullVisionOCROverlayOrientationCopySaveAndUI() async throws {
     panelView.frame = NSRect(x: 0, y: 0, width: 864, height: 536)
     panelView.layoutSubtreeIfNeeded()
     expect(panelView.fittingSize.width == 864, "ImageTranslationFloatingPanelView must lay out cleanly")
+
+    // Verify oversized image clamping (`> 3200px` -> `3200px`) and stale state cleanup on failed file load
+    let giantCtx = CGContext(
+        data: nil,
+        width: 4000,
+        height: 2000,
+        bitsPerComponent: 8,
+        bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    )!
+    let clamped = ImageTranslationController.clampImageSizeIfNeeded(giantCtx.makeImage()!)
+    expect(clamped.width == 3200 && clamped.height == 1600,
+           "Oversized 4000x2000 CGImage must clamp proportionally to 3200x1600, got \(clamped.width)x\(clamped.height)")
+
+    controller.translateFile(url: root.appendingPathComponent("missing-does-not-exist.png"))
+    expect(controller.sourceImage == nil && controller.renderedImage == nil && controller.blocks.isEmpty && controller.errorMessage != nil,
+           "Failed translateFile must clear stale sourceImage, renderedImage, and blocks")
+
+    // Verify real CFNetwork HTTP 302 redirect escaping loopback is blocked by TranslationURLRedirectGuardDelegate (`[P0-1]`)
+    let evilRedirectServer = try OneShotLoopbackHTTPServer(
+        rawHTTPResponse: "HTTP/1.1 302 Found\r\nLocation: https://evil.example.com/v1/chat/completions\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+    let guardedRouter = DefaultTranslationEngineRouter()
+    var localSettings = ImageTranslationSettings()
+    localSettings.enginePreference = .localOMLX
+    localSettings.localEndpointBaseURL = "http://127.0.0.1:\(evilRedirectServer.port)/v1"
+    localSettings.localModelID = "qwen3-local"
+    localSettings.allowRemoteEndpoint = false
+
+    var blockedRedirectToRemote = false
+    do {
+        _ = try await guardedRouter.translateBatch(
+            texts: ["Secret local document text"],
+            detectedSourceLanguageCode: "en",
+            settings: localSettings,
+            apiKey: nil
+        )
+    } catch ImageTranslationError.remoteEndpointBlockedByPrivacyGate(let blockedHost) {
+        blockedRedirectToRemote = (blockedHost == "evil.example.com")
+    }
+    expect(blockedRedirectToRemote,
+           "HTTP 302 redirect from 127.0.0.1 to external host MUST be blocked before sending any request!")
+
+    // Verify cross-host redirect (`127.0.0.1` -> `localhost`) strips Authorization header (`[P0-1]`)
+    let targetBody = #"{"choices":[{"message":{"content":"[{\"id\":0,\"translation\":\"安全\"}]"}}]}"#
+    let secondHostServer = try OneShotLoopbackHTTPServer(
+        rawHTTPResponse: "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(targetBody.utf8.count)\r\nConnection: close\r\n\r\n\(targetBody)"
+    )
+    let firstHostServer = try OneShotLoopbackHTTPServer(
+        rawHTTPResponse: "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://localhost:\(secondHostServer.port)/v1/chat/completions\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+    var remoteSettings = ImageTranslationSettings()
+    remoteSettings.enginePreference = .customOpenAI
+    remoteSettings.customEndpointBaseURL = "http://127.0.0.1:\(firstHostServer.port)/v1"
+    remoteSettings.customModelID = "gpt-test"
+    remoteSettings.allowRemoteEndpoint = true
+    let remoteOut = try await guardedRouter.translateBatch(
+        texts: ["Safe"],
+        detectedSourceLanguageCode: "en",
+        settings: remoteSettings,
+        apiKey: "synthetic-bearer-secret"
+    )
+    expect(firstHostServer.lastRequestText.localizedCaseInsensitiveContains("Authorization: Bearer synthetic-bearer-secret"),
+           "Initial host must receive configured Authorization header")
+    expect(remoteOut.translations == ["安全"] && !secondHostServer.lastRequestText.localizedCaseInsensitiveContains("Authorization:"),
+           "Cross-host redirect MUST strip Authorization header to prevent credential leakage!")
 }
 
 do {

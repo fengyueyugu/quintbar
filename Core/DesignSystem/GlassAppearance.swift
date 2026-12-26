@@ -179,6 +179,7 @@ struct WorkbenchNeutralButtonStyle: ButtonStyle {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.controlSize) private var controlSize
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.appearsActive) private var appearsActive
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
@@ -203,10 +204,11 @@ struct WorkbenchNeutralButtonStyle: ButtonStyle {
         let baseOpacity: Double = scheme == .dark ? 0.09 : 0.055
         let hoverOpacity: Double = scheme == .dark ? 0.145 : 0.095
         let pressOpacity: Double = scheme == .dark ? 0.19 : 0.13
+        let fgOpacity: Double = !isEnabled ? 0.36 : (appearsActive ? 0.90 : 0.60)
 
         configuration.label
             .font(.system(size: m.fontSize, weight: .medium))
-            .foregroundStyle(Color.primary.opacity(isEnabled ? 0.90 : 0.36))
+            .foregroundStyle(Color.primary.opacity(fgOpacity))
             .padding(.horizontal, m.hPad)
             .padding(.vertical, m.vPad)
             .background {

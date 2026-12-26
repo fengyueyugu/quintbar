@@ -25,6 +25,10 @@ final class ClipboardController: ObservableObject {
     @Published var statusMessage: String?
     @Published var errorMessage: String?
 
+    var onTranslateImageData: ((Data, String) -> Void)?
+    var onTranslateImageFileURL: ((URL) -> Void)?
+    var onOpenPDFFileURLs: (([URL]) -> Void)?
+
     let store: ClipboardCryptoStore
     private let settingsStore: ClipboardSettingsStore
     private let pasteboard: ClipboardPasteboardAdapter

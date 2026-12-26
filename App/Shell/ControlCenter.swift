@@ -15,11 +15,13 @@ private extension ToolPage {
         case .keyboard: "为不同键盘改键，或用一个按键执行多步操作。"
         case .shortcuts: "查询任意组合键的归属与冲突，或打开当前应用速查。"
         case .finder: "把文件操作放进 Finder 的上下文菜单。"
+        case .pdfTools: "纯离线流式压缩 PDF、自动克隆书签目录并预检数字签名风险，支持合并、按页提取与旋转。"
         case .appUninstaller: "查看本机应用体积与最近使用时间，核对精确 Bundle ID 关联数据后安全移入废纸篓。"
         case .selection: "选择划词方向、工具栏外观和文本操作。"
         case .screenshots: "框选、标注与交付截图。"
         case .recording: "区域录制视频，结束后拖拽剪辑。"
         case .ocr: "框选屏幕区域，离线识别文字。"
+        case .imageTranslation: "识别图片上的外文段落，通过 Apple 原生离线翻译或本机 oMLX 将中文覆盖回原图版面。"
         case .imageTools: "本机离线批量压缩图片与转换格式，默认剥离 GPS 并输出独立副本。"
         case .fans: "查看网络、CPU、内存、磁盘与温度，管理风扇转速。"
         case .power: "在出行休眠与服务器常驻间一键切换，体检阻止休眠应用并支持远程防偷窥黑屏与合盖常驻。"
@@ -37,10 +39,10 @@ struct ControlCenter: View {
     @AppStorage("plugins.sidebar.collapsed") private var pluginsCollapsed = false
 
     private let groups: [(String, [ToolPage])] = [
-        ("捕获与识别", [.screenshots, .recording, .ocr, .imageTools]),
+        ("捕获与识别", [.screenshots, .recording, .ocr, .imageTranslation, .imageTools]),
         ("输入", [.quickTools, .clipboard, .gestures, .keyboard, .shortcuts, .selection]),
         ("窗口与桌面", [.windowGather, .display, .menuBar]),
-        ("文件与设备", [.interconnect, .finder, .appUninstaller, .fans, .power])
+        ("文件与设备", [.interconnect, .finder, .pdfTools, .appUninstaller, .fans, .power])
     ]
     private var accent: Color { WorkbenchColors.accent(for: scheme) }
 
@@ -427,8 +429,23 @@ struct ControlCenter: View {
             RecordingSettingsView(tool: model.screenshots, inspect: model.query)
         case .ocr:
             OCRSettingsView(tool: model.screenshots, hotKeys: model.toolCommandHotKeys, inspect: model.query)
+        case .imageTranslation:
+            ImageTranslationView(
+                controller: model.imageTranslation,
+                shortcutRow: AnyView(
+                    ToolCommandHotKeyRow(
+                        hotKeys: model.toolCommandHotKeys,
+                        title: "框选图片翻译",
+                        caption: "在任意应用或 Finder 预览上方框选外文图片，立即弹出原位译文对照浮窗",
+                        symbol: "character.bubble",
+                        command: .translateImage
+                    )
+                )
+            )
         case .imageTools:
             ImageToolsView(controller: model.imageTools)
+        case .pdfTools:
+            PDFToolsView(controller: model.pdfTools)
         case .appUninstaller:
             AppUninstallerView(controller: model.appUninstaller)
         case .fans:

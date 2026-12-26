@@ -22,6 +22,7 @@ final class ImageTranslationController: ObservableObject {
     @Published private(set) var sourceTitle: String = "未选择图片"
     @Published private(set) var renderedImage: CGImage?
     @Published var blocks: [ImageTextBlock] = []
+    @Published var previewMode: ImageTranslationPreviewMode = .translated
     @Published private(set) var isTranslating: Bool = false
     @Published private(set) var engineBadge: String?
     @Published private(set) var lastSavedURL: URL?
@@ -35,6 +36,7 @@ final class ImageTranslationController: ObservableObject {
     private let secretStore: ImageTranslationSecretStore
     private let backend: ImageBatchTranslatorBackend
     private var activeTask: Task<Void, Never>?
+    private var pipelineGeneration: UInt64 = 0
     private lazy var floatingPanelController = ImageTranslationPanelWindowController(controller: self)
 
     init(
@@ -75,13 +77,44 @@ final class ImageTranslationController: ObservableObject {
             .joined(separator: "\n\n")
     }
 
+    static let maxProcessingDimension = 3200
+
+    static func clampImageSizeIfNeeded(_ image: CGImage) -> CGImage {
+        let w = image.width
+        let h = image.height
+        let longest = max(w, h)
+        guard longest > maxProcessingDimension, w > 0, h > 0 else {
+            return image
+        }
+        let scale = Double(maxProcessingDimension) / Double(longest)
+        let targetW = max(1, Int((Double(w) * scale).rounded()))
+        let targetH = max(1, Int((Double(h) * scale).rounded()))
+        let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: targetW,
+            height: targetH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return image
+        }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
+        return ctx.makeImage() ?? image
+    }
+
     // MARK: - Multi-Entry Triggers (File URL / Clipboard / Screen Capture / Floating Panel)
 
     func translateFile(url: URL, presentFloatingPanel: Bool = false) {
         if presentFloatingPanel {
             floatingPanelController.presentCentered()
         }
+        pipelineGeneration &+= 1
         activeTask?.cancel()
+        activeTask = nil
         errorMessage = nil
         lastSavedURL = nil
 
@@ -89,8 +122,15 @@ final class ImageTranslationController: ObservableObject {
             let cg = try ImageParagraphClusterer.loadValidatedCGImage(from: url)
             sourceFileURL = url.standardizedFileURL
             sourceTitle = url.lastPathComponent
-            startPipeline(cgImage: cg)
+            startPipeline(cgImage: Self.clampImageSizeIfNeeded(cg))
         } catch {
+            sourceImage = nil
+            renderedImage = nil
+            blocks = []
+            engineBadge = nil
+            sourceFileURL = nil
+            sourceTitle = url.lastPathComponent
+            statusMessage = nil
             isTranslating = false
             errorMessage = error.localizedDescription
         }
@@ -101,11 +141,12 @@ final class ImageTranslationController: ObservableObject {
             floatingPanelController.presentCentered()
         }
         activeTask?.cancel()
+        activeTask = nil
         errorMessage = nil
         lastSavedURL = nil
         sourceFileURL = sourceURL
         sourceTitle = title
-        startPipeline(cgImage: cgImage)
+        startPipeline(cgImage: Self.clampImageSizeIfNeeded(cgImage))
     }
 
     @discardableResult
@@ -138,10 +179,13 @@ final class ImageTranslationController: ObservableObject {
 
     func retranslateCurrentImage() {
         guard let cg = sourceImage else { return }
+        activeTask?.cancel()
+        activeTask = nil
         startPipeline(cgImage: cg)
     }
 
     func cancelTranslation() {
+        pipelineGeneration &+= 1
         activeTask?.cancel()
         activeTask = nil
         isTranslating = false
@@ -165,7 +209,22 @@ final class ImageTranslationController: ObservableObject {
         await activeTask?.value
     }
 
+    func toggleOriginalTranslatedPreview() {
+        switch previewMode {
+        case .translated:
+            previewMode = .split
+        case .split:
+            previewMode = .original
+        case .original:
+            previewMode = .translated
+        }
+    }
+
     private func startPipeline(cgImage: CGImage) {
+        pipelineGeneration &+= 1
+        let generation = pipelineGeneration
+
+        previewMode = .translated
         sourceImage = cgImage
         renderedImage = nil
         blocks = []
@@ -182,6 +241,7 @@ final class ImageTranslationController: ObservableObject {
             do {
                 let detectedBlocks = try await ImageParagraphClusterer.recognizeAndCluster(cgImage)
                 try Task.checkCancellation()
+                guard self.pipelineGeneration == generation else { return }
 
                 guard !detectedBlocks.isEmpty else {
                     throw ImageTranslationError.noRecognizableText
@@ -206,9 +266,13 @@ final class ImageTranslationController: ObservableObject {
 
                 self.statusMessage = "已识别 \(textsToTranslate.count) 处外文段落，正在翻译…"
 
-                let primarySourceCode = indicesToTranslate
-                    .compactMap { detectedBlocks[$0].detectedLanguageCode }
-                    .first
+                var langWeights: [String: Int] = [:]
+                for idx in indicesToTranslate {
+                    if let code = detectedBlocks[idx].detectedLanguageCode {
+                        langWeights[code, default: 0] += max(1, detectedBlocks[idx].sourceText.count)
+                    }
+                }
+                let primarySourceCode = langWeights.max(by: { $0.value < $1.value })?.key
 
                 let outcome = try await translator.translateBatch(
                     texts: textsToTranslate,
@@ -217,6 +281,7 @@ final class ImageTranslationController: ObservableObject {
                     apiKey: apiKey
                 )
                 try Task.checkCancellation()
+                guard self.pipelineGeneration == generation else { return }
 
                 var updatedBlocks = detectedBlocks
                 for (offset, blockIndex) in indicesToTranslate.enumerated() where outcome.translations.indices.contains(offset) {
@@ -227,6 +292,7 @@ final class ImageTranslationController: ObservableObject {
                     try ImageOverlayRenderer.renderTranslatedImage(sourceImage: cgImage, blocks: updatedBlocks)
                 }.value
                 try Task.checkCancellation()
+                guard self.pipelineGeneration == generation else { return }
 
                 self.blocks = updatedBlocks
                 self.renderedImage = composited
@@ -235,10 +301,13 @@ final class ImageTranslationController: ObservableObject {
                 self.errorMessage = nil
                 self.statusMessage = "已完成 \(indicesToTranslate.count) 处段落翻译与版面回填 · \(outcome.engineUsedLabel)"
             } catch is CancellationError {
+                guard self.pipelineGeneration == generation else { return }
                 self.isTranslating = false
             } catch let err as ImageTranslationError where err == .cancelled {
+                guard self.pipelineGeneration == generation else { return }
                 self.isTranslating = false
             } catch {
+                guard self.pipelineGeneration == generation else { return }
                 self.isTranslating = false
                 self.errorMessage = error.localizedDescription
             }

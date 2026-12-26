@@ -98,6 +98,10 @@ final class PDFToolsController: ObservableObject {
         items.contains { $0.preflight.hasDigitalSignature }
     }
 
+    var anyEncryptedDocumentInQueue: Bool {
+        items.contains { $0.preflight.isEncrypted }
+    }
+
     var anyScannedDocumentInQueue: Bool {
         items.contains { !$0.preflight.isLocked && !$0.preflight.hasSelectableTextLayer && $0.preflight.pageCount > 0 }
     }
@@ -114,7 +118,20 @@ final class PDFToolsController: ObservableObject {
     // MARK: - Queue & Unlock Management
 
     @discardableResult
+    func enqueueFromClipboard(pasteboard: NSPasteboard = .general) -> Int {
+        guard !isBusy else { return 0 }
+        let urls = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        let pdfs = urls.filter { PDFPreflightInspector.isLikelyPDFFile($0) }
+        guard !pdfs.isEmpty else {
+            errorBanner = "当前系统剪贴板中没有已复制的 PDF 文件（可在 Finder 选中 PDF 按 ⌘C 后粘贴）。"
+            return 0
+        }
+        return enqueue(urls: pdfs)
+    }
+
+    @discardableResult
     func enqueue(urls: [URL]) -> Int {
+        guard !isBusy else { return 0 }
         var candidates: [URL] = []
         let fm = FileManager.default
         for raw in urls where raw.isFileURL {
@@ -169,7 +186,7 @@ final class PDFToolsController: ObservableObject {
 
     @discardableResult
     func unlockItem(id: UUID, password: String) -> Bool {
-        guard let idx = items.firstIndex(where: { $0.id == id }) else { return false }
+        guard !isBusy, let idx = items.firstIndex(where: { $0.id == id }) else { return false }
         let trimmed = password.trimmingCharacters(in: .newlines)
         guard !trimmed.isEmpty else { return false }
         do {
@@ -193,20 +210,23 @@ final class PDFToolsController: ObservableObject {
     }
 
     func moveSelectedUpInMergeOrder() {
-        guard let id = selectedItem?.id,
+        guard !isBusy,
+              let id = selectedItem?.id,
               let idx = items.firstIndex(where: { $0.id == id }),
               idx > 0 else { return }
         items.swapAt(idx, idx - 1)
     }
 
     func moveSelectedDownInMergeOrder() {
-        guard let id = selectedItem?.id,
+        guard !isBusy,
+              let id = selectedItem?.id,
               let idx = items.firstIndex(where: { $0.id == id }),
               idx + 1 < items.count else { return }
         items.swapAt(idx, idx + 1)
     }
 
     func removeItem(id: UUID) {
+        guard !isBusy else { return }
         items.removeAll { $0.id == id }
         if selectedItemID == id {
             selectedItemID = items.first?.id
@@ -227,6 +247,7 @@ final class PDFToolsController: ObservableObject {
     // MARK: - Workshop Per-Page Edits
 
     func rotatePage(_ zeroBasedPage: Int, clockwise: Bool) {
+        guard !isBusy else { return }
         let current = extraRotations[zeroBasedPage] ?? 0
         let next = (((current + (clockwise ? 90 : -90)) % 360) + 360) % 360
         if next == 0 {
@@ -237,6 +258,7 @@ final class PDFToolsController: ObservableObject {
     }
 
     func toggleDeletePage(_ zeroBasedPage: Int) {
+        guard !isBusy else { return }
         if deletedPageIndices.contains(zeroBasedPage) {
             deletedPageIndices.remove(zeroBasedPage)
         } else {
@@ -245,6 +267,7 @@ final class PDFToolsController: ObservableObject {
     }
 
     func resetWorkshopPageEdits() {
+        guard !isBusy else { return }
         rangeExpression = ""
         extraRotations.removeAll()
         deletedPageIndices.removeAll()
@@ -402,6 +425,44 @@ final class PDFToolsController: ObservableObject {
 
     // MARK: - Workshop Actions
 
+    private func runCancellableWorkshopWork(_ operation: @Sendable @escaping () throws -> PDFWorkshopResult) async {
+        let worker = Task.detached(priority: .userInitiated) {
+            try operation()
+        }
+        let wrapper = Task { [weak self] in
+            do {
+                let res = try await worker.value
+                await MainActor.run {
+                    self?.lastWorkshopOutputURLs = res.outputURLs
+                    self?.statusSummary = res.summary
+                }
+            } catch PDFToolError.cancelled {
+                await MainActor.run {
+                    self?.statusSummary = "已取消处理"
+                }
+            } catch is CancellationError {
+                await MainActor.run {
+                    self?.statusSummary = "已取消处理"
+                }
+            } catch {
+                await MainActor.run {
+                    self?.errorBanner = error.localizedDescription
+                }
+            }
+        }
+        activeTask = Task {
+            await withTaskCancellationHandler {
+                await wrapper.value
+            } onCancel: {
+                worker.cancel()
+                wrapper.cancel()
+            }
+        }
+        await activeTask?.value
+        activeTask = nil
+        isBusy = false
+    }
+
     func performMergeQueue() async {
         guard !isBusy else { return }
         guard items.count >= 2 else {
@@ -410,57 +471,44 @@ final class PDFToolsController: ObservableObject {
         }
         errorBanner = nil
         isBusy = true
+        statusSummary = "正在合并 \(items.count) 份 PDF…"
         let inputs = items.map { ($0.sourceURL, $0.password) }
         let dest = options.destination
-
-        let task = Task.detached(priority: .userInitiated) {
+        await runCancellableWorkshopWork {
             try PDFPageWorkshop.mergeToCopy(inputs: inputs, destination: dest)
         }
-        do {
-            let res = try await task.value
-            lastWorkshopOutputURLs = res.outputURLs
-            statusSummary = res.summary
-        } catch {
-            errorBanner = error.localizedDescription
-        }
-        isBusy = false
     }
 
     func performExtractOrSaveEditedPages() async {
         guard !isBusy, let target = selectedItem else { return }
         errorBanner = nil
         isBusy = true
+        statusSummary = "正在输出提取/编辑副本…"
         let url = target.sourceURL
         let pw = target.password
         let range = rangeExpression
         let rots = extraRotations
         let dels = deletedPageIndices
+        let preserveEnc = options.preserveEncryptionOnOutput
         let dest = options.destination
-
-        let task = Task.detached(priority: .userInitiated) {
+        await runCancellableWorkshopWork {
             try PDFPageWorkshop.extractOrEditPagesToCopy(
                 url: url,
                 password: pw,
                 rangeExpression: range,
                 extraRotations: rots,
                 deletedZeroBasedPages: dels,
+                preserveEncryption: preserveEnc,
                 destination: dest
             )
         }
-        do {
-            let res = try await task.value
-            lastWorkshopOutputURLs = res.outputURLs
-            statusSummary = res.summary
-        } catch {
-            errorBanner = error.localizedDescription
-        }
-        isBusy = false
     }
 
     func performExportPagesAsImages() async {
         guard !isBusy, let target = selectedItem else { return }
         errorBanner = nil
         isBusy = true
+        statusSummary = "正在渲染导出页面图片…"
         let url = target.sourceURL
         let pw = target.password
         let range = rangeExpression
@@ -469,8 +517,7 @@ final class PDFToolsController: ObservableObject {
         let fmt = exportImageFormat
         let dpi = exportImageDPI
         let dest = options.destination
-
-        let task = Task.detached(priority: .userInitiated) {
+        await runCancellableWorkshopWork {
             try PDFPageWorkshop.exportPagesAsImages(
                 url: url,
                 password: pw,
@@ -482,14 +529,6 @@ final class PDFToolsController: ObservableObject {
                 destination: dest
             )
         }
-        do {
-            let res = try await task.value
-            lastWorkshopOutputURLs = res.outputURLs
-            statusSummary = res.summary
-        } catch {
-            errorBanner = error.localizedDescription
-        }
-        isBusy = false
     }
 
     // MARK: - System Panels & Finder

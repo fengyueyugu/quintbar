@@ -213,6 +213,26 @@ private func testPreflightThreeTierCompressionOutlinesSignatureAndPasswords() th
     let unlockedRes = try PDFCompressionEngine.compressToCopy(url: lockedPDF, password: "user-123", options: PDFCompressionOptions())
     expect(unlockedRes.pageCount == 1 && unlockedRes.outputBytes < unlockedRes.sourceBytes,
            "Correct password must unlock and compress encrypted PDF copy")
+    expect(unlockedRes.preservedEncryption,
+           "Encrypted PDF compression must preserve encryption on output copy by default")
+    let reencryptedDoc = PDFDocument(url: unlockedRes.outputURL)!
+    expect(reencryptedDoc.isEncrypted && reencryptedDoc.isLocked,
+           "Compressed output of encrypted PDF must remain locked on disk without password")
+    expect(reencryptedDoc.unlock(withPassword: "user-123"),
+           "Compressed output of encrypted PDF must unlock with original password")
+
+    // 6. `/Rotate 90` landscape PDF page dimension preservation (must NOT shrink into portrait letterbox)
+    let rotatedSrc = root.appendingPathComponent("landscape-rot90.pdf")
+    try createHighEntropyPhotoPDF(at: rotatedSrc, pageCount: 1, includeLinkAndOutline: false)
+    let rotDoc = PDFDocument(url: rotatedSrc)!
+    rotDoc.page(at: 0)?.rotation = 90
+    expect(rotDoc.write(to: rotatedSrc), "Must save /Rotate 90 fixture")
+
+    let rotRes = try PDFCompressionEngine.compressToCopy(url: rotatedSrc, options: PDFCompressionOptions(preset: .balanced))
+    let rotOutDoc = PDFDocument(url: rotRes.outputURL)!
+    let outBounds = rotOutDoc.page(at: 0)!.bounds(for: .mediaBox)
+    expect(abs(outBounds.width - 792) < 2 && abs(outBounds.height - 612) < 2,
+           "90-degree rotated 612x792 page must keep 792x612 landscape dimensions after compression, got \(outBounds.size)")
 }
 
 private func testWorkshopRangeParserMergeSplitRotateAndExportImages() throws {

@@ -86,6 +86,10 @@ func runUP06() async {
                 ("powerSessionActive", { $0.powerSessionActive = true }),
                 ("pluginSessionActive", { $0.pluginSessionActive = true }),
                 ("configMigrationActive", { $0.configMigrationActive = true }),
+                ("imageBatchActive", { $0.imageBatchActive = true }),
+                ("pdfBatchActive", { $0.pdfBatchActive = true }),
+                ("imageTranslationActive", { $0.imageTranslationActive = true }),
+                ("appUninstallActive", { $0.appUninstallActive = true }),
             ]
             for (name, apply) in blockers {
                 state = UpdateActivityState()

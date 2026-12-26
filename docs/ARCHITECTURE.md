@@ -33,7 +33,9 @@ quintbar/
 ├── Selection/                    # 屏幕划词（AX 文本提取 + 兼容策略 + 悬浮动作条）
 ├── Keyboard/                     # 键盘发现、按设备改键、可视化多步操作与本机加密文件
 ├── Clipboard/                    # 剪贴板历史（0700/0600 AES-GCM 本机加密存储、保密项过滤、悬浮面板与可选自动粘贴）
+├── ImageTranslation/             # 多入口图片翻译（Vision 33 语种段落聚类、Apple Translation / 本机 oMLX 路由与原位版面回填）
 ├── ImageTools/                   # 本地图片批量压缩与动态格式转换（ImageIO 离线编解码、默认剥离 GPS、O_EXCL 副本输出）
+├── PDFTools/                     # 本地 PDF 处理（CGPDF 签名/加密预检、动态 QuartzFilter 分页流式压缩、书签回填与页面工坊）
 ├── AppUninstaller/               # 应用体积/最近使用扫描、9 类 ~/Library 精确 Bundle ID 残留核对与废纸篓可恢复卸载
 ├── CrossScreen/                  # 双机跨屏：雷雳网桥加密会话、配对、输入转发、BLE 保活与按需远端画面
 ├── QuickTools/                   # 应用与项目启动器、文件名索引、Quick Look 和系统指令
@@ -86,6 +88,8 @@ flowchart LR
 | 用户插件页面 | 运行时加载于 `WKWebView` | HTML/JS/CSS | 插件独立存储目录、显式能力声明、宿主托管提醒与音频播放 |
 | 剪贴板历史 | 主应用内 `Clipboard/` | Swift / CryptoKit (`AES.GCM`) | 默认关闭；`0700`/`0600` 本地密文存储（零 Keychain 弹窗），强制跳过密码管理器与安全输入，绝不进入可携带配置导出 |
 | 图片压缩与转换 | 主应用内 `ImageTools/` | Swift / ImageIO | 纯离线编解码，按系统实际支持格式动态暴露选项，默认移除 `{GPS}` 并通过 `O_EXCL` 输出独立副本，绝不覆写原图 |
+| 图片翻译 | 主应用内 `ImageTranslation/` | Swift / Vision / Translation / CoreText | Vision 33 语种段落聚类，默认仅走 Apple 原生离线翻译与本机 `127.0.0.1` `oMLX` 回环端点（可选自定义密钥以 `0700`/`0600` AES-GCM 存放），外环色彩采样原位回填且不改原图 |
+| PDF 处理 | 主应用内 `PDFTools/` | Swift / PDFKit / CoreGraphics / QuartzFilters | 前置检出 `/Sig` 数字签名与加密锁，动态 XML `.qfilter` 分页流式压缩并克隆回填目录书签，支持合并/提取/旋转并通过 `O_EXCL` 输出无冲突副本 |
 | 应用卸载 | 主应用内 `AppUninstaller/` | Swift / Spotlight (`MDItem`) | 系统/SIP/自身受保护不可卸载；关联数据限定 `~/Library` 9 类白名单精确匹配且默认不勾选，经 TOCTOU 复核后仅移入废纸篓 |
 
 [键盘管理](designs/001-keyboard-management.md)在主应用内使用 IOKit 发现设备。仅在用户启用、辅助功能已授权且有活动规则时安装 Quartz 事件回调。独立线程处理按键，文件读取、文字解密和操作执行在回调之外进行。每条规则有独立的本机密钥和密文文件，均限当前账户读取。快捷输入不访问钥匙串，偏好与配置导出不保存文字内容。

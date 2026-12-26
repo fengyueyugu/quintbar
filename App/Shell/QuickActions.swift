@@ -36,6 +36,14 @@ struct QuickAction: Identifiable {
                 return ["图片压缩", "格式转换", "webp", "heic", "jpeg", "png", "移除 GPS"]
                     .contains { $0.localizedCaseInsensitiveContains(needle) }
             }
+            if action.id == "page.imageTranslation" || action.id == "command.translateImage" {
+                return ["图片翻译", "看图翻译", "微信翻译", "image translate", "ocr 翻译"]
+                    .contains { $0.localizedCaseInsensitiveContains(needle) }
+            }
+            if action.id == "page.pdfTools" {
+                return ["pdf 压缩", "pdf 拆分", "pdf 合并", "pdf 旋转", "压缩 pdf"]
+                    .contains { $0.localizedCaseInsensitiveContains(needle) }
+            }
             if action.id == "page.clipboard" || action.id == "command.clipboardHistory" {
                 return ["剪切板", "复制历史", "clipboard", "pasteboard"]
                     .contains { $0.localizedCaseInsensitiveContains(needle) }
@@ -141,6 +149,7 @@ private struct QuickActionList: View {
             list.append(QuickAction("capture", "框选截图", "camera.viewfinder",
                                    key: tool.hotKey?.displayName, target: .screenshots, run: tool.captureArea))
             list.append(command(.recognizeRegion, title: "屏幕取字 · OCR", icon: "text.viewfinder"))
+            list.append(command(.translateImage, title: "框选图片翻译", icon: "character.bubble"))
         }
         if let app, !app.isTerminated {
             list.append(command(.showFrontAppShortcuts, title: (app.localizedName ?? "前台应用") + " 快捷键速查", icon: "command.square"))

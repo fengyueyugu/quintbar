@@ -2,6 +2,16 @@
 
 All notable changes to QuintBar are documented in this file.
 
+## [0.2.67](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.67) - 2026-12-27
+
+- 新增「文件与设备 → PDF 处理」（`R08`）：纯本机离线动态三档 `QuartzFilter` 分页流式压缩（高清 `220 DPI` / 均衡 `144 DPI` / 极限 `96 DPI`）与原生页面工坊（多文件带章节目录合并、按页码表达式拆分提取、单页 90° 旋转/剔除、高清 PNG/JPEG 导图）：
+  - 前置 `CGPDFDocument` 预检识别 `/Sig` 数字签名、`/AcroForm` 交互表单与密码加密锁（签名文档需显式确认副本签章失效后方可执行，加密文档压缩/拆分后默认自动继承原打开密码保护）；
+  - 压缩后自动递归克隆回填 `PDFOutline` 多级目录书签与可点击超链接，正确保持 `/Rotate 90/270` 横版页面尺寸，支持无文字扫描件可选嵌入离线 Vision OCR 文本层，并提供单页光学分屏拉帘清晰度对比预览，全部通过 `O_CREAT | O_EXCL` 输出独立无冲突副本。
+- 新增「捕获与识别 → 图片翻译」（`R05`）：纯本机优先的多入口图片 OCR 语义段落聚类、离线翻译与原位版面回填引擎：
+  - 基于 Vision 33 语种自动识别与几何邻近行段落聚类（自动消除跨行连字符断句并隔离双栏/纯数字噪声）；
+  - 默认严格离线双通道路由：优先调用系统离线 `Translation.framework`（macOS 26+ 无头 `TranslationSession` / macOS 15 桥接）与本机回环 `oMLX`（`127.0.0.1:8000` 全图段落上下文翻译，含 `URLSession` 重定向越界拦截防泄漏门禁），可选开启自定义 OpenAI 兼容端点（API Key 存本机 `0700`/`0600` `AES-GCM` 文件，且仅发送纯文本段落 JSON）；
+  - 双模态外环中位色擦除与复杂纹理毛玻璃底托结合 `CoreText` 二分字号自适应回填，支持工作台与 `864×536` 毛玻璃悬浮对照窗分屏拉帘扫视、双语段落实时校对重绘、`O_CREAT | O_EXCL` 另存副本，以及 Finder 右键、快捷工具（`⇧⌘K` 空格预览内按 `⌘T` 直达）、全局热键/手势框选与剪贴板历史浮窗四入口联动。
+
 ## [0.2.63](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.63) - 2026-12-27
 
 - 新增中性暗色/亮色自适应毛玻璃次级按钮样式（`WorkbenchNeutralButtonStyle`），消除深色模式下次级按钮受外层 `.tint` 或 `.labelColor` 影响产生的高亮纯白/橙色干扰，使每页主操作焦点更纯粹；同步锁定胶囊单行排版、去除像素尺寸千分位逗号并补齐应用详情头部完整日期展示。

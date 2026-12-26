@@ -42,6 +42,8 @@ quintbar_collect_all_sources() {
     quintbar_collect_dir_sources "Clipboard" 0
     quintbar_collect_dir_sources "CrossScreen" 0
     quintbar_collect_dir_sources "ImageTools" 0
+    quintbar_collect_dir_sources "ImageTranslation" 0
+    quintbar_collect_dir_sources "PDFTools" 0
     quintbar_collect_dir_sources "Gestures" 0
     quintbar_collect_dir_sources "Finder/Shared" 0
     quintbar_collect_dir_sources "Finder/Host" 0

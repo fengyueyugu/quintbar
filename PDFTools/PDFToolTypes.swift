@@ -130,7 +130,41 @@ struct PDFCompressionOptions: Codable, Equatable, Sendable {
     /// Optional value-add on macOS 13+: for pure image scanned PDFs without selectable text,
     /// embed an offline Vision OCR text layer during compression.
     var embedOCRLayerForScannedPDF: Bool = false
+    /// Re-encrypts password-protected PDF copies with the unlocked password by default so
+    /// encrypted source documents never silently turn into plaintext copies on disk.
+    var preserveEncryptionOnOutput: Bool = true
     var destination: PDFOutputDestination = .sameDirectoryCopy
+
+    init(
+        preset: PDFCompressionPreset = .balanced,
+        allowSignedDocumentCopy: Bool = false,
+        embedOCRLayerForScannedPDF: Bool = false,
+        preserveEncryptionOnOutput: Bool = true,
+        destination: PDFOutputDestination = .sameDirectoryCopy
+    ) {
+        self.preset = preset
+        self.allowSignedDocumentCopy = allowSignedDocumentCopy
+        self.embedOCRLayerForScannedPDF = embedOCRLayerForScannedPDF
+        self.preserveEncryptionOnOutput = preserveEncryptionOnOutput
+        self.destination = destination
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case preset
+        case allowSignedDocumentCopy
+        case embedOCRLayerForScannedPDF
+        case preserveEncryptionOnOutput
+        case destination
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.preset = try c.decodeIfPresent(PDFCompressionPreset.self, forKey: .preset) ?? .balanced
+        self.allowSignedDocumentCopy = try c.decodeIfPresent(Bool.self, forKey: .allowSignedDocumentCopy) ?? false
+        self.embedOCRLayerForScannedPDF = try c.decodeIfPresent(Bool.self, forKey: .embedOCRLayerForScannedPDF) ?? false
+        self.preserveEncryptionOnOutput = try c.decodeIfPresent(Bool.self, forKey: .preserveEncryptionOnOutput) ?? true
+        self.destination = try c.decodeIfPresent(PDFOutputDestination.self, forKey: .destination) ?? .sameDirectoryCopy
+    }
 }
 
 struct PDFPreflightReport: Equatable, Sendable {
@@ -163,6 +197,7 @@ struct PDFCompressResult: Equatable, Sendable {
     var preservedOutlines: Int
     var signatureInvalidatedInCopy: Bool
     var embeddedOCRLayer: Bool
+    var preservedEncryption: Bool = false
     var sizeIncreasedWarning: Bool
 
     var savingsBytes: Int64 {

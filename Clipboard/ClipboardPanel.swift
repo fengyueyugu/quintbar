@@ -64,16 +64,11 @@ final class ClipboardPanelWindowController: NSObject, NSWindowDelegate {
         let frame = NSRect(x: 0, y: 0, width: 792, height: 504)
         let panel = ClipboardHistoryNSPanel(
             contentRect: frame,
-            styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
+            styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: false
         )
         panel.title = "QuintBar 剪贴板历史"
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.standardWindowButton(.closeButton)?.isHidden = true
-        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        panel.standardWindowButton(.zoomButton)?.isHidden = true
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -563,25 +558,60 @@ private struct ClipboardPreviewPane: View {
                     if let appName = item.sourceAppName, !appName.isEmpty {
                         Text(appName)
                             .font(.system(size: 11.5, weight: .medium))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
                             .background(Color.primary.opacity(0.06), in: Capsule())
                             .workbenchSecondaryText()
                     }
 
-                    Spacer()
+                    Spacer(minLength: 4)
 
                     Button {
                         controller.togglePin(id: item.id)
                     } label: {
-                        Label(item.isPinned ? "已固定" : "固定", systemImage: item.isPinned ? "pin.slash" : "pin")
+                        Image(systemName: item.isPinned ? "pin.fill" : "pin")
+                            .foregroundStyle(item.isPinned ? accent : .primary.opacity(0.82))
                     }
                     .controlSize(.small)
                     .workbenchGlassButton()
+                    .help(item.isPinned ? "取消固定（⌘P）" : "固定此记录（⌘P）")
 
                     if item.kind != .image {
                         Button("纯文本") {
                             _ = controller.activateItem(id: item.id, plainTextOnly: true)
+                        }
+                        .controlSize(.small)
+                        .workbenchGlassButton()
+                    }
+
+                    if item.kind == .image, let onTranslate = controller.onTranslateImageData {
+                        Button("翻译图片") {
+                            if let png = controller.loadPreviewPayload(for: item.id)?.pngData
+                                ?? controller.loadThumbnailImage(for: item.id)?.tiffRepresentation {
+                                controller.hidePanel(restorePreviousApp: false)
+                                onTranslate(png, item.previewText)
+                            }
+                        }
+                        .controlSize(.small)
+                        .workbenchGlassButton()
+                    } else if item.kind == .fileURLs,
+                              let onTranslateURL = controller.onTranslateImageFileURL,
+                              let firstImageURL = firstExistingImageURL(in: item.filePaths) {
+                        Button("翻译图片") {
+                            controller.hidePanel(restorePreviousApp: false)
+                            onTranslateURL(firstImageURL)
+                        }
+                        .controlSize(.small)
+                        .workbenchGlassButton()
+                    } else if item.kind == .fileURLs,
+                              let onOpenPDFs = controller.onOpenPDFFileURLs,
+                              !existingPDFURLs(in: item.filePaths).isEmpty {
+                        Button("处理 PDF") {
+                            let pdfs = existingPDFURLs(in: item.filePaths)
+                            controller.hidePanel(restorePreviousApp: false)
+                            onOpenPDFs(pdfs)
                         }
                         .controlSize(.small)
                         .workbenchGlassButton()
@@ -607,6 +637,34 @@ private struct ClipboardPreviewPane: View {
         } else {
             Spacer()
         }
+    }
+
+    private func firstExistingImageURL(in paths: [String]?) -> URL? {
+        guard let paths else { return nil }
+        let exts: Set<String> = ["jpg", "jpeg", "png", "heic", "heif", "webp", "tif", "tiff", "bmp", "gif"]
+        for path in paths {
+            let url = URL(fileURLWithPath: path)
+            guard exts.contains(url.pathExtension.lowercased()) else { continue }
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue {
+                return url
+            }
+        }
+        return nil
+    }
+
+    private func existingPDFURLs(in paths: [String]?) -> [URL] {
+        guard let paths else { return [] }
+        var out: [URL] = []
+        for path in paths {
+            let url = URL(fileURLWithPath: path)
+            guard url.pathExtension.lowercased() == "pdf" else { continue }
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue {
+                out.append(url)
+            }
+        }
+        return out
     }
 
     private func metadataStrip(for item: ClipboardItemSummary) -> some View {
