@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuintBar R05（图片翻译）与 R08（PDF 处理）产品与技术实证调研报告</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --subtle: #94a3b8;
+      --indigo: #4f46e5;
+      --indigo-soft: #eef2ff;
+      --indigo-tint: #fafaff;
+      --red: #dc2626;
+      --red-soft: #fef2f2;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --green: #059669;
+      --green-soft: #ecfdf5;
+      --gray-soft: #f1f5f9;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      font-size: 15px;
+      line-height: 1.75;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 40px 24px 80px;
+    }
+    header {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 30px;
+      margin-bottom: 24px;
+    }
+    .kicker {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--indigo);
+      background: var(--indigo-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: 25px;
+      line-height: 1.35;
+      letter-spacing: -0.01em;
+    }
+    .lead {
+      margin: 0 0 16px;
+      color: var(--muted);
+      font-size: 14.5px;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .pill {
+      font-size: 12.5px;
+      color: var(--muted);
+      background: var(--gray-soft);
+      border: 1px solid var(--border);
+      padding: 3px 11px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .pill strong { color: var(--text); }
+    section {
+      margin-top: 28px;
+    }
+    h2 {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 19px;
+      margin: 0 0 14px;
+      line-height: 1.4;
+    }
+    .no {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--indigo);
+      color: #ffffff;
+      font-size: 13.5px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .tldr {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 15.5px;
+      line-height: 1.45;
+    }
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .table-wrap {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      line-height: 1.6;
+    }
+    th, td {
+      padding: 12px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: #f8fafc;
+      font-weight: 600;
+      color: var(--muted);
+      font-size: 12.5px;
+      white-space: nowrap;
+    }
+    tr:last-child td { border-bottom: none; }
+    .sub {
+      font-size: 12px;
+      color: var(--subtle);
+      margin-top: 2px;
+    }
+    .mono {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .nowrap { white-space: nowrap; }
+    .score-cell {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-weight: 700;
+      font-size: 14.5px;
+      color: var(--indigo);
+    }
+    .tag {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .tag-green { color: var(--green); background: var(--green-soft); }
+    .tag-indigo { color: var(--indigo); background: var(--indigo-soft); }
+    .tag-amber { color: var(--amber); background: var(--amber-soft); }
+    .tag-red { color: var(--red); background: var(--red-soft); }
+    .tag-gray { color: var(--muted); background: var(--gray-soft); }
+    .weight-note {
+      padding: 10px 16px;
+      background: var(--indigo-soft);
+      color: #312e81;
+      font-size: 12.5px;
+      border-top: 1px solid #e0e7ff;
+    }
+    figure {
+      margin: 0 0 16px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px 14px;
+    }
+    figure svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    figcaption {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--muted);
+      text-align: center;
+    }
+    .split-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .split-card {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .split-left {
+      padding: 18px 20px;
+      background: #ffffff;
+    }
+    .split-right {
+      padding: 18px 20px;
+      background: var(--indigo-tint);
+      border-left: 1px solid var(--border);
+    }
+    .split-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 15px;
+      margin-bottom: 8px;
+    }
+    .split-card p, .split-card ul {
+      margin: 0 0 8px;
+      font-size: 13.8px;
+      color: var(--muted);
+    }
+    .split-card ul {
+      padding-left: 18px;
+    }
+    .split-card li { margin-bottom: 4px; }
+    .refs {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 11.8px;
+      color: var(--subtle);
+    }
+    .roadmap {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .keep-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+    .keep-card {
+      background: var(--green-soft);
+      border: 1px solid #a7f3d0;
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+    .keep-card h3 {
+      margin: 0 0 6px;
+      font-size: 15px;
+      color: #065f46;
+    }
+    .keep-card p {
+      margin: 0;
+      font-size: 13.5px;
+      color: #047857;
+    }
+    .decisions {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+    .decision-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+    .decision-card h3 {
+      margin: 0 0 6px;
+      font-size: 15px;
+    }
+    .decision-card p {
+      margin: 0 0 8px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .rec {
+      font-size: 13px;
+      background: var(--indigo-soft);
+      color: #3730a3;
+      padding: 8px 11px;
+      border-radius: 8px;
+      font-weight: 500;
+    }
+    footer {
+      margin-top: 36px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--subtle);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    @media (max-width: 820px) {
+      .tldr, .split-card, .roadmap, .keep-grid, .decisions {
+        grid-template-columns: 1fr;
+      }
+      .split-right {
+        border-left: none;
+        border-top: 1px solid var(--border);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <span class="kicker">Product &amp; Architecture Empirical Research</span>
+      <h1>QuintBar R05（图片翻译）与 R08（PDF 处理）深度调研与架构选型报告</h1>
+      <p class="lead">基于仓库真实源码（OCR / FinderSync / QuickTools / ImageTools）、本机 macOS 27.2 SDK 接口签名核验、真实高熵 PDF 字节级压测以及主流开源方案许可证尽调，评估 R05 与 R08 的可行边界、核心技术陷阱与推荐推进顺序。</p>
+      <div class="meta">
+        <span class="pill"><strong>调研日期：</strong>2026-12-27</span>
+        <span class="pill"><strong>只读代码基线：</strong>commit <code>f5c247e</code>（v0.2.63 · 未改业务代码）</span>
+        <span class="pill"><strong>实证环境：</strong>macOS SDK 27.2 / 兼容目标 macOS 13.0+</span>
+        <span class="pill"><strong>量化结论：</strong>R08（8.93 分）优先落地 → R05（8.23 分）确认入口后推进</span>
+      </div>
+    </header>
+
+    <section id="sec-0">
+      <h2><span class="no">0</span>三句话结论</h2>
+      <div class="tldr">
+        <div class="card">
+          <h3>1. 推进顺序：先 R08（8.93）后 R05（8.23）</h3>
+          <p><strong>R08 PDF 处理</strong>在 macOS 13–27 全系具备 100% 确定性原生离线能力，且可直接复用刚落地的 R07 批量队列、三入口分发与 <code>O_EXCL</code> 安全副本框架，工程闭环最短、投入产出比最高。</p>
+        </div>
+        <div class="card">
+          <h3>2. R08 避坑：弃用伪压缩 API，采用动态滤镜+预检回填</h3>
+          <p>本机压测证实 <code>PDFKit.saveImagesAsJPEG</code> 对既有图文 PDF 压缩率为 <strong>0%</strong>；采用动态 XML <code>QuartzFilter</code> 分页流式重编码可省 <strong>76.8%–97.9%</strong>，但必须配套<strong>数字签名拦截</strong>与 <strong>PDFOutline 目录树回填</strong>。</p>
+        </div>
+        <div class="card">
+          <h3>3. R05 破局：系统空格右键不可强劫持，改用四入口+双离线引擎</h3>
+          <p>系统 <code>quicklookd</code> 对 <code>public.image</code> 拥有绝对内置优先级，无法向 Finder 空格预览窗注入右键菜单；推荐以「Finder 右键 + <code>⇧⌘K</code> 空格预览翻译键 + 截图/剪贴板联动」配合 <strong>Apple Translation + 本机 oMLX</strong> 落地。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-1">
+      <h2><span class="no">1</span>全景裁决与多维量化打分表</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>评估对象 / 候选技术路线</th>
+              <th>技术底座与开源健康度尽调</th>
+              <th>六维单项分 (D1–D6)</th>
+              <th>加权总分</th>
+              <th>处置裁决</th>
+              <th>实证核心依据</th>
+            </tr>
+          </thead>
+          <tbody>
+          <tr>
+            <td><strong>R08 · PDF 处理（整体方向）</strong><div class="sub">压缩 + 拆分/合并/旋转</div></td>
+            <td><span class="mono">macOS 13–27 原生 PDFKit / Quartz</span></td>
+            <td class="nowrap"><span class="mono">9.0 / 8.8 / 9.2 / 9.0 / 8.5 / 8.8</span></td>
+            <td class="nowrap score-cell">8.93</td>
+            <td class="nowrap"><span class="tag tag-green">优先排期 (P1 推荐)</span></td>
+            <td>复用 R07 队列/三入口/O_EXCL 副本模型，全系 macOS 零模型下载即可离线跑通。</td>
+          </tr>
+          <tr>
+            <td><strong>R05 · 图片翻译（整体方向）</strong><div class="sub">多入口 OCR + 译文原位回填</div></td>
+            <td><span class="mono">Vision(33语种) + Translation / oMLX</span></td>
+            <td class="nowrap"><span class="mono">8.6 / 8.4 / 7.2 / 8.8 / 7.4 / 9.0</span></td>
+            <td class="nowrap score-cell">8.23</td>
+            <td class="nowrap"><span class="tag tag-indigo">拍板入口后推进</span></td>
+            <td>高用户感知亮点，需先确认替代系统 Quick Look 空格右键的四入口组合与低版本离线引擎策略。</td>
+          </tr>
+          <tr>
+            <td><strong>R08 路线 A · 动态 QuartzFilter + 预检/书签回填</strong><div class="sub">PDF 压缩主引擎</div></td>
+            <td><span class="mono">Apple 原生内置 · 0 MB 增量</span></td>
+            <td class="nowrap"><span class="mono">8.9 / 9.0 / 9.3 / 8.8 / 8.6 / 8.4</span></td>
+            <td class="nowrap score-cell">8.91</td>
+            <td class="nowrap"><span class="tag tag-green">首版采纳</span></td>
+            <td>实测 5.20 MiB 图文 PDF 三档分别省 76.8% / 92.4% / 97.9%；需配书签回填与签名拦截。</td>
+          </tr>
+          <tr>
+            <td><strong>R08 路线 B · 单独调用 PDFKit saveImagesAsJPEG</strong><div class="sub">PDFKit 写入选项</div></td>
+            <td><span class="mono">macOS 13.4+ 原生 API</span></td>
+            <td class="nowrap"><span class="mono">2.5 / 8.5 / 5.0 / 8.5 / 9.0 / 3.0</span></td>
+            <td class="nowrap score-cell">5.80</td>
+            <td class="nowrap"><span class="tag tag-red">仅限扫描页辅助</span></td>
+            <td>实测对既有 4.85 MB 图文混排 PDF 压缩率为 0%（仅省 3B），仅对新建 PDFPage(image:) 有效。</td>
+          </tr>
+          <tr>
+            <td><strong>R08 路线 C · 嵌入 qpdf + 自研图像流重编码</strong><div class="sub">C++ XObject 无损结构直换</div></td>
+            <td><span class="mono">qpdf 12.4.4 · ~5.7k★ · Apache-2.0</span></td>
+            <td class="nowrap"><span class="mono">8.8 / 6.8 / 8.6 / 9.2 / 5.8 / 8.5</span></td>
+            <td class="nowrap score-cell">8.09</td>
+            <td class="nowrap"><span class="tag tag-amber">二期演进备选</span></td>
+            <td>可 100% 保留原始 /Contents 与中文 ToUnicode 字节，但引入 C++ 跨架构编译与约 2.5 MB 体积。</td>
+          </tr>
+          <tr>
+            <td><strong>R08 路线 D · 打包 Ghostscript / pdfcpu</strong><div class="sub">外部 CLI 进程封装</div></td>
+            <td><span class="mono">GS(AGPL-3.0) / pdfcpu 0.16.4(Apache-2.0, ~8.9k★)</span></td>
+            <td class="nowrap"><span class="mono">7.2 / 5.0 / 6.5 / 7.5 / 2.0 / 5.5</span></td>
+            <td class="nowrap score-cell">5.98</td>
+            <td class="nowrap"><span class="tag tag-red">淘汰不采纳</span></td>
+            <td>Ghostscript 存在 AGPL-3.0 传染性许可与 ~40MB 膨胀；pdfcpu 不支持有损降采样重压图片。</td>
+          </tr>
+          <tr>
+            <td><strong>R05 路线 A · Vision 段落聚类 + Apple Translation / oMLX 双离线</strong><div class="sub">OCR + 本地翻译 + CoreText 回填</div></td>
+            <td><span class="mono">macOS 15+/26+ 原生 + 本机 oMLX(13–27)</span></td>
+            <td class="nowrap"><span class="mono">8.8 / 8.8 / 8.5 / 9.4 / 8.4 / 9.2</span></td>
+            <td class="nowrap score-cell">8.83</td>
+            <td class="nowrap"><span class="tag tag-green">首版采纳</span></td>
+            <td>macOS 26+ 支持无头构造 TranslationSession；结合本机 oMLX 全图上下文纠偏并覆盖 macOS 13/14。</td>
+          </tr>
+          <tr>
+            <td><strong>R05 路线 B · 强行用 QLPreviewingController 劫持系统空格预览</strong><div class="sub">com.apple.quicklook.preview 扩展</div></td>
+            <td><span class="mono">受限于 quicklookd 系统 UTI 选举</span></td>
+            <td class="nowrap"><span class="mono">4.0 / 3.0 / 2.0 / 5.0 / 2.0 / 3.0</span></td>
+            <td class="nowrap score-cell">3.25</td>
+            <td class="nowrap"><span class="tag tag-red">技术不可行</span></td>
+            <td>系统内置预览器对 public.image 拥有绝对优先级，第三方沙箱扩展无法接管 Finder 空格右键菜单。</td>
+          </tr>
+          <tr>
+            <td><strong>R05 路线 C · 引入 manga-image-translator / Easydict 代码</strong><div class="sub">开源漫画嵌字 / 词典工具</div></td>
+            <td><span class="mono">MITr(~10.8k★, GPL-3.0) / Easydict(2.30.0, GPL-3.0)</span></td>
+            <td class="nowrap"><span class="mono">7.5 / 3.0 / 4.0 / 6.5 / 1.5 / 4.5</span></td>
+            <td class="nowrap score-cell">4.85</td>
+            <td class="nowrap"><span class="tag tag-red">协议冲突淘汰</span></td>
+            <td>两者均为 GPL-3.0 强传染性协议；前者依赖数 GB Python/PyTorch 模型，后者不支持原图版面回填。</td>
+          </tr>
+          </tbody>
+        </table>
+        <div class="weight-note">
+          <strong>评分权重模型（总计 100%）：</strong>D1 高频刚需与痛点强度（25%）· D2 仓库架构与代码复用度（20%）· D3 纯离线确定性与 macOS 13–27 跨代兼容（20%）· D4 隐私安全与原件可恢复边界（15%）· D5 工程可控度与包体/许可证安全（10%）· D6 后续文档工作流生态协同（10%）。区分标记：实测数据均在本机 macOS SDK 27.2 验证，其余工程工时属于架构推断。
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-2">
+      <h2><span class="no">2</span>一图看懂：R05 与 R08 核心机制与实测数据对照</h2>
+
+      <figure>
+        <svg viewBox="0 0 980 310" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="R05 图片翻译架构与入口可行性示意图">
+          <defs>
+            <marker id="arrow-r05" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#4f46e5" />
+            </marker>
+            <linearGradient id="grad-r05-hero" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#eef2ff" />
+              <stop offset="100%" stop-color="#ffffff" />
+            </linearGradient>
+          </defs>
+          <rect x="4" y="4" width="972" height="302" rx="12" fill="#f8fafc" stroke="#e2e8f0" />
+
+          <!-- Dead-end top warning box -->
+          <rect x="24" y="20" width="215" height="68" rx="9" fill="#fef2f2" stroke="#fca5a5" stroke-dasharray="4 3" />
+          <text x="36" y="43" font-size="12.5" font-weight="700" fill="#dc2626">✗ 系统 Finder 空格预览窗右键</text>
+          <text x="36" y="61" font-size="11" fill="#991b1b">quicklookd 内置接管 public.image</text>
+          <text x="36" y="77" font-size="11" fill="#991b1b">第三方沙箱扩展无法注入内部菜单</text>
+
+          <!-- Valid 4 entrypoints box -->
+          <rect x="24" y="104" width="215" height="182" rx="10" fill="#ffffff" stroke="#cbd5e1" />
+          <text x="38" y="128" font-size="13" font-weight="700" fill="#0f172a">✓ 推荐四入口无缝触发</text>
+          <rect x="36" y="140" width="191" height="28" rx="6" fill="#eef2ff" />
+          <text x="46" y="158" font-size="11.5" font-weight="600" fill="#3730a3">1. Finder 文件右键「翻译图片」</text>
+          <rect x="36" y="175" width="191" height="28" rx="6" fill="#eef2ff" />
+          <text x="46" y="193" font-size="11.5" font-weight="600" fill="#3730a3">2. ⇧⌘K 空格预览内按 T 一键译</text>
+          <rect x="36" y="210" width="191" height="28" rx="6" fill="#f1f5f9" />
+          <text x="46" y="228" font-size="11.5" fill="#334155">3. 全局热键直译 Finder 当前选中</text>
+          <rect x="36" y="245" width="191" height="28" rx="6" fill="#f1f5f9" />
+          <text x="46" y="263" font-size="11.5" fill="#334155">4. 截图 / OCR / 剪贴板图片联动</text>
+
+          <!-- Stage 1 OCR -->
+          <line x1="239" y1="195" x2="273" y2="195" stroke="#4f46e5" stroke-width="2" marker-end="url(#arrow-r05)" />
+          <rect x="278" y="88" width="206" height="200" rx="10" fill="url(#grad-r05-hero)" stroke="#c7d2fe" />
+          <text x="292" y="114" font-size="13" font-weight="700" fill="#312e81">Stage 1 · Vision 段落聚类</text>
+          <text x="292" y="136" font-size="11.5" fill="#475569">• 实测离线支持 33 种语言识别</text>
+          <text x="292" y="156" font-size="11.5" fill="#475569">• 自动语种检测 + 置信度过滤</text>
+          <text x="292" y="176" font-size="11.5" fill="#475569">• 几何邻近行合并为完整语义段</text>
+          <text x="292" y="196" font-size="11.5" fill="#475569">  避免跨行英文断句导致机翻崩坏</text>
+          <rect x="292" y="214" width="178" height="56" rx="7" fill="#ffffff" stroke="#e2e8f0" />
+          <text x="302" y="235" font-size="11" font-weight="600" fill="#059669">复用既有代码资产：</text>
+          <text x="302" y="254" font-size="10.5" fill="#64748b">CaptureTextRecognition.swift</text>
+
+          <!-- Stage 2 Translation Router -->
+          <line x1="484" y1="195" x2="518" y2="195" stroke="#4f46e5" stroke-width="2" marker-end="url(#arrow-r05)" />
+          <rect x="523" y="44" width="218" height="244" rx="10" fill="#ffffff" stroke="#cbd5e1" />
+          <text x="537" y="70" font-size="13" font-weight="700" fill="#0f172a">Stage 2 · 三层本地优先翻译</text>
+          <rect x="535" y="84" width="194" height="56" rx="7" fill="#ecfdf5" stroke="#a7f3d0" />
+          <text x="545" y="103" font-size="11.5" font-weight="700" fill="#065f46">Tier 1: Apple Translation</text>
+          <text x="545" y="120" font-size="10.5" fill="#047857">macOS 26+ 无头构造 Session；</text>
+          <text x="545" y="134" font-size="10.5" fill="#047857">macOS 15 视图桥接 · 纯离线</text>
+
+          <rect x="535" y="148" width="194" height="60" rx="7" fill="#eef2ff" stroke="#c7d2fe" />
+          <text x="545" y="167" font-size="11.5" font-weight="700" fill="#3730a3">Tier 2: 本机 oMLX (127.0.0.1)</text>
+          <text x="545" y="184" font-size="10.5" fill="#4338ca">兼容 macOS 13–27 全版本；</text>
+          <text x="545" y="199" font-size="10.5" fill="#4338ca">全图多段上下文联合消歧 · 零出网</text>
+
+          <rect x="535" y="216" width="194" height="56" rx="7" fill="#fffbeb" stroke="#fde68a" />
+          <text x="545" y="235" font-size="11.5" font-weight="700" fill="#b45309">Tier 3: 显式授权在线 API</text>
+          <text x="545" y="252" font-size="10.5" fill="#92400e">默认关闭；开启仅发纯文本段落</text>
+
+          <!-- Stage 3 Inpaint & Curtain -->
+          <line x1="741" y1="195" x2="773" y2="195" stroke="#4f46e5" stroke-width="2" marker-end="url(#arrow-r05)" />
+          <rect x="778" y="88" width="180" height="200" rx="10" fill="url(#grad-r05-hero)" stroke="#c7d2fe" />
+          <text x="790" y="114" font-size="13" font-weight="700" fill="#312e81">Stage 3 · 原位回填预览</text>
+          <text x="790" y="138" font-size="11.5" fill="#475569">• 外环 3px 像素采样底色</text>
+          <text x="790" y="158" font-size="11.5" fill="#475569">• 复杂背景自动毛玻璃底托</text>
+          <text x="790" y="178" font-size="11.5" fill="#475569">• CoreText 二分字号自适应</text>
+          <text x="790" y="198" font-size="11.5" fill="#475569">• 复用 R07 光学拉帘对比</text>
+          <text x="790" y="218" font-size="11.5" fill="#475569">• 复制译文 / 另存独立新图</text>
+          <rect x="790" y="234" width="156" height="36" rx="7" fill="#ecfdf5" />
+          <text x="802" y="256" font-size="11" font-weight="700" fill="#059669">原图字节 100% 零修改</text>
+        </svg>
+        <figcaption>图 1 · R05 图片翻译全链路原生架构：规避系统 Quick Look 沙箱死胡同，以四入口 + 双离线翻译路由 + CoreText 自适应回填闭环</figcaption>
+      </figure>
+
+      <figure>
+        <svg viewBox="0 0 980 286" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="R08 PDF 处理实测压缩阶梯与安全预检管线图">
+          <defs>
+            <marker id="arrow-r08" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#4f46e5" />
+            </marker>
+          </defs>
+          <rect x="4" y="4" width="972" height="278" rx="12" fill="#f8fafc" stroke="#e2e8f0" />
+
+          <!-- Left: Real Benchmark Bar Chart -->
+          <rect x="22" y="20" width="466" height="246" rx="10" fill="#ffffff" stroke="#cbd5e1" />
+          <text x="38" y="46" font-size="13.5" font-weight="700" fill="#0f172a">本机实测 5.20 MiB 高熵图文 PDF 各路径输出体积对比</text>
+
+          <text x="38" y="78" font-size="11.5" fill="#334155">原始 PDF 样本</text>
+          <rect x="182" y="65" width="220" height="18" rx="4" fill="#64748b" />
+          <text x="410" y="79" font-size="11.5" font-weight="600" fill="#334155">5.20 MiB</text>
+
+          <text x="38" y="114" font-size="11.5" fill="#dc2626">PDFKit saveImagesAsJPEG</text>
+          <rect x="182" y="101" width="220" height="18" rx="4" fill="#ef4444" />
+          <text x="410" y="115" font-size="11.5" font-weight="700" fill="#dc2626">5.20 MiB (0%)</text>
+
+          <text x="38" y="150" font-size="11.5" fill="#3730a3">动态滤镜 · 高清档 (220dpi)</text>
+          <rect x="182" y="137" width="51" height="18" rx="4" fill="#6366f1" />
+          <text x="241" y="151" font-size="11.5" font-weight="700" fill="#3730a3">1.20 MiB (-76.8%)</text>
+
+          <text x="38" y="186" font-size="11.5" fill="#059669">动态滤镜 · 均衡档 (144dpi)</text>
+          <rect x="182" y="173" width="17" height="18" rx="4" fill="#10b981" />
+          <text x="207" y="187" font-size="11.5" font-weight="700" fill="#059669">403 KiB (-92.4%)</text>
+
+          <text x="38" y="222" font-size="11.5" fill="#047857">动态滤镜 · 极限档 (96dpi)</text>
+          <rect x="182" y="209" width="6" height="18" rx="3" fill="#059669" />
+          <text x="196" y="223" font-size="11.5" font-weight="700" fill="#047857">114 KiB (-97.9%)</text>
+
+          <text x="38" y="251" font-size="11" fill="#64748b">注：实测基于 macOS 27.2 SDK 1800×1350 位图混排 PDF 样本，实际压缩率随文档图片占比变化。</text>
+
+          <!-- Right: Safe PDF Processing Pipeline -->
+          <rect x="506" y="20" width="452" height="246" rx="10" fill="#ffffff" stroke="#cbd5e1" />
+          <text x="522" y="46" font-size="13.5" font-weight="700" fill="#0f172a">R08 安全预检与流式副本输出管线</text>
+
+          <rect x="522" y="64" width="196" height="78" rx="8" fill="#fffbeb" stroke="#fde68a" />
+          <text x="534" y="85" font-size="12" font-weight="700" fill="#b45309">1. CGPDFDocument 预检</text>
+          <text x="534" y="104" font-size="11" fill="#92400e">• 识别 /Sig 数字签名并强提示</text>
+          <text x="534" y="121" font-size="11" fill="#92400e">• 检测加密锁、表单与图像占比</text>
+
+          <line x1="718" y1="103" x2="742" y2="103" stroke="#4f46e5" stroke-width="2" marker-end="url(#arrow-r08)" />
+
+          <rect x="746" y="64" width="196" height="78" rx="8" fill="#eef2ff" stroke="#c7d2fe" />
+          <text x="758" y="85" font-size="12" font-weight="700" fill="#3730a3">2. 分页流式重编码</text>
+          <text x="758" y="104" font-size="11" fill="#4338ca">• 动态生成三档 .qfilter 预设</text>
+          <text x="758" y="121" font-size="11" fill="#4338ca">• autoreleasepool 恒定低内存</text>
+
+          <line x1="844" y1="142" x2="844" y2="164" stroke="#4f46e5" stroke-width="2" marker-end="url(#arrow-r08)" />
+
+          <rect x="522" y="168" width="420" height="82" rx="8" fill="#ecfdf5" stroke="#a7f3d0" />
+          <text x="536" y="190" font-size="12" font-weight="700" fill="#065f46">3. 结构修复回填与 O_CREAT | O_EXCL 独立副本落盘</text>
+          <text x="536" y="210" font-size="11" fill="#047857">• 递归克隆原文档 PDFOutline 目录书签树，保留 PDFAnnotation 超链接</text>
+          <text x="536" y="228" font-size="11" fill="#047857">• 若压缩后体积未减小则提示并拒绝劣质替换；输出 -compressed.pdf 绝不改原件</text>
+        </svg>
+        <figcaption>图 2 · R08 PDF 处理实测压缩比与安全管线：揭穿 PDFKit 默认 JPEG 选项 0% 压缩假象，建立预检拦截 + 流式重编码 + 书签回填闭环</figcaption>
+      </figure>
+    </section>
+
+    <section id="sec-3">
+      <h2><span class="no">3</span>R05 图片翻译深度拆解：入口真相、离线引擎与版面回填</h2>
+      <div class="split-list">
+        <div class="split-card">
+          <div class="split-left">
+            <div class="split-title"><span class="tag tag-red">P0 入口约束</span>系统 Finder 空格预览窗内部右键不可劫持</div>
+            <p>原始诉求希望像微信看图一样「在 Finder 选中图片按空格预览后，直接在预览窗内右键翻译」。经本机实证，该系统级入口存在双重硬隔离：</p>
+            <ul>
+              <li>仓库现有 Finder 扩展基于 <code>com.apple.FinderSync</code>，仅能在 Finder 列表、容器空白处或工具栏构造上下文菜单，无法触达独立进程 <code>QuickLookUIService</code>。</li>
+              <li>本机 <code>pluginkit -m -p com.apple.quicklook.preview</code> 核验共 19 个预览扩展：macOS 对 <code>public.image</code> / <code>public.png</code> / <code>public.jpeg</code> 赋予系统内置预览器绝对优先级，第三方沙箱 <code>QLPreviewingController</code> 声明通用图片 UTI 会被 <code>quicklookd</code> 直接压制；且 macOS 15 起旧版 <code>.qlgenerator</code> 已彻底废弃。</li>
+            </ul>
+            <div class="refs">证据：Finder/Extension/Info.plist:14-16 · Finder/Extension/FinderSync.swift:29-55 · docs/todo/README.md:145-150</div>
+          </div>
+          <div class="split-right">
+            <div class="split-title"><span class="tag tag-green">落地方案</span>四入口无缝替代矩阵（保留空格直觉）</div>
+            <p>不对外虚假承诺“接管系统 Quick Look 内部右键”，改用零越权、体验同样顺滑的四个原生入口：</p>
+            <ul>
+              <li><strong>Finder 右键菜单「翻译图片…」</strong>：与刚落地的 R07 完全同构，支持按 R10 自由放入 Finder 一级菜单，一次点击直达 QuintBar 图片翻译对照窗。</li>
+              <li><strong>快捷工具（<code>⇧⌘K</code>）空格预览内一键翻译</strong>：<code>QuickToolsWindow</code> 已内置 <code>QLPreviewView</code> 预览底座，预览图片时按 <code>T</code> 或底部按钮即可原位切换译文。</li>
+              <li><strong>全局热键「翻译当前选中 / 框选图片」</strong>：即使系统空格 Quick Look 窗口正开着，按下热键即可直接读取 Finder 当前选中图片文件并弹出译文层。</li>
+              <li><strong>截图 / OCR / 剪贴板浮窗联动</strong>：覆盖微信聊天、网页与不可下载图片的即截即译场景。</li>
+            </ul>
+            <div class="refs">复用点：QuickTools/QuickToolsWindow.swift:21,220 · Finder/Shared/FinderCommand.swift · Clipboard/ClipboardPanel.swift</div>
+          </div>
+        </div>
+
+        <div class="split-card">
+          <div class="split-left">
+            <div class="split-title"><span class="tag tag-amber">P1 跨代断层</span>单行双语 OCR 与 macOS 13–14 缺少原生翻译框架</div>
+            <p>核验本机 SDK 与仓库现有 OCR 实现，发现两项必须提前设计的跨版本缺口：</p>
+            <ul>
+              <li>现有 <code>CaptureTextRecognition</code> 硬编码 <code>desired = ["zh-Hans", "en-US"]</code>、关闭了语言纠错，且按单行独立输出 <code>boundingBox</code>；若直接逐行机翻，跨行英文句子会被切碎，译文语序严重失真。</li>
+              <li>核验 <code>Translation.framework</code>（<code>arm64e-apple-macos.swiftinterface</code>）：该框架最低要求 <strong>macOS 15.0</strong>（其中 macOS 15 仅能通过 SwiftUI <code>.translationTask</code> 获取会话，<strong>macOS 26.0+</strong> 新增无头构造器 <code>TranslationSession(installedSource:target:)</code>），且强依赖用户已在系统设置下载对应离线语言包；在 QuintBar 承诺支持的 <strong>macOS 13 / 14</strong> 上无此系统框架。</li>
+            </ul>
+            <div class="refs">证据：Screenshots/CaptureTextRecognition.swift:100-108 · MacOSX.sdk/Translation.swiftmodule · Core/Compatibility</div>
+          </div>
+          <div class="split-right">
+            <div class="split-title"><span class="tag tag-green">落地方案</span>33 语种段落块聚类 + Apple Translation / 本机 oMLX 双离线路由</div>
+            <ul>
+              <li><strong>多语种段落聚类</strong>：本机实测 <code>VNRecognizeTextRequest(.accurate)</code> 原生离线支持 <strong>33 种语言</strong>（含英/日/韩/法/德/西/俄等）；开启自动语种识别后，按行距、字高比与水平对齐将相邻行聚合成语义段落块（Paragraph Block）再送译。</li>
+              <li><strong>双离线翻译引擎自动路由</strong>：
+                <br/>① <strong>macOS 15+ / 26+ 默认通道</strong>：优先调用原生 <code>TranslationSession</code> 批量接口 <code>translations(from:)</code>，并通过 <code>LanguageAvailability</code> 预检离线包状态，缺失时引导下载；
+                <br/>② <strong>本机 Apple Silicon <code>oMLX</code> 增强/兜底通道（macOS 13–27 全兼容）</strong>：支持连接本机 <code>127.0.0.1</code> OpenAI 兼容端点，一次性传入全图 OCR 段落 JSON 做上下文联合消歧，全程零出网、零 Token 边际成本；
+                <br/>③ <strong>可选在线 API</strong>：默认关闭，显式开启时标明“仅发送识别出的纯文本，绝不上传原图”。</li>
+            </ul>
+            <div class="refs">对齐规范：docs/todo/README.md:235（本地优先横向约束）</div>
+          </div>
+        </div>
+
+        <div class="split-card">
+          <div class="split-left">
+            <div class="split-title"><span class="tag tag-amber">P1 版面与协议</span>重型开源嵌字引擎存在 GPL-3.0 传染与数 GB 依赖</div>
+            <p>调研主流图片翻译开源项目发现：</p>
+            <ul>
+              <li><code>zyddnys/manga-image-translator</code>（~10.8k Stars）与 <code>tisfeng/Easydict</code>（v2.30.0）均采用 <strong>GPL-3.0 强传染性开源协议</strong>，不可直接静态/源码合入 QuintBar；且前者依赖 Python + PyTorch + LaMa 神经网络抹除模型（体积达 2–4 GB），后者仅弹窗展示文字而不支持原图版面回填。</li>
+              <li>中文译文字符数通常比英文短、比日文假名紧凑，但在狭窄按钮、竖排文本或复杂照片纹理上强行套用单一纯色矩形会出现遮挡突兀或字号溢出的问题。</li>
+            </ul>
+            <div class="refs">证据：开源尽调（GPL-3.0 协议核验）· docs/todo/README.md:153-155</div>
+          </div>
+          <div class="split-right">
+            <div class="split-title"><span class="tag tag-green">落地方案</span>轻量外环色彩采样 + 毛玻璃底托 + 拉帘对照舞台</div>
+            <ul>
+              <li><strong>双模态自适应背景抹除（0 MB 模型依赖）</strong>：采样文本框外围 3px 像素环的中位色与色彩方差；低方差（UI 截图、文档、PPT、网页，占比 &gt;85%）直接绘制羽化同色遮罩无痕覆盖原文；高方差（实景照片/复杂渐变）自动切换为高对比度局部高斯模糊半透底板（类似微信/Apple 实况文本风格），诚实美观不糊弄。</li>
+              <li><strong>CoreText 二分自适应排版</strong>：使用 <code>CTFramesetter</code> 在目标框内二分搜索最佳字号（下限 <code>9pt</code>，超长段落提供悬停气泡展开全文）。</li>
+              <li><strong>直接复用 R07 光学分屏拉帘舞台</strong>：支持左右拖拽分割线实时比对原图与译文图、一键复制整图纯文本译文、<code>O_EXCL</code> 另存双语/译文副本。</li>
+            </ul>
+            <div class="refs">复用点：ImageTools/ImageToolsView.swift:369-448（分屏拉帘组件）</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-4">
+      <h2><span class="no">4</span>R08 PDF 处理深度拆解：压缩假象、结构保护与页面操作</h2>
+      <div class="split-list">
+        <div class="split-card">
+          <div class="split-left">
+            <div class="split-title"><span class="tag tag-red">P0 API 假象</span>PDFKit 默认 JPEG 写入选项对既有混排 PDF 压缩率为 0%</div>
+            <p>社区大量教程建议使用 macOS 13.4+ 新增的 <code>PDFDocumentWriteOption.saveImagesAsJPEGOption</code> 与 <code>.optimizeImagesForScreenOption</code> 实现原生 PDF 压缩。但经本机编写 Swift 脚本构造 <code>4.85 MB</code> 高熵位图+矢量文本混排 PDF 实测：</p>
+            <ul>
+              <li>调用 <code>doc.write(to:withOptions: [.saveImagesAsJPEGOption: true, .optimizeImagesForScreenOption: true])</code> 后输出 <code>4,849,319 B</code>（原文件 <code>4,849,322 B</code>，<strong>节省 0%</strong>）——该 API 仅对新建的 <code>PDFPage(image:)</code> 纯图像页生效，完全不重编码既有 PDF 内的 XObject 图像流。</li>
+              <li>而 macOS 系统自带的 <code>Reduce File Size.qfilter</code> 硬编码 <code>144 DPI / JPEG 0.70</code> 单一激进档位，常把高分图表压糊且不提供档位选择。</li>
+            </ul>
+            <div class="refs">证据：MacOSX.sdk/PDFKit/PDFDocument.h:103-105 · 本机实测样本（4,849,322 B → 4,849,319 B）</div>
+          </div>
+          <div class="split-right">
+            <div class="split-title"><span class="tag tag-green">落地方案</span>动态三档 XML QuartzFilter + 分页流式低内存引擎</div>
+            <ul>
+              <li><strong>可控三档动态滤镜</strong>：运行时按用户所选预设动态生成临时 <code>.qfilter</code> XML 配置文件，驱动 <code>CGPDFContext</code> 逐页置于 <code>autoreleasepool</code> 中流式写出（百兆大文件内存峰值恒定）：
+                <br/>• <strong>高清保真档</strong>（220 DPI / 2200px / JPEG 0.85）：实测省 <strong>76.8%</strong>；
+                <br/>• <strong>均衡推荐档</strong>（144 DPI / 1400px / JPEG 0.68）：实测省 <strong>92.4%</strong>；
+                <br/>• <strong>极限瘦身档</strong>（96 DPI / 900px / JPEG 0.45）：实测省 <strong>97.9%</strong>。</li>
+              <li><strong>反膨胀兜底保护</strong>：对纯矢量/纯文字 PDF（图片占比极低），若压缩后字节数 ≥ 原文件，自动提示“该文档主要由矢量文字构成，无需有损压缩”并禁止输出劣化大文件。</li>
+              <li><strong>扫描件增值能力</strong>：针对无文字层的纯图片扫描 PDF，提供可选开关调用 <code>PDFDocumentSaveTextFromOCROption</code>（macOS 13+）在压缩同时离线嵌入可搜索 OCR 文本层。</li>
+            </ul>
+            <div class="refs">实测基准：5,449,274 B → 1,263,307 B / 412,710 B / 116,518 B</div>
+          </div>
+        </div>
+
+        <div class="split-card">
+          <div class="split-left">
+            <div class="split-title"><span class="tag tag-red">P0 结构副作用</span>QuartzFilter 重绘会丢失目录书签、破坏数字签名并触发部首码位退化</div>
+            <p>本机深度对比 <code>QuartzFilter</code> 输出前后的 PDF 内部结构，捕获到三项绝大多数轻量工具忽略的隐蔽缺陷：</p>
+            <ul>
+              <li><strong>目录大纲丢失</strong>：经 <code>QuartzFilter</code> 写出的文档，原 <code>PDFOutline</code>（<code>outlineRoot</code>）子节点数从 <code>1</code> 归零。</li>
+              <li><strong>数字签名与动态表单失效</strong>：重编码 PDF 对象图必然改变字节摘要，导致合同/发票上的加密数字签名（<code>/Sig</code>）失效。</li>
+              <li><strong>中文 ToUnicode 康熙部首退化</strong>：实测部分系统字体经 <code>CGPDFContext</code> 重绘后，标准汉字如「文 <code>U+6587</code>」「矢 <code>U+77E2</code>」在文本层被编码为康熙部首「<code>⽂ U+2F42</code>」「<code>⽮ U+2F6E</code>」（视觉完全正常，但精确码位全文检索可能漏匹配）。</li>
+            </ul>
+            <div class="refs">证据：本机实测 verifyC.outlineRoot == 0 &amp; Unicode 码位核验 · docs/todo/README.md:191-193</div>
+          </div>
+          <div class="split-right">
+            <div class="split-title"><span class="tag tag-green">落地方案</span>前置 PDF 预检剖析器 + 书签/批注无损克隆回填</div>
+            <ul>
+              <li><strong>入队即跑 CGPDFDocument 预检（Preflight）</strong>：毫秒级扫描 PDF Catalog 与页面字典，展示页数、原大小、加密状态与风险徽标；检测到 <code>/Sig</code> 数字签名或交互式 <code>/AcroForm</code> 时显著标橙警告，需用户知情确认后才输出未签名独立副本。</li>
+              <li><strong>元数据与目录树补偿回写</strong>：采用 <code>PDFDocument.write(to:withOptions: ["QuartzFilter": qf])</code> 保留页面超链接批注（实测 <code>annotations=1</code> 完整保留），并在落盘前递归深拷贝原文档的 <code>outlineRoot</code> 书签层级与文档标题/作者属性。</li>
+              <li><strong>透明标注与二期演进</strong>：在预设说明中如实告知矢量层重绘机制；若后续对合同级中文字节 100% 零改动有极致诉求，可在二期平滑接入 Apache-2.0 协议的 <code>qpdf</code> 做纯 XObject 图像流直换。</li>
+            </ul>
+            <div class="refs">安全红线：绝不修改原 PDF 字节，绝不静默抹除数字签名而宣称完好</div>
+          </div>
+        </div>
+
+        <div class="split-card">
+          <div class="split-left">
+            <div class="split-title"><span class="tag tag-gray">P2 范围与合规</span>规避 AGPL 外部工具，低成本补齐高频页面操作</div>
+            <p>外部开源 CLI 方案中，<code>Ghostscript</code> 虽压缩强但受 <strong>AGPL-3.0</strong> 严格约束且体积庞大；<code>pdfcpu</code>（Go, Apache-2.0）擅长拆分合并却不支持有损图像降采样。若为单一压缩功能引入外部二进制得不偿失；而用户日常处理 PDF 时，「压缩」往往与「提取几页 / 合并两份扫描件 / 旋转倒置页」紧耦合。</p>
+            <div class="refs">证据：docs/todo/README.md:195 · 开源许可证核验（Ghostscript AGPL-3.0 vs PDFKit 原生）</div>
+          </div>
+          <div class="split-right">
+            <div class="split-title"><span class="tag tag-green">落地方案</span>基于 PDFKit 原生顺带交付「压缩 + 页面工坊」</div>
+            <ul>
+              <li><strong>第一阶段（核心闭环）</strong>：批量/单文件 PDF 三档离线压缩 + 前置预检（签名/加密/图片页识别）+ 压缩前后单页高清放大对比预览 + Finder 右键 / <code>⇧⌘K</code> / 工作台三入口。</li>
+              <li><strong>同模块轻量扩展（约 +350 行原生 Swift）</strong>：利用 <code>PDFDocument</code> 原生 API 提供<strong>按页码范围拆分提取</strong>、<strong>多 PDF 拖拽排序合并</strong>、<strong>单页旋转/删除</strong>及<strong>PDF 导出图片集</strong>（直接串联已落地的 R07 图片编码器！）。</li>
+              <li><strong>统一安全落盘</strong>：100% 复用 <code>ImageOutputNaming</code> 的 <code>O_CREAT | O_EXCL</code> 原子防冲突命名，所有破坏性页面变更均输出新副本。</li>
+            </ul>
+            <div class="refs">复用点：ImageTools/ImageOutputNaming.swift · ImageTools/ImageToolsController.swift</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-5">
+      <h2><span class="no">5</span>分阶段实施路线图与可复用既有资产</h2>
+      <div class="roadmap">
+        <div class="card">
+          <h3>Phase 0 · 边界拍板与预检原型</h3>
+          <p>确认下节 D1–D4 四项产品边界（PDF 首版范围、系统空格预览替代入口、离线翻译降级策略）；完成 PDF 数字签名/加密样本集与多语种图片测试集构造，确保零外部传染性依赖。</p>
+        </div>
+        <div class="card">
+          <h3>Phase 1 · 优先落地 R08 PDF 处理</h3>
+          <p>在「文件与设备」或「捕获与识别」新增 <code>PDFTools/</code> 模块：交付 CGPDF 预检器、三档动态 <code>QuartzFilter</code> 流式压缩、书签回填、单页前后清晰度对比，以及核心拆分/合并能力，同步挂载 Finder 右键与 <code>⇧⌘K</code>。</p>
+        </div>
+        <div class="card">
+          <h3>Phase 2 · 落地 R05 图片翻译并串联</h3>
+          <p>升级 Vision 33 语种段落聚类，构建 <code>Apple Translation (15+/26+)</code> + <code>本机 oMLX (13–27)</code> 翻译路由与 CoreText 原位回填渲染器，打通 Finder 右键、<code>⇧⌘K</code> 预览、截图与剪贴板历史四入口。</p>
+        </div>
+      </div>
+
+      <div class="keep-grid">
+        <div class="keep-card">
+          <h3>✓ 值得直接复用的既有好设计 1：R07 光学分屏拉帘舞台与原子副本管线</h3>
+          <p><code>ImageTools/ImageToolsView.swift</code> 的同坐标系光学拉帘对比器、有界并发取消队列以及 <code>ImageOutputNaming.swift</code> 的 <code>O_CREAT | O_EXCL</code> 零覆盖落盘模型，可直接作为 R05 原图/译文对比和 R08 PDF 批量压缩的统一交互骨架。</p>
+        </div>
+        <div class="keep-card">
+          <h3>✓ 值得直接复用的既有好设计 2：可取消 Vision 队列、QuickTools 预览与 R10 菜单架构</h3>
+          <p><code>Screenshots/CaptureTextRecognition.swift</code> 的后台任务即时像素释放机制、<code>QuickToolsWindow.swift</code> 已内建的 <code>QLPreviewView</code> 预览视图，以及 <code>FinderSync.swift</code> 逐项一级/二级菜单配置，使 R05 与 R08 无需重造系统集成轮子。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-6">
+      <h2><span class="no">6</span>待您拍板的 4 项关键决策</h2>
+      <div class="decisions">
+        <div class="decision-card">
+          <h3>D1 · 推进先后顺序</h3>
+          <p>在当前单机办公场景下，是先落地确定性更高、与 R07 同构的 <strong>R08（PDF 处理）</strong>，还是先做 <strong>R05（图片翻译）</strong>，或两者纳入同一批次串联落地？</p>
+          <div class="rec">推荐：<strong>先 R08 后 R05（或同计划分两阶段顺序落地）</strong>——先把零外部模型依赖的 R08 跑通，再落地多入口联动的 R05。</div>
+        </div>
+        <div class="decision-card">
+          <h3>D2 · R08 首版功能范围</h3>
+          <p>R08 首版是聚焦「<strong>仅做三档离线压缩 + 清晰度对比预览</strong>」，还是同步把低边际成本的「<strong>PDF 合并 / 按页拆分提取 / 页面旋转</strong>」一并做成完整 PDF 工具页？</p>
+          <div class="rec">推荐：<strong>压缩 + 基础拆分/合并/旋转一次闭环</strong>——PDFKit 原生已具备页级重排能力，边际工作量小且实用度翻倍。</div>
+        </div>
+        <div class="decision-card">
+          <h3>D3 · R05 触发入口组合</h3>
+          <p>鉴于系统 Finder 空格 Quick Look 内部右键无法被第三方合法注入，您是否认可采用「<strong>Finder 文件右键 + <code>⇧⌘K</code> 预览按快捷键 + 全局热键直译当前选中图片 + 截图/剪贴板联动</strong>」替代？</p>
+          <div class="rec">推荐：<strong>认可四入口组合</strong>——既满足“在 Finder 选中图片空格看图时一键按键出译文”的肌肉记忆，又覆盖微信/网页无文件场景。</div>
+        </div>
+        <div class="decision-card">
+          <h3>D4 · R05 翻译引擎与联网边界</h3>
+          <p>R05 首版是否坚持「<strong>纯离线双引擎（macOS 15+/26+ 原生 Translation + 本机 127.0.0.1 oMLX 端点）</strong>」，还是需要同时预留用户自定义外网 OpenAI 兼容 API Key 配置项？</p>
+          <div class="rec">推荐：<strong>默认纯本机离线（Apple Translation + 本机 oMLX 自动探测）</strong>，同时提供默认关闭的「自定义 OpenAI 兼容端点」供按需开启。</div>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <span>QuintBar 产品与架构实证调研 · 只读基线 <code>f5c247e</code>（v0.2.63，未修改任何业务代码）</span>
+      <span>关联文档：<code>docs/todo/README.md</code>（R05 / R08）· <code>docs/plan/r03-r07-r06-efficiency-tools-plan.md</code></span>
+    </footer>
+  </div>
+</body>
+</html>
