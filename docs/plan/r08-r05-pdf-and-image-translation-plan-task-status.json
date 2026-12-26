@@ -9,16 +9,16 @@
     "已完成",
     "已废弃"
   ],
-  "updatedAt": "2026-12-27T03:17:56+08:00",
-  "nextTaskPointer": "T2.1",
+  "updatedAt": "2026-12-27T03:24:22+08:00",
+  "nextTaskPointer": "T3.1",
   "summary": {
     "priority": "P0",
     "status": "进行中",
     "estimatedHours": 4.2,
-    "actualHours": 0.1,
-    "completedTasks": 3,
+    "actualHours": 0.21,
+    "completedTasks": 6,
     "totalTasks": 8,
-    "progress": "37.5%"
+    "progress": "75.0%"
   },
   "phases": [
     {
@@ -111,60 +111,84 @@
       "id": "P2",
       "title": "阶段二：R05 多入口离线图片翻译与版面原位回填",
       "priority": "P0",
-      "status": "未开始",
+      "status": "已完成",
       "estimatedHours": 1.65,
-      "actualHours": 0.0,
-      "completedTasks": 0,
+      "actualHours": 0.11,
+      "completedTasks": 3,
       "totalTasks": 3,
-      "progress": "0.0%",
+      "progress": "100.0%",
       "note": "Vision 33 语种段落聚类 + Apple Translation / 本机 oMLX 双离线路由 + 外环采样/毛玻璃 CoreText 回填",
       "tasks": [
         {
           "id": "T2.1",
           "title": "R05 Vision 多语种检测与几何邻近行语义段落聚类引擎",
           "priority": "P0",
-          "status": "未开始",
+          "status": "已完成",
           "estimatedHours": 0.55,
-          "actualHours": 0.0,
-          "completedTasks": 0,
+          "actualHours": 0.04,
+          "completedTasks": 1,
           "totalTasks": 1,
-          "progress": "0.0%",
-          "note": "消除逐行断句机翻失真，含 lstat 常规文件护栏与即时取消释放",
-          "evidence": "",
+          "progress": "100.0%",
+          "note": "PASS: bash ImageTranslation/Tests/run.sh（Vision 33语种识别、跨行连字符合并、双栏防串栏、数字噪声过滤与lstat防符号链接通过）",
+          "evidence": "PASS: bash ImageTranslation/Tests/run.sh（Vision 33语种识别、跨行连字符合并、双栏防串栏、数字噪声过滤与lstat防符号链接通过）",
           "timing": {
-            "intervals": []
+            "intervals": [
+              {
+                "startUtc": "2026-12-26T19:17:56.225000+00:00",
+                "endUtc": "2026-12-26T19:20:10+00:00",
+                "startMs": 1798312676225,
+                "endMs": 1798312810000,
+                "hours": 0.04
+              }
+            ]
           }
         },
         {
           "id": "T2.2",
           "title": "R05 Apple Translation / 本机 oMLX 三层翻译路由与双模态自适应版面回填渲染器",
           "priority": "P0",
-          "status": "未开始",
+          "status": "已完成",
           "estimatedHours": 0.6,
-          "actualHours": 0.0,
-          "completedTasks": 0,
+          "actualHours": 0.04,
+          "completedTasks": 1,
           "totalTasks": 1,
-          "progress": "0.0%",
-          "note": "macOS 26+ 无头 Session / macOS 15 视图桥接 / 127.0.0.1 oMLX 协同 + CoreText 二分字号自适应",
-          "evidence": "",
+          "progress": "100.0%",
+          "note": "PASS: bash ImageTranslation/Tests/run.sh（回环地址隐私门禁、oMLX <think>/JSON解析、0700/0600 AES-GCM密钥存储与上下半区Y轴方向校验通过）",
+          "evidence": "PASS: bash ImageTranslation/Tests/run.sh（回环地址隐私门禁、oMLX <think>/JSON解析、0700/0600 AES-GCM密钥存储与上下半区Y轴方向校验通过）",
           "timing": {
-            "intervals": []
+            "intervals": [
+              {
+                "startUtc": "2026-12-26T19:20:10+00:00",
+                "endUtc": "2026-12-26T19:22:20+00:00",
+                "startMs": 1798312810000,
+                "endMs": 1798312940000,
+                "hours": 0.04
+              }
+            ]
           }
         },
         {
           "id": "T2.3",
           "title": "R05 光学分屏拉帘对照工作台/悬浮窗视图、双语文本侧栏与模块单测",
           "priority": "P0",
-          "status": "未开始",
+          "status": "已完成",
           "estimatedHours": 0.5,
-          "actualHours": 0.0,
-          "completedTasks": 0,
+          "actualHours": 0.03,
+          "completedTasks": 1,
           "totalTasks": 1,
-          "progress": "0.0%",
-          "note": "支持拉帘扫视原图/译文、一键复制译文、O_EXCL 另存译文新图与自动化单测",
-          "evidence": "",
+          "progress": "100.0%",
+          "note": "PASS: bash ImageTranslation/Tests/run.sh（23 项断言 0 失败，工作台与 864x536 悬浮对照窗离屏布局通过）",
+          "evidence": "PASS: bash ImageTranslation/Tests/run.sh（23 项断言 0 失败，工作台与 864x536 悬浮对照窗离屏布局通过）",
           "timing": {
-            "intervals": []
+            "intervals": [
+              {
+                "startUtc": "2026-12-26T19:22:20+00:00",
+                "endUtc": "2026-12-26T19:23:50.053000+00:00",
+                "startMs": 1798312940000,
+                "endMs": 1798313030053,
+                "hours": 0.03
+              }
+            ]
           }
         }
       ]

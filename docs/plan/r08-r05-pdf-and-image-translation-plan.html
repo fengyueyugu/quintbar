@@ -124,7 +124,7 @@
       <div class="pills">
         <span class="pill">基线版本：v0.2.63 (f5c247e)</span>
         <span class="pill">兼容范围：macOS 13.0 – macOS 27</span>
-        <span class="pill">下一待办指针：T2.1</span>
+        <span class="pill">下一待办指针：T3.1</span>
       </div>
     </header>
 
@@ -139,11 +139,11 @@
       </div>
       <div class="kpi">
         <div class="kpi-label">实际累计耗时</div>
-        <div class="kpi-value">0.10 h</div>
+        <div class="kpi-value">0.21 h</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">末级叶子任务完成进度</div>
-        <div class="kpi-value">3 / 8 (37.5%)</div>
+        <div class="kpi-value">6 / 8 (75.0%)</div>
       </div>
     </div>
 
@@ -167,9 +167,9 @@
             <td><span class="badge badge-p0">P0</span></td>
             <td><span class="badge badge-inprogress">进行中</span></td>
             <td>4.20 h</td>
-            <td>0.10 h</td>
-            <td>3/8</td>
-            <td>37.5%</td>
+            <td>0.21 h</td>
+            <td>6/8</td>
+            <td>75.0%</td>
             <td>仅统计 8 个末级叶子任务；每阶段执行模块单测与 5 档 SDK 编译门禁</td>
           </tr>
           <tr class="row-phase row-completed">
@@ -212,45 +212,45 @@
             <td>100.0%</td>
             <td>PASS: bash PDFTools/Tests/run.sh（36 项断言 0 失败，批量压缩拉帘对比与页面工坊双模式离屏挂载通过）</td>
           </tr>
-          <tr class="row-phase">
+          <tr class="row-phase row-completed">
             <td>P2 阶段二：R05 多入口离线图片翻译与版面原位回填</td>
             <td><span class="badge badge-p0">P0</span></td>
-            <td><span class="badge badge-unstarted">未开始</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
             <td>1.65 h</td>
-            <td>0.00 h</td>
-            <td>0/3</td>
-            <td>0.0%</td>
+            <td>0.11 h</td>
+            <td>3/3</td>
+            <td>100.0%</td>
             <td>Vision 33 语种段落聚类 + Apple Translation / 本机 oMLX 双离线路由 + 外环采样/毛玻璃 CoreText 回填</td>
           </tr>
-          <tr>
+          <tr class="row-completed">
             <td>↳ <code>T2.1</code> R05 Vision 多语种检测与几何邻近行语义段落聚类引擎</td>
             <td><span class="badge badge-p0">P0</span></td>
-            <td><span class="badge badge-unstarted">未开始</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
             <td>0.55 h</td>
-            <td>0.00 h</td>
-            <td>0/1</td>
-            <td>0.0%</td>
-            <td>消除逐行断句机翻失真，含 lstat 常规文件护栏与即时取消释放</td>
+            <td>0.04 h</td>
+            <td>1/1</td>
+            <td>100.0%</td>
+            <td>PASS: bash ImageTranslation/Tests/run.sh（Vision 33语种识别、跨行连字符合并、双栏防串栏、数字噪声过滤与lstat防符号链接通过）</td>
           </tr>
-          <tr>
+          <tr class="row-completed">
             <td>↳ <code>T2.2</code> R05 Apple Translation / 本机 oMLX 三层翻译路由与双模态自适应版面回填渲染器</td>
             <td><span class="badge badge-p0">P0</span></td>
-            <td><span class="badge badge-unstarted">未开始</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
             <td>0.60 h</td>
-            <td>0.00 h</td>
-            <td>0/1</td>
-            <td>0.0%</td>
-            <td>macOS 26+ 无头 Session / macOS 15 视图桥接 / 127.0.0.1 oMLX 协同 + CoreText 二分字号自适应</td>
+            <td>0.04 h</td>
+            <td>1/1</td>
+            <td>100.0%</td>
+            <td>PASS: bash ImageTranslation/Tests/run.sh（回环地址隐私门禁、oMLX &lt;think&gt;/JSON解析、0700/0600 AES-GCM密钥存储与上下半区Y轴方向校验通过）</td>
           </tr>
-          <tr>
+          <tr class="row-completed">
             <td>↳ <code>T2.3</code> R05 光学分屏拉帘对照工作台/悬浮窗视图、双语文本侧栏与模块单测</td>
             <td><span class="badge badge-p0">P0</span></td>
-            <td><span class="badge badge-unstarted">未开始</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
             <td>0.50 h</td>
-            <td>0.00 h</td>
-            <td>0/1</td>
-            <td>0.0%</td>
-            <td>支持拉帘扫视原图/译文、一键复制译文、O_EXCL 另存译文新图与自动化单测</td>
+            <td>0.03 h</td>
+            <td>1/1</td>
+            <td>100.0%</td>
+            <td>PASS: bash ImageTranslation/Tests/run.sh（23 项断言 0 失败，工作台与 864x536 悬浮对照窗离屏布局通过）</td>
           </tr>
           <tr class="row-phase">
             <td>P3 阶段三：四入口壳层打通、独立安全审计与真机桌面端到端验收</td>
