@@ -368,6 +368,15 @@ private func testControllerSortingSelectionAndUI() async throws {
     expect(controller.filteredApps.first?.bundleID == "com.demo.small", "LRU sort must surface never-used app first")
     _ = smallURL
 
+    // Regression for live GUI E2E finding: filtering via `query` must immediately reconcile `selectedApp`
+    // so the right-hand detail/recycle button NEVER points to a filtered-out hidden application!
+    controller.selectedAppID = largeURL.standardizedFileURL.path
+    expect(controller.selectedApp?.bundleID == "com.demo.large", "Selected LargeSuite initially")
+    controller.query = "SmallApp"
+    expect(controller.filteredApps.count == 1 && controller.selectedApp?.bundleID == "com.demo.small",
+           "Filtering to SmallApp must immediately switch selectedApp away from hidden LargeSuite!")
+    controller.query = ""
+
     // Select LargeSuite and verify `selectAllExactResiduals()` NEVER selects `.needsManualReview`
     controller.selectedAppID = largeURL.standardizedFileURL.path
     try? await Task.sleep(nanoseconds: 100_000_000)

@@ -96,6 +96,10 @@ final class ClipboardPanelWindowController: NSObject, NSWindowDelegate {
     }
 
     private func handleKeyEvent(_ event: NSEvent) -> Bool {
+        // Yield Return, Arrows, and Esc to the active IME composition session (e.g. Chinese Pinyin marked text).
+        if let editor = window?.firstResponder as? NSTextView, editor.hasMarkedText() {
+            return false
+        }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         switch event.keyCode {
         case 53: // Esc

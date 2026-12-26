@@ -192,9 +192,12 @@ struct AppUninstallerView: View {
                             HStack(spacing: 6) {
                                 Text(app.name)
                                     .font(.system(size: 15, weight: .semibold))
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
                                 Text("v\(app.version)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                                    .fixedSize()
                             }
                             Text((app.url.path as NSString).abbreviatingWithTildeInPath)
                                 .font(.system(size: 11.5, design: .monospaced))

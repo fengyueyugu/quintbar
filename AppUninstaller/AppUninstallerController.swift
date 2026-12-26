@@ -7,9 +7,21 @@ final class AppUninstallerController: ObservableObject {
     @Published private(set) var apps: [InstalledAppRecord] = []
     @Published private(set) var isScanningApps: Bool = false
     @Published private(set) var sizedAppCount: Int = 0
-    @Published var query: String = ""
-    @Published var sortOrder: AppSortOrder = .sizeDescending
-    @Published var hideProtectedApps: Bool = true
+    @Published var query: String = "" {
+        didSet {
+            if oldValue != query { reconcileFilteredSelection() }
+        }
+    }
+    @Published var sortOrder: AppSortOrder = .sizeDescending {
+        didSet {
+            if oldValue != sortOrder { reconcileFilteredSelection() }
+        }
+    }
+    @Published var hideProtectedApps: Bool = true {
+        didSet {
+            if oldValue != hideProtectedApps { reconcileFilteredSelection() }
+        }
+    }
     @Published var selectedAppID: String? {
         didSet {
             if oldValue != selectedAppID {
@@ -80,10 +92,27 @@ final class AppUninstallerController: ObservableObject {
     }
 
     var selectedApp: InstalledAppRecord? {
-        if let selectedAppID, let found = apps.first(where: { $0.id == selectedAppID }) {
+        let visible = filteredApps
+        if let selectedAppID, let found = visible.first(where: { $0.id == selectedAppID }) {
             return found
         }
-        return filteredApps.first
+        return visible.first
+    }
+
+    private func reconcileFilteredSelection() {
+        let visible = filteredApps
+        guard !visible.isEmpty else {
+            if selectedAppID != nil {
+                selectedAppID = nil
+            } else {
+                residualScan = AppResidualScanResult(items: [], tccSkippedCount: 0)
+            }
+            return
+        }
+        if let current = selectedAppID, visible.contains(where: { $0.id == current }) {
+            return
+        }
+        selectedAppID = visible[0].id
     }
 
     var uninstallableCount: Int {

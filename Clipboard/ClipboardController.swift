@@ -421,8 +421,9 @@ final class ClipboardController: ObservableObject {
             previousFrontmostApp = nil
         }
         reloadFromStore()
+        category = .all
         query = ""
-        reconcileSelection()
+        selectedID = filteredItems.first?.id
         if panelController == nil {
             panelController = ClipboardPanelWindowController(controller: self)
         }
