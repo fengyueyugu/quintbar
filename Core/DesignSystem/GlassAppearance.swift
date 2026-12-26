@@ -175,6 +175,61 @@ private struct WorkbenchActionTreatment: ViewModifier {
     }
 }
 
+struct WorkbenchNeutralButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.controlSize) private var controlSize
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+
+    private var metrics: (fontSize: CGFloat, hPad: CGFloat, vPad: CGFloat, radius: CGFloat) {
+        switch controlSize {
+        case .mini:
+            return (11, 8, 3, 6)
+        case .small:
+            return (12, 10, 4, 7)
+        case .large:
+            return (13.5, 14, 7, 9)
+        case .regular:
+            return (13, 12, 5, 7.5)
+        default:
+            return (13, 12, 5, 7.5)
+        }
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let m = metrics
+        let shape = RoundedRectangle(cornerRadius: m.radius, style: .continuous)
+        let baseOpacity: Double = scheme == .dark ? 0.09 : 0.055
+        let hoverOpacity: Double = scheme == .dark ? 0.145 : 0.095
+        let pressOpacity: Double = scheme == .dark ? 0.19 : 0.13
+
+        configuration.label
+            .font(.system(size: m.fontSize, weight: .medium))
+            .foregroundStyle(Color.primary.opacity(isEnabled ? 0.90 : 0.36))
+            .padding(.horizontal, m.hPad)
+            .padding(.vertical, m.vPad)
+            .background {
+                shape.fill(
+                    Color.primary.opacity(
+                        !isEnabled ? (baseOpacity * 0.5)
+                            : (configuration.isPressed ? pressOpacity : (hovered ? hoverOpacity : baseOpacity))
+                    )
+                )
+            }
+            .overlay {
+                shape.strokeBorder(
+                    Color.primary.opacity(scheme == .dark ? (hovered ? 0.24 : 0.16) : (hovered ? 0.18 : 0.12)),
+                    lineWidth: 0.85
+                )
+            }
+            .contentShape(shape)
+            .onHover { hovered = $0 }
+            .scaleEffect(reduceMotion || !configuration.isPressed ? 1.0 : 0.985)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
 extension View {
     func workbenchGlassButton(prominent: Bool = false) -> some View {
         modifier(GlassButtonTreatment(prominent: prominent))
@@ -182,6 +237,10 @@ extension View {
 
     func workbenchActionButton(primary: Bool = false) -> some View {
         modifier(WorkbenchActionTreatment(primary: primary))
+    }
+
+    func workbenchSecondaryButton() -> some View {
+        buttonStyle(WorkbenchNeutralButtonStyle())
     }
 
     func workbenchSecondaryText() -> some View {

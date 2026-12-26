@@ -2,9 +2,9 @@
 
 All notable changes to QuintBar are documented in this file.
 
-## [0.2.62](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.62) - 2026-12-27
+## [0.2.63](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.63) - 2026-12-27
 
-- 精修三项新模块在 macOS Liquid Glass 下的主次按钮视觉层级与胶囊排版细节：次级操作统一采用中性玻璃态（`.workbenchActionButton`）以凸显单一主操作；锁定图片分屏模式、质量预设与排序胶囊单行不折行，消除像素分辨率千分位逗号，并扩展应用详情头部元数据可用宽度以避免日期截断。
+- 新增中性暗色/亮色自适应毛玻璃次级按钮样式（`WorkbenchNeutralButtonStyle`），消除深色模式下次级按钮受外层 `.tint` 或 `.labelColor` 影响产生的高亮纯白/橙色干扰，使每页主操作焦点更纯粹；同步锁定胶囊单行排版、去除像素尺寸千分位逗号并补齐应用详情头部完整日期展示。
 
 ## [0.2.61](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.61) - 2026-12-27
 

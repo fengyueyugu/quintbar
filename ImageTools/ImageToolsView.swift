@@ -92,7 +92,7 @@ struct ImageToolsView: View {
             Button("添加图片或文件夹…") {
                 controller.openFilePicker()
             }
-            .workbenchActionButton()
+            .workbenchSecondaryButton()
             .disabled(controller.isRunningBatch)
 
             if controller.isRunningBatch {
@@ -114,14 +114,14 @@ struct ImageToolsView: View {
                 Button("在 Finder 中显示成品") {
                     controller.revealOutputsInFinder()
                 }
-                .workbenchActionButton()
+                .workbenchSecondaryButton()
             }
 
             if !controller.items.isEmpty && !controller.isRunningBatch {
                 Button("清空队列") {
                     controller.clearAll()
                 }
-                .workbenchActionButton()
+                .workbenchSecondaryButton()
             }
         } footer: {
             heroFooter
@@ -602,13 +602,13 @@ struct ImageToolsView: View {
                             controller.options.destination = .sameDirectoryCopy
                         }
                         .controlSize(.small)
-                        .workbenchActionButton()
+                        .workbenchSecondaryButton()
                     }
                     Button("指定文件夹…") {
                         controller.chooseOutputDirectory()
                     }
                     .controlSize(.small)
-                    .workbenchActionButton()
+                    .workbenchSecondaryButton()
                 }
             }
             SettingsDivider()

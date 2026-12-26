@@ -74,7 +74,7 @@ struct AppUninstallerView: View {
                 Button("取消扫描") {
                     controller.cancelScan()
                 }
-                .workbenchActionButton()
+                .workbenchSecondaryButton()
             } else {
                 Button(controller.apps.isEmpty ? "开始扫描" : "重新扫描") {
                     controller.startScan()
@@ -86,7 +86,7 @@ struct AppUninstallerView: View {
             Button("打开废纸篓…") {
                 controller.openSystemTrash()
             }
-            .workbenchActionButton()
+            .workbenchSecondaryButton()
         } footer: {
             heroFooter
         }
@@ -356,7 +356,7 @@ struct AppUninstallerView: View {
                         Label("Finder", systemImage: "folder")
                     }
                     .controlSize(.small)
-                    .workbenchActionButton()
+                    .workbenchSecondaryButton()
                     .help("在 Finder 中定位应用包")
                 }
 
@@ -407,14 +407,14 @@ struct AppUninstallerView: View {
                         controller.selectAllExactResiduals()
                     }
                     .controlSize(.mini)
-                    .workbenchActionButton()
+                    .workbenchSecondaryButton()
                 }
                 if controller.selectedResidualCount > 0 {
                     Button("清空勾选") {
                         controller.deselectAllResiduals()
                     }
                     .controlSize(.mini)
-                    .workbenchActionButton()
+                    .workbenchSecondaryButton()
                 }
             }
 
