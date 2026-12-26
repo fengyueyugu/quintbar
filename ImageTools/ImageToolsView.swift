@@ -1,53 +1,111 @@
 import AppKit
+import CoreGraphics
+import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum PreviewComparisonMode: String, CaseIterable, Identifiable {
+    case split
+    case output
+    case original
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .split: return "分屏对比"
+        case .output: return "输出效果"
+        case .original: return "原图"
+        }
+    }
+}
+
+@MainActor
+private enum ImageQueueThumbnailCache {
+    private static let cache: NSCache<NSURL, NSImage> = {
+        let c = NSCache<NSURL, NSImage>()
+        c.countLimit = 240
+        return c
+    }()
+
+    static func cached(for url: URL) -> NSImage? {
+        cache.object(forKey: url as NSURL)
+    }
+
+    static func load(for url: URL, maxPixelSize: Int = 88) async -> NSImage? {
+        if let hit = cached(for: url) {
+            return hit
+        }
+        let cgImage: CGImage? = await Task.detached(priority: .utility) {
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            let opts: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+        }.value
+        guard let cgImage else { return nil }
+        let image = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+        cache.setObject(image, forKey: url as NSURL)
+        return image
+    }
+}
+
 struct ImageToolsView: View {
     @ObservedObject var controller: ImageToolsController
-    @State private var showingOriginalInPreview = false
+    @State private var previewMode: PreviewComparisonMode = .split
+    @State private var splitRatio: CGFloat = 0.5
     @State private var isDropTargeted = false
+    @State private var loadedOriginalURL: URL?
+    @State private var loadedOriginalImage: NSImage?
 
-    private let tint = FeatureTint.capture
+    @Environment(\.colorScheme) private var scheme
+
+    private var accent: Color { WorkbenchColors.accent(for: scheme) }
+    private var controlTint: Color { WorkbenchColors.controlTint(for: scheme) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             heroSection
-            SettingsNotice(
-                text: "纯本机 ImageIO 离线处理，图片与元数据绝不上传网络；默认剥离 GPS 拍摄定位标签并输出独立副本，原图字节 100% 不变。",
-                tone: tint,
-                symbol: "photo.badge.checkmark"
-            )
             workspaceGrid
             optionsCard
         }
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleFileDrop(providers)
         }
+        .task(id: controller.selectedItem?.sourceURL) {
+            await loadSelectedOriginalPreview()
+        }
     }
+
+    // MARK: - Hero
 
     private var heroSection: some View {
         SettingsHero(
             symbol: "photo.on.rectangle.angled",
-            tint: tint,
+            tint: accent,
             title: "图片压缩与格式转换",
-            caption: "批量压缩体积或按当前 macOS 原生编解码能力转换格式，实时预估输出大小与画质变化。"
+            caption: "纯本机 ImageIO 离线编解码，默认剥离 GPS 拍摄定位并输出独立副本（原图字节 100% 不变），实时对比输出体积与画质。"
         ) {
             Button("添加图片或文件夹…") {
                 controller.openFilePicker()
             }
+            .workbenchGlassButton()
             .disabled(controller.isRunningBatch)
 
             if controller.isRunningBatch {
                 Button("取消处理", role: .destructive) {
                     controller.cancelBatch()
                 }
-                .buttonStyle(.borderedProminent)
+                .workbenchGlassButton(prominent: true)
             } else {
                 Button("开始批量输出副本") {
                     controller.startBatch()
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(tint)
+                .workbenchGlassButton(prominent: true)
+                .tint(controlTint)
                 .disabled(controller.items.isEmpty)
             }
 
@@ -55,77 +113,152 @@ struct ImageToolsView: View {
                 Button("在 Finder 中显示成品") {
                     controller.revealOutputsInFinder()
                 }
+                .workbenchGlassButton()
             }
 
             if !controller.items.isEmpty && !controller.isRunningBatch {
                 Button("清空队列") {
                     controller.clearAll()
                 }
+                .workbenchGlassButton()
             }
         } footer: {
-            HStack(spacing: 8) {
-                if controller.isRunningBatch {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("已完成 \(controller.completedCount) / \(max(1, controller.batchTotalCount))")
-                        .font(.callout.monospacedDigit())
-                } else {
-                    Text("队列共 \(controller.items.count) 张图片")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+            heroFooter
+        }
+    }
+
+    @ViewBuilder
+    private var heroFooter: some View {
+        if controller.isRunningBatch {
+            let total = max(1, controller.batchTotalCount)
+            let progress = min(1.0, Double(controller.completedCount) / Double(total))
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("正在批量编码 \(controller.completedCount) / \(total)")
+                        .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                    Spacer()
+                    if let summary = controller.statusSummary, !summary.isEmpty {
+                        Text(summary)
+                            .font(.caption)
+                            .workbenchSecondaryText()
+                            .lineLimit(1)
+                    }
                 }
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.primary.opacity(scheme == .dark ? 0.10 : 0.07))
+                        Capsule()
+                            .fill(accent)
+                            .frame(width: max(6, geo.size.width * progress))
+                    }
+                }
+                .frame(height: 4)
+            }
+        } else {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(controller.items.isEmpty ? Color.secondary.opacity(0.6) : WorkbenchColors.success(for: scheme))
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                Text(controller.items.isEmpty ? "就绪 · 支持拖入单张、多张或整个图片文件夹" : "队列共 \(controller.items.count) 张图片")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .workbenchSecondaryText()
                 Spacer()
                 if let summary = controller.statusSummary, !summary.isEmpty {
                     Text(summary)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .workbenchTertiaryText()
                         .lineLimit(1)
                 }
             }
         }
     }
 
+    // MARK: - Workspace Grid (Dropzone vs Queue + Split Comparator)
+
     @ViewBuilder
     private var workspaceGrid: some View {
         if controller.items.isEmpty {
-            SettingsCard {
-                QuintBarEmptyStateView(
-                    isDropTargeted ? "松开以加入图片队列" : "拖入图片或文件夹开始处理",
-                    systemImage: "photo.badge.plus",
-                    description: "也可在 Finder 中右键选中图片点击「压缩与转换图片…」，或通过快捷工具（⇧⌘K）进入。"
-                ) {
-                    Button("选择图片…") {
-                        controller.openFilePicker()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(tint)
-                }
-                .frame(minHeight: 210)
-            }
-            .overlay {
-                if isDropTargeted {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(tint, lineWidth: 2)
-                }
-            }
+            emptyDropzoneCard
         } else {
             HStack(alignment: .top, spacing: 14) {
                 queueListCard
-                    .frame(minWidth: 340, maxWidth: 400)
+                    .frame(minWidth: 332, maxWidth: 376)
                 previewComparisonCard
                     .frame(maxWidth: .infinity)
             }
         }
     }
 
+    private var emptyDropzoneCard: some View {
+        let dashShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return SettingsCard {
+            VStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(accent.opacity(scheme == .dark ? 0.16 : 0.10))
+                        .frame(width: 52, height: 52)
+                    Image(systemName: isDropTargeted ? "arrow.down.doc.fill" : "photo.badge.plus")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(accent)
+                }
+
+                VStack(spacing: 4) {
+                    Text(isDropTargeted ? "松开以加入待处理图片队列" : "拖入图片或文件夹开始处理")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text("也可在 Finder 右键选中图片点击「压缩与转换图片…」，或通过快捷工具（⇧⌘K）直达。")
+                        .font(.system(size: 12.5))
+                        .workbenchSecondaryText()
+                        .multilineTextAlignment(.center)
+                }
+
+                HStack(spacing: 6) {
+                    ForEach(controller.availableFormats.filter { $0 != .keepOriginal }) { fmt in
+                        Text(fmt.shortLabel)
+                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                            .workbenchTertiaryText()
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.primary.opacity(0.05), in: Capsule())
+                    }
+                }
+
+                Button("选择图片或文件夹…") {
+                    controller.openFilePicker()
+                }
+                .workbenchGlassButton(prominent: true)
+                .tint(controlTint)
+                .padding(.top, 2)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 26)
+            .padding(.horizontal, 20)
+            .background(
+                dashShape.fill(isDropTargeted ? accent.opacity(scheme == .dark ? 0.10 : 0.06) : Color.primary.opacity(0.015))
+            )
+            .overlay {
+                dashShape.strokeBorder(
+                    isDropTargeted ? accent : Color.primary.opacity(scheme == .dark ? 0.16 : 0.12),
+                    style: StrokeStyle(lineWidth: isDropTargeted ? 1.75 : 1, dash: [6, 5])
+                )
+            }
+            .padding(12)
+        }
+    }
+
     private var queueListCard: some View {
-        SettingsCard(title: "待处理图片队列（\(controller.items.count)）", caption: "点选任意图片可在右侧实时预览输出体积与画质。") {
+        SettingsCard(
+            title: "待处理队列（\(controller.items.count)）",
+            caption: "点选任意图片即可在右侧拖动拉帘对比画质与体积。"
+        ) {
             ScrollView {
                 LazyVStack(spacing: 4) {
                     ForEach(controller.items) { item in
                         ImageQueueRow(
                             item: item,
                             isSelected: controller.selectedItem?.id == item.id,
+                            accent: accent,
                             onSelect: { controller.selectedItemID = item.id },
                             onReveal: { controller.revealItemInFinder(item) },
                             onRemove: { controller.removeItem(id: item.id) },
@@ -136,61 +269,75 @@ struct ImageToolsView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
             }
-            .frame(minHeight: 260, maxHeight: 320)
+            .frame(height: 292)
         }
     }
 
     private var previewComparisonCard: some View {
         SettingsCard(
-            title: "单张效果与预计体积预览",
+            title: "画质与预计体积对比",
             caption: controller.selectedItem?.fileName ?? "未选择图片"
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 if let item = controller.selectedItem {
-                    HStack {
-                        Picker("预览画面", selection: $showingOriginalInPreview) {
-                            Text("输出预览").tag(false)
-                            Text("原图对照").tag(true)
+                    HStack(spacing: 8) {
+                        HStack(spacing: 4) {
+                            ForEach(PreviewComparisonMode.allCases) { mode in
+                                pillChoice(
+                                    label: mode.title,
+                                    selected: previewMode == mode
+                                ) {
+                                    previewMode = mode
+                                }
+                            }
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 180)
 
-                        Spacer()
+                        Spacer(minLength: 6)
+
                         if controller.isEstimating {
-                            ProgressView().controlSize(.small)
-                            Text("计算中…").font(.caption).foregroundStyle(.secondary)
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.small)
+                                Text("编码预估中…")
+                                    .font(.caption)
+                                    .workbenchSecondaryText()
+                            }
                         } else if let est = controller.currentEstimate {
                             estimateBadge(est)
                         }
                     }
 
-                    previewCanvas(for: item)
-                        .frame(height: 200)
+                    splitComparisonStage(for: item)
+                        .frame(height: 214)
                         .frame(maxWidth: .infinity)
-                        .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                     if let err = controller.estimateError {
-                        SettingsNotice(text: err, tone: .orange, symbol: "exclamationmark.triangle.fill")
+                        SettingsNotice(text: err, tone: WorkbenchColors.attention(for: scheme), symbol: "exclamationmark.triangle.fill")
                     } else if let est = controller.currentEstimate {
-                        HStack(spacing: 10) {
-                            Text("尺寸：\(est.sourceWidth)×\(est.sourceHeight) → \(est.outputWidth)×\(est.outputHeight)")
+                        HStack(spacing: 12) {
+                            Label(
+                                "\(est.sourceWidth)×\(est.sourceHeight) → \(est.outputWidth)×\(est.outputHeight)",
+                                systemImage: "aspectratio"
+                            )
                             if est.hadGPSStripped {
-                                Label("已剥离 GPS", systemImage: "location.slash.fill")
-                                    .foregroundStyle(.green)
+                                Label("已剥离定位", systemImage: "location.slash.fill")
+                                    .foregroundStyle(WorkbenchColors.success(for: scheme))
                             }
                             if est.hadAlphaFlattened {
-                                Label("透明通道已合成底色", systemImage: "square.stack.3d.up")
-                                    .foregroundStyle(.secondary)
+                                Label("透明合成底色", systemImage: "square.stack.3d.up")
+                            }
+                            Spacer()
+                            if previewMode == .split {
+                                Text("左右拖动分割线对比")
+                                    .workbenchTertiaryText()
                             }
                         }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11.5).monospacedDigit())
+                        .workbenchSecondaryText()
 
                         if est.sizeIncreased {
                             SettingsNotice(
-                                text: "当前参数预计输出体积不会变小（原图可能已高度压缩或转为了无损格式）；调低质量或限制最长边可进一步减小体积。",
-                                tone: .orange,
+                                text: "当前参数预计输出体积不会减小（原图已高度压缩或转为了无损格式）；调低质量或限制最长边可进一步缩减体积。",
+                                tone: WorkbenchColors.attention(for: scheme),
                                 symbol: "arrow.up.right.circle"
                             )
                         }
@@ -198,7 +345,8 @@ struct ImageToolsView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.top, 6)
+            .padding(.bottom, 10)
         }
     }
 
@@ -208,157 +356,312 @@ struct ImageToolsView: View {
         let outText = ByteCountFormatter.string(fromByteCount: Int64(est.estimatedBytes), countStyle: .file)
         let pct = est.savingsPercentage
         let deltaText = pct >= 0
-            ? String(format: "预计省 %.1f%%", pct)
+            ? String(format: "省 %.1f%%", pct)
             : String(format: "+%.1f%%", abs(pct))
-        Text("\(srcText) → \(outText)（\(deltaText)）")
-            .font(.caption.weight(.semibold).monospacedDigit())
-            .foregroundStyle(est.sizeIncreased ? .orange : .green)
-    }
+        let tone = est.sizeIncreased ? WorkbenchColors.attention(for: scheme) : WorkbenchColors.success(for: scheme)
 
-    @ViewBuilder
-    private func previewCanvas(for item: ImageBatchItem) -> some View {
-        let imageToDisplay: NSImage? = {
-            if showingOriginalInPreview {
-                return NSImage(contentsOf: item.sourceURL)
-            }
-            if let data = controller.currentEstimate?.previewData, let img = NSImage(data: data) {
-                return img
-            }
-            return NSImage(contentsOf: item.sourceURL)
-        }()
-
-        if let nsImage = imageToDisplay {
-            Image(nsImage: nsImage)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .padding(8)
-        } else {
-            Text("无法渲染图像预览")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        HStack(spacing: 6) {
+            Text("\(srcText) → \(outText)")
+                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                .workbenchSecondaryText()
+            Text(deltaText)
+                .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundStyle(tone)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(tone.opacity(scheme == .dark ? 0.18 : 0.12), in: Capsule())
         }
     }
 
-    private var optionsCard: some View {
-        SettingsCard(
-            title: "压缩与格式转换参数",
-            caption: "格式列表根据当前 macOS ImageIO 实际支持的图像编码器动态生成。"
-        ) {
-            SettingsRow(title: "目标格式", symbol: "doc.badge.gearshape") {
-                Picker("目标格式", selection: $controller.options.outputFormat) {
-                    ForEach(controller.availableFormats) { fmt in
-                        Text(fmt.title).tag(fmt)
+    @ViewBuilder
+    private func splitComparisonStage(for item: ImageBatchItem) -> some View {
+        let stageShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let originalImage: NSImage? = (loadedOriginalURL == item.sourceURL ? loadedOriginalImage : nil)
+            ?? NSImage(contentsOf: item.sourceURL)
+        let outputImage: NSImage? = {
+            if let data = controller.currentEstimate?.previewData, let decoded = NSImage(data: data) {
+                return decoded
+            }
+            return originalImage
+        }()
+
+        GeometryReader { geo in
+            let width = max(1, geo.size.width)
+            let height = max(1, geo.size.height)
+            let clampedRatio = min(max(splitRatio, 0.06), 0.94)
+            let splitX = width * clampedRatio
+
+            ZStack {
+                stageShape
+                    .fill(scheme == .dark ? Color.black.opacity(0.30) : Color.black.opacity(0.055))
+
+                if let originalImage, let outputImage {
+                    switch previewMode {
+                    case .output:
+                        stageImage(outputImage, width: width, height: height)
+                        stageCornerBadge("输出预览", alignment: .topTrailing)
+
+                    case .original:
+                        stageImage(originalImage, width: width, height: height)
+                        stageCornerBadge("原图", alignment: .topLeading)
+
+                    case .split:
+                        stageImage(outputImage, width: width, height: height)
+
+                        stageImage(originalImage, width: width, height: height)
+                            .mask(alignment: .leading) {
+                                Rectangle()
+                                    .frame(width: splitX, height: height)
+                            }
+
+                        stageCornerBadge("原图", alignment: .topLeading)
+                        stageCornerBadge("输出预览", alignment: .topTrailing)
+
+                        // Optical Curtain Divider & Handle
+                        ZStack {
+                            Rectangle()
+                                .fill(Color.white.opacity(0.92))
+                                .frame(width: 1.5, height: height)
+                                .shadow(color: .black.opacity(0.35), radius: 2, x: 0, y: 0)
+
+                            Circle()
+                                .fill(Color(nsColor: .windowBackgroundColor).opacity(0.92))
+                                .frame(width: 26, height: 26)
+                                .overlay {
+                                    Circle().strokeBorder(.white.opacity(0.75), lineWidth: 1)
+                                }
+                                .overlay {
+                                    Image(systemName: "arrow.left.and.right")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(accent)
+                                }
+                                .shadow(color: .black.opacity(0.24), radius: 4, y: 1.5)
+                        }
+                        .position(x: splitX, y: height / 2)
+                    }
+                } else {
+                    VStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.system(size: 18))
+                            .workbenchTertiaryText()
+                        Text("无法解码此文件的图像预览")
+                            .font(.caption)
+                            .workbenchSecondaryText()
                     }
                 }
-                .labelsHidden()
-                .frame(width: 170)
+            }
+            .clipShape(stageShape)
+            .overlay {
+                stageShape
+                    .strokeBorder(.primary.opacity(scheme == .dark ? 0.14 : 0.10), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(stageShape)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard previewMode == .split else { return }
+                        let next = value.location.x / width
+                        splitRatio = min(max(next, 0.06), 0.94)
+                    }
+            )
+        }
+    }
+
+    private func stageImage(_ image: NSImage, width: CGFloat, height: CGFloat) -> some View {
+        Image(nsImage: image)
+            .resizable()
+            .aspectRatio(contentMode: .fit)
+            .padding(10)
+            .frame(width: width, height: height)
+    }
+
+    private func stageCornerBadge(_ title: String, alignment: Alignment) -> some View {
+        Text(title)
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.92))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(.black.opacity(0.48), in: Capsule())
+            .padding(9)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+            .allowsHitTesting(false)
+    }
+
+    private func loadSelectedOriginalPreview() async {
+        guard let url = controller.selectedItem?.sourceURL else {
+            loadedOriginalURL = nil
+            loadedOriginalImage = nil
+            return
+        }
+        if loadedOriginalURL == url, loadedOriginalImage != nil { return }
+        let cg: CGImage? = await Task.detached(priority: .userInitiated) {
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            let opts: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1200
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+        }.value
+        guard !Task.isCancelled, controller.selectedItem?.sourceURL == url else { return }
+        if let cg {
+            loadedOriginalImage = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+            loadedOriginalURL = url
+        } else {
+            loadedOriginalImage = nil
+            loadedOriginalURL = url
+        }
+    }
+
+    // MARK: - Parameter Console
+
+    private var optionsCard: some View {
+        SettingsCard(
+            title: "编码格式与输出参数",
+            caption: "格式矩阵按当前 macOS ImageIO 实际可用编码器动态生成。"
+        ) {
+            SettingsRow(title: "目标格式", symbol: "doc.badge.gearshape") {
+                HStack(spacing: 5) {
+                    ForEach(controller.availableFormats) { fmt in
+                        pillChoice(
+                            label: fmt == .keepOriginal ? "保持原格式" : fmt.shortLabel,
+                            selected: controller.options.outputFormat == fmt
+                        ) {
+                            controller.options.outputFormat = fmt
+                        }
+                    }
+                }
             }
             SettingsDivider()
             SettingsRow(
-                title: "压缩质量（\(Int((controller.options.clampedQuality * 100).rounded()))%）",
+                title: "压缩质量 · \(Int((controller.options.clampedQuality * 100).rounded()))%",
                 caption: controller.supportsQualitySliderForCurrentSelection
-                    ? "适用于 JPEG / HEIC / WebP 等有损编码格式，推荐 75%–85%。"
-                    : "当前目标为无损格式（如 PNG / TIFF），质量滑杆不适用。",
+                    ? "适用于 JPEG / HEIC / WebP 等有损编码，均衡档（82%）兼顾肉眼无损与高压缩率。"
+                    : "当前目标为无损格式（如 PNG / TIFF），不适用有损质量系数。",
                 symbol: "slider.horizontal.3"
             ) {
-                Slider(value: $controller.options.quality, in: 0.15...1.00, step: 0.05)
-                    .frame(width: 200)
-                    .disabled(!controller.supportsQualitySliderForCurrentSelection)
-            }
-            SettingsDivider()
-            SettingsRow(title: "限制最长边像素", caption: "仅缩小大图，绝不放大小图。", symbol: "arrow.down.right.and.arrow.up.left") {
-                Picker("限制最长边像素", selection: Binding<Int>(
-                    get: { controller.options.maxLongEdge ?? 0 },
-                    set: { controller.options.maxLongEdge = ($0 == 0 ? nil : $0) }
-                )) {
-                    Text("保持原始像素尺寸").tag(0)
-                    Text("最长边 ≤ 3840 px (4K)").tag(3840)
-                    Text("最长边 ≤ 2560 px (2K)").tag(2560)
-                    Text("最长边 ≤ 1920 px (1080p)").tag(1920)
-                    Text("最长边 ≤ 1280 px").tag(1280)
+                HStack(spacing: 10) {
+                    HStack(spacing: 4) {
+                        qualityPresetPill(label: "精简 65%", target: 0.65)
+                        qualityPresetPill(label: "均衡 82%", target: 0.82)
+                        qualityPresetPill(label: "高画质 92%", target: 0.92)
+                    }
+                    Slider(value: $controller.options.quality, in: 0.15...1.00, step: 0.01)
+                        .frame(width: 136)
                 }
-                .labelsHidden()
-                .frame(width: 190)
+                .disabled(!controller.supportsQualitySliderForCurrentSelection)
+                .opacity(controller.supportsQualitySliderForCurrentSelection ? 1.0 : 0.45)
             }
             SettingsDivider()
             SettingsRow(
-                title: "透明图片转不透明格式时的底色",
-                caption: "当带透明通道的图片（如 PNG）转为 JPEG 时填充的背景颜色。",
-                symbol: "paintbrush"
+                title: "限制最长边像素",
+                caption: "仅按比例缩小超大图，绝不放大原图。",
+                symbol: "arrow.down.right.and.arrow.up.left"
             ) {
-                Picker("填充底色", selection: Binding<Bool>(
-                    get: { controller.options.matteColor == .white },
-                    set: { controller.options.matteColor = $0 ? .white : .black }
-                )) {
-                    Text("纯白背景").tag(true)
-                    Text("纯黑背景").tag(false)
+                let currentEdge = controller.options.maxLongEdge ?? 0
+                HStack(spacing: 5) {
+                    ForEach(
+                        [(0, "原尺寸"), (3840, "4K"), (2560, "2K"), (1920, "1080p"), (1280, "1280px")],
+                        id: \.0
+                    ) { edge, label in
+                        pillChoice(label: label, selected: currentEdge == edge) {
+                            controller.options.maxLongEdge = (edge == 0 ? nil : edge)
+                        }
+                    }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 170)
             }
             SettingsDivider()
             SettingsRow(
-                title: "默认移除 GPS 拍摄位置信息",
-                caption: "保护照片地理位置隐私，保留色彩配置与正常方向。",
-                symbol: "location.slash"
-            ) {
-                Toggle("默认移除 GPS 拍摄位置信息", isOn: $controller.options.stripGPS)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .disabled(controller.options.stripAllMetadata)
-            }
-            SettingsDivider()
-            SettingsRow(
-                title: "移除全部拍摄元数据（EXIF / TIFF / IPTC）",
-                caption: "仅保留像素与色彩空间，进一步减小小图体积。",
-                symbol: "sparkles"
-            ) {
-                Toggle("移除全部拍摄元数据", isOn: $controller.options.stripAllMetadata)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-            }
-            SettingsDivider()
-            SettingsRow(
-                title: "多帧动图（GIF / APNG）允许提取首帧输出",
-                caption: "默认关闭以防误将动图压成静态图。",
-                symbol: "square.stack"
-            ) {
-                Toggle("多帧动图允许提取首帧输出", isOn: $controller.options.allowAnimatedFirstFrameFallback)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-            }
-            SettingsDivider()
-            SettingsRow(
-                title: "输出副本保存位置",
+                title: "透明合成底色与输出位置",
                 caption: destinationCaption,
                 symbol: "folder"
             ) {
                 HStack(spacing: 8) {
+                    HStack(spacing: 4) {
+                        pillChoice(label: "白底", selected: controller.options.matteColor == .white) {
+                            controller.options.matteColor = .white
+                        }
+                        pillChoice(label: "黑底", selected: controller.options.matteColor == .black) {
+                            controller.options.matteColor = .black
+                        }
+                    }
+
+                    Divider().frame(height: 16)
+
                     if case .customDirectory = controller.options.destination {
-                        Button("恢复原图同目录") {
+                        Button("恢复同目录") {
                             controller.options.destination = .sameDirectoryCopy
                         }
                         .controlSize(.small)
+                        .workbenchGlassButton()
                     }
                     Button("指定文件夹…") {
                         controller.chooseOutputDirectory()
                     }
                     .controlSize(.small)
+                    .workbenchGlassButton()
                 }
             }
+            SettingsDivider()
+            SettingsRow(
+                title: "拍摄隐私与动图保护",
+                caption: "默认剥离 GPS 经纬度与 IPTC 城市国家标签；多帧 GIF / APNG 默认拒绝压成静态图。",
+                symbol: "location.slash"
+            ) {
+                HStack(spacing: 14) {
+                    Toggle("剥离定位", isOn: $controller.options.stripGPS)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .disabled(controller.options.stripAllMetadata)
+
+                    Toggle("清空全部元数据", isOn: $controller.options.stripAllMetadata)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+
+                    Toggle("动图提首帧", isOn: $controller.options.allowAnimatedFirstFrameFallback)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
+                .font(.system(size: 12))
+            }
         }
+    }
+
+    private func qualityPresetPill(label: String, target: Double) -> some View {
+        let isMatch = abs(controller.options.clampedQuality - target) < 0.015
+        return pillChoice(label: label, selected: isMatch) {
+            controller.options.quality = target
+        }
+    }
+
+    private func pillChoice(label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 11.5, weight: selected ? .semibold : .medium, design: .rounded).monospacedDigit())
+                .foregroundStyle(selected ? accent : .primary.opacity(0.78))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule()
+                        .fill(selected ? accent.opacity(scheme == .dark ? 0.18 : 0.11) : Color.primary.opacity(0.045))
+                )
+                .overlay {
+                    if selected {
+                        Capsule().strokeBorder(accent.opacity(0.34), lineWidth: 1)
+                    }
+                }
+        }
+        .buttonStyle(WorkbenchPress())
     }
 
     private var destinationCaption: String {
         switch controller.options.destination {
         case .sameDirectoryCopy:
-            return "与原图同目录生成不冲突的新文件（绝不覆盖原文件）"
+            return "透明图转 JPEG 时填充所选底色 · 输出至原图同目录独立副本（绝不覆盖原文件）"
         case .customDirectory(let path):
-            return "统一输出到：\(path)"
+            let short = (path as NSString).abbreviatingWithTildeInPath
+            return "统一输出至：\(short)"
         }
     }
 
@@ -389,88 +692,165 @@ struct ImageToolsView: View {
 private struct ImageQueueRow: View {
     let item: ImageBatchItem
     let isSelected: Bool
+    let accent: Color
     let onSelect: () -> Void
     let onReveal: () -> Void
     let onRemove: () -> Void
     let isBusy: Bool
 
-    var body: some View {
-        HStack(spacing: 8) {
-            statusIcon
-                .frame(width: 18)
+    @State private var thumbnail: NSImage?
+    @State private var hovered = false
+    @Environment(\.colorScheme) private var scheme
 
-            VStack(alignment: .leading, spacing: 2) {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        HStack(spacing: 10) {
+            thumbnailPlinth
+
+            VStack(alignment: .leading, spacing: 2.5) {
                 Text(item.fileName)
-                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? .white : .primary)
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+
                 Text(subtitleText)
-                    .font(.system(size: 11))
-                    .foregroundStyle(isSelected ? .white.opacity(0.85) : subtitleColor)
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(subtitleColor)
                     .lineLimit(1)
             }
 
             Spacer(minLength: 4)
 
+            trailingStatusOrDelta
+
             Button(action: onReveal) {
                 Image(systemName: "magnifyingglass.circle")
-                    .foregroundStyle(isSelected ? .white : .secondary)
+                    .font(.system(size: 13))
+                    .workbenchSecondaryText()
             }
             .buttonStyle(.plain)
+            .opacity(hovered || isSelected ? 1.0 : 0.65)
             .help("在 Finder 中定位")
 
             if !isBusy {
                 Button(action: onRemove) {
-                    Image(systemName: "xmark.circle")
-                        .foregroundStyle(isSelected ? .white.opacity(0.9) : .secondary)
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .workbenchTertiaryText()
                 }
                 .buttonStyle(.plain)
+                .opacity(hovered || isSelected ? 1.0 : 0.55)
                 .help("从队列移除")
             }
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isSelected ? FeatureTint.capture : Color.clear)
-        )
-        .contentShape(Rectangle())
+        .background {
+            if isSelected {
+                shape.fill(accent.opacity(scheme == .dark ? 0.18 : 0.11))
+            } else if hovered {
+                shape.fill(Color.primary.opacity(scheme == .dark ? 0.05 : 0.035))
+            }
+        }
+        .overlay {
+            if isSelected {
+                shape.strokeBorder(accent.opacity(scheme == .dark ? 0.36 : 0.28), lineWidth: 1)
+            }
+        }
+        .contentShape(shape)
+        .onHover { hovered = $0 }
         .onTapGesture(perform: onSelect)
+        .task(id: item.sourceURL) {
+            thumbnail = await ImageQueueThumbnailCache.load(for: item.sourceURL)
+        }
     }
 
     @ViewBuilder
-    private var statusIcon: some View {
+    private var thumbnailPlinth: some View {
+        let thumbShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        ZStack(alignment: .bottomTrailing) {
+            if let thumbnail {
+                Image(nsImage: thumbnail)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 36, height: 36)
+                    .clipShape(thumbShape)
+                    .overlay {
+                        thumbShape.strokeBorder(.primary.opacity(0.14), lineWidth: 0.75)
+                    }
+            } else {
+                ZStack {
+                    thumbShape.fill(Color.primary.opacity(0.06))
+                    Image(systemName: isFailed ? "exclamationmark.triangle" : "photo")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(isFailed ? .red : .secondary)
+                }
+                .frame(width: 36, height: 36)
+            }
+
+            statusOverlayDot
+        }
+    }
+
+    private var isFailed: Bool {
+        if case .failed = item.state { return true }
+        return false
+    }
+
+    @ViewBuilder
+    private var statusOverlayDot: some View {
         switch item.state {
         case .pending:
-            Image(systemName: "photo")
-                .foregroundStyle(isSelected ? .white : .secondary)
+            EmptyView()
         case .processing:
-            ProgressView().controlSize(.mini)
+            ProgressView()
+                .controlSize(.mini)
+                .padding(2)
+                .background(.ultraThinMaterial, in: Circle())
         case .succeeded(let res):
             Image(systemName: res.sizeIncreasedWarning ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
-                .foregroundStyle(isSelected ? .white : (res.sizeIncreasedWarning ? .orange : .green))
+                .font(.system(size: 11))
+                .foregroundStyle(res.sizeIncreasedWarning ? WorkbenchColors.attention(for: scheme) : WorkbenchColors.success(for: scheme))
+                .background(Circle().fill(Color(nsColor: .windowBackgroundColor)).padding(1.5))
+                .offset(x: 2, y: 2)
         case .failed:
-            Image(systemName: "xmark.octagon.fill")
-                .foregroundStyle(isSelected ? .white : .red)
+            Image(systemName: "xmark.circle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.red)
+                .background(Circle().fill(Color(nsColor: .windowBackgroundColor)).padding(1.5))
+                .offset(x: 2, y: 2)
         case .cancelled:
-            Image(systemName: "slash.circle")
-                .foregroundStyle(isSelected ? .white : .secondary)
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var trailingStatusOrDelta: some View {
+        if case .succeeded(let res) = item.state {
+            let pct = res.savingsPercentage
+            let label = pct >= 0 ? String(format: "-%.0f%%", pct) : String(format: "+%.0f%%", abs(pct))
+            let tone = res.sizeIncreasedWarning ? WorkbenchColors.attention(for: scheme) : WorkbenchColors.success(for: scheme)
+            Text(label)
+                .font(.system(size: 10.5, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundStyle(tone)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(tone.opacity(scheme == .dark ? 0.16 : 0.11), in: Capsule())
         }
     }
 
     private var subtitleText: String {
         let src = ByteCountFormatter.string(fromByteCount: Int64(item.sourceBytes), countStyle: .file)
+        let ext = item.sourceURL.pathExtension.uppercased()
         switch item.state {
         case .pending:
-            return "原大小 \(src) · 待处理"
+            return ext.isEmpty ? src : "\(ext) · \(src)"
         case .processing:
             return "正在编码…"
         case .succeeded(let res):
             let out = ByteCountFormatter.string(fromByteCount: Int64(res.outputBytes), countStyle: .file)
-            let pct = res.savingsPercentage
-            let tag = pct >= 0 ? String(format: "省 %.1f%%", pct) : String(format: "+%.1f%%", abs(pct))
-            return "\(src) → \(out)（\(tag)）"
+            return "\(src) → \(out)"
         case .failed(let reason):
             return reason
         case .cancelled:
@@ -480,9 +860,12 @@ private struct ImageQueueRow: View {
 
     private var subtitleColor: Color {
         switch item.state {
-        case .failed: return .red
-        case .succeeded(let res): return res.sizeIncreasedWarning ? .orange : .secondary
-        default: return .secondary
+        case .failed:
+            return .red
+        case .succeeded(let res) where res.sizeIncreasedWarning:
+            return WorkbenchColors.attention(for: scheme)
+        default:
+            return WorkbenchColors.secondaryText(for: scheme)
         }
     }
 }

@@ -290,6 +290,17 @@ final class ClipboardController: ObservableObject {
     }
 
     @discardableResult
+    func activateVisibleIndex(_ zeroBasedIndex: Int, plainTextOnly: Bool = false) -> ClipboardActivateOutcome {
+        let visible = filteredItems
+        guard visible.indices.contains(zeroBasedIndex) else {
+            return .failed("索引超出当前可见列表范围。")
+        }
+        let target = visible[zeroBasedIndex]
+        selectedID = target.id
+        return activateItem(id: target.id, plainTextOnly: plainTextOnly)
+    }
+
+    @discardableResult
     func activateSelected(plainTextOnly: Bool = false) -> ClipboardActivateOutcome {
         guard let target = selectedItem else {
             return .failed("没有选中的剪贴板记录。")

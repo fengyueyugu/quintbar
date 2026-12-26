@@ -275,6 +275,7 @@ struct ControlCenter: View {
         case .clipboard:
             ClipboardSettingsView(
                 controller: model.clipboard,
+                shortcutDisplay: model.toolCommandHotKeys.bindings.first { $0.command == .clipboardHistory }?.chord.displayName,
                 shortcutRow: AnyView(
                     ToolCommandHotKeyRow(
                         hotKeys: model.toolCommandHotKeys,

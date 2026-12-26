@@ -495,11 +495,20 @@ private func testControllerAutoPasteDegradationAndUI() throws {
     let pastedOutcome = controller.activateItem(id: betaID)
     expect(pastedOutcome == .pastedToFrontApp && postedCmdVCount == 1, "Expected Cmd+V posted once when authorized")
 
+    // Quick-index activation (`⌘1`...`⌘9`)
+    let quickIdxOutcome = controller.activateVisibleIndex(0)
+    expect(quickIdxOutcome == .pastedToFrontApp && postedCmdVCount == 2, "Expected Cmd+1 quick index to activate visible item 0")
+    if case .failed = controller.activateVisibleIndex(99) {
+        expect(true, "Out-of-bounds quick index returns .failed")
+    } else {
+        expect(false, "Out-of-bounds quick index must return .failed")
+    }
+
     // When invoked from QuintBar workbench itself (no external target), must degrade to copy-only without blind Cmd+V!
     hasExternalTarget = false
     let internalOutcome = controller.activateItem(id: betaID)
     if case .copiedOnly = internalOutcome {
-        expect(postedCmdVCount == 1, "Must NOT post blind Cmd+V when no external target window exists")
+        expect(postedCmdVCount == 2, "Must NOT post blind Cmd+V when no external target window exists")
     } else {
         expect(false, "Expected .copiedOnly when no external target exists")
     }
@@ -521,9 +530,9 @@ private func testControllerAutoPasteDegradationAndUI() throws {
     expect(settingsHost.fittingSize.height > 120, "ClipboardSettingsView must lay out cleanly")
 
     let panelHost = NSHostingView(rootView: ClipboardPanelView(controller: controller))
-    panelHost.frame = NSRect(x: 0, y: 0, width: 760, height: 480)
+    panelHost.frame = NSRect(x: 0, y: 0, width: 792, height: 504)
     panelHost.layoutSubtreeIfNeeded()
-    expect(panelHost.fittingSize.width == 760, "ClipboardPanelView must lay out cleanly")
+    expect(panelHost.fittingSize.width == 792, "ClipboardPanelView must lay out cleanly")
 
     // clearOnQuit verification via shutdown()
     controller.setClearOnQuit(true)

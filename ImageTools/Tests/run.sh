@@ -6,6 +6,7 @@ quintbar_configure_build --min-macos 13.0
 mkdir -p build
 files=(
     Core/Compatibility/*.swift
+    Core/DesignSystem/GlassAppearance.swift
     Screenshots/SettingsDesign.swift
     ImageTools/*.swift
     ImageTools/Tests/main.swift
