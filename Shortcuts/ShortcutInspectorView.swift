@@ -323,6 +323,7 @@ extension ShortcutReviewTarget {
         case .openShelf: .shelf
         case .quickActions: .actions
         case .quickTools: .quickTools
+        case .clipboardHistory: .clipboardHistory
         case .restoreWorkspace: .workspace(command.workspaceID)
         }
     }

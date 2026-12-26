@@ -44,9 +44,48 @@ struct QuickVolume: Equatable, Sendable {
     }
 }
 
+enum QuickBuiltinTool: String, CaseIterable, Equatable, Sendable {
+    case clipboardHistory
+    case imageTools
+    case appUninstaller
+
+    var title: String {
+        switch self {
+        case .clipboardHistory: return "剪贴板历史"
+        case .imageTools: return "图片压缩与格式转换"
+        case .appUninstaller: return "应用卸载"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .clipboardHistory: return "内置工具 · 搜索最近加密保存的复制记录"
+        case .imageTools: return "内置工具 · 本机离线批量压缩图片、转换格式并移除 GPS"
+        case .appUninstaller: return "内置工具 · 查看应用体积与最近使用时间，安全移入废纸篓"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .clipboardHistory: return "doc.on.clipboard"
+        case .imageTools: return "photo.on.rectangle.angled"
+        case .appUninstaller: return "trash.square"
+        }
+    }
+
+    var searchTerms: [String] {
+        switch self {
+        case .clipboardHistory: return ["剪贴板历史", "剪切板", "clipboard", "pasteboard"]
+        case .imageTools: return ["图片压缩与格式转换", "图片处理", "压缩图片", "格式转换", "compress", "convert", "webp", "heic"]
+        case .appUninstaller: return ["应用卸载", "卸载应用", "残留清理", "uninstall", "uninstaller"]
+        }
+    }
+}
+
 enum QuickOperation: Equatable, Sendable {
     case launch(URL), project(URL), reveal(URL), open(URL), preview(URL), terminal(URL), copyPath(URL)
     case system(QuickCommand), running(QuickCommand, [QuickRunningApp]), eject(QuickCommand, [QuickVolume])
+    case builtinTool(QuickBuiltinTool, [URL])
     case complete(String), settings
 
     var command: QuickCommand? {
@@ -64,11 +103,23 @@ enum QuickOperation: Equatable, Sendable {
         }
     }
 
+    private static let quickImageExtensions: Set<String> = [
+        "jpg", "jpeg", "png", "heic", "heif", "webp", "tif", "tiff", "bmp", "gif"
+    ]
+
     var menu: [(title: String, icon: String, operation: QuickOperation)] {
         switch self {
         case .reveal(let url):
-            return [("打开", "arrow.up.forward.app", .open(url)), ("快速预览", "eye", .preview(url)),
-                    ("在 Finder 中显示", "folder", self), ("复制路径", "doc.on.doc", .copyPath(url))]
+            var actions: [(title: String, icon: String, operation: QuickOperation)] = [
+                ("打开", "arrow.up.forward.app", .open(url)),
+                ("快速预览", "eye", .preview(url)),
+                ("在 Finder 中显示", "folder", self),
+                ("复制路径", "doc.on.doc", .copyPath(url))
+            ]
+            if Self.quickImageExtensions.contains(url.pathExtension.lowercased()) {
+                actions.append(("压缩与转换图片…", "photo.on.rectangle.angled", .builtinTool(.imageTools, [url])))
+            }
+            return actions
         case .project(let url):
             return [("在 Finder 中打开", "folder", self), ("在 iTerm 中打开", "terminal", .terminal(url)),
                     ("复制路径", "doc.on.doc", .copyPath(url))]
@@ -148,6 +199,13 @@ enum QuickSearch {
                 matches.append((rank == 0 ? -1 : rank + 3,
                                 QuickResult(title: title, subtitle: keyword + " · " + hint + confirmation,
                                             icon: command.label.icon, operation: action)))
+            }
+            for tool in QuickBuiltinTool.allCases {
+                let rank = tool.searchTerms.map(fold).compactMap { score($0, needle) }.min()
+                guard let rank else { continue }
+                matches.append((rank == 0 ? 0 : rank + 2,
+                                QuickResult(title: tool.title, subtitle: tool.subtitle,
+                                            icon: tool.icon, operation: .builtinTool(tool, []))))
             }
         }
         let fileQuery = query.fileQuery

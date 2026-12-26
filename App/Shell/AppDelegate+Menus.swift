@@ -26,8 +26,10 @@ extension AppDelegate {
         addMain("开始截图", #selector(capture), symbol: "camera.viewfinder")
         addMain("滚动长截图", #selector(captureScrollingArea), symbol: "rectangle.expand.vertical")
         addMain("屏幕 OCR…", #selector(captureTextArea), symbol: "text.viewfinder")
+        addMain("图片压缩与格式转换…", #selector(showImageTools), symbol: "photo.on.rectangle.angled")
         recordingItem = addMain("开始录制", #selector(startShortRecording), symbol: "record.circle")
         addMain("暂存架…", #selector(showShelf), symbol: "tray.full")
+        addMain("剪贴板历史…", #selector(toggleClipboardHistoryPanel), symbol: "doc.on.clipboard")
         commands.addItem(.separator())
         addMain("窗口汇聚…", #selector(showWindowGather), symbol: "macwindow.on.rectangle")
         addMain("显示器清晰放大…", #selector(showDisplay), symbol: "display")
@@ -36,6 +38,7 @@ extension AppDelegate {
         addMain("键盘管理…", #selector(showKeyboard), symbol: "keyboard")
         addMain("当前应用快捷键…", #selector(showFrontAppShortcuts), symbol: "command.square")
         addMain("设备互联…", #selector(showCrossScreen), symbol: "rectangle.connected.to.line.below")
+        addMain("应用卸载…", #selector(showAppUninstaller), symbol: "trash.square")
         if QuintBarCapabilities.isGesturesBuilt {
             addMain("测试手势…", #selector(showTest), symbol: "hand.tap")
         }
@@ -86,6 +89,8 @@ extension AppDelegate {
         }
         let shelfCount = shelfPanel.store.items.count
         add(shelfCount > 0 ? "暂存架（\(shelfCount)）" : "暂存架", #selector(showShelf), symbol: "tray.full")
+        add("图片压缩与格式转换…", #selector(showImageTools), symbol: "photo.on.rectangle.angled")
+        add("剪贴板历史…", #selector(toggleClipboardHistoryPanel), symbol: "doc.on.clipboard")
         menu.addItem(.separator())
         add("窗口汇聚…", #selector(showWindowGather), symbol: "macwindow.on.rectangle")
         add("设备互联…", #selector(showCrossScreen), symbol: "rectangle.connected.to.line.below")
@@ -130,6 +135,7 @@ extension AppDelegate {
         if shots.pinnedCount > 0 { add("关闭全部钉图", #selector(closeCapturePins), symbol: "pin.slash") }
         let shelfCount = shelfPanel.store.items.count
         add(shelfCount > 0 ? "暂存架（\(shelfCount)）" : "暂存架", #selector(showShelf), symbol: "tray.full")
+        add("图片压缩与格式转换…", #selector(showImageTools), symbol: "photo.on.rectangle.angled")
 
         section("窗口与桌面")
         add("窗口汇聚…", #selector(showWindowGather), symbol: "macwindow.on.rectangle")
@@ -157,6 +163,26 @@ extension AppDelegate {
         }
 
         section("输入")
+        let clip = model.clipboard
+        let clipMenu = NSMenu(title: "剪贴板历史")
+        add("打开剪贴板历史面板", #selector(toggleClipboardHistoryPanel), symbol: "doc.on.clipboard", into: clipMenu)
+        let clipEnable = add("启用剪贴板加密记录", #selector(toggleClipboardEnabled), symbol: "lock.shield", into: clipMenu)
+        clipEnable.state = clip.settings.enabled ? .on : .off
+        if clip.settings.enabled {
+            add(clip.isPaused ? "恢复记录" : "暂停记录", #selector(toggleClipboardPaused),
+                symbol: clip.isPaused ? "play.circle" : "pause.circle", into: clipMenu)
+        }
+        if !clip.items.isEmpty {
+            clipMenu.addItem(.separator())
+            add("清空剪贴板历史…", #selector(clearClipboardHistoryFromMenu), symbol: "trash", into: clipMenu)
+        }
+        clipMenu.addItem(.separator())
+        add("剪贴板历史设置…", #selector(showClipboardSettings), symbol: "gearshape", into: clipMenu)
+        let clipTitle = !clip.settings.enabled ? "剪贴板历史 · 已关闭" : (clip.isPaused ? "剪贴板历史 · 已暂停" : "剪贴板历史（\(clip.items.count)）")
+        let clipRoot = NSMenuItem(title: clipTitle, action: nil, keyEquivalent: "")
+        QuintBarMenuIcons.applyIcon(to: clipRoot, surface: .statusBar, symbol: "doc.on.clipboard")
+        clipRoot.submenu = clipMenu
+        menu.addItem(clipRoot)
         add(model.wantsGestures && !model.trusted ? "触控板手势（等待授权）" : "触控板手势", #selector(toggleGestures),
             symbol: "hand.tap").state = model.wantsGestures ? .on : .off
         add(model.wantsSelection && !model.trusted ? "屏幕划词（等待授权）" : "屏幕划词", #selector(toggleSelection),
@@ -171,6 +197,7 @@ extension AppDelegate {
 
         section("文件与设备")
         add("Finder 扩展…", #selector(showFinder), symbol: "folder")
+        add("应用卸载…", #selector(showAppUninstaller), symbol: "trash.square")
         add("系统监控…", #selector(showFans), symbol: "waveform.path.ecg")
         add("电源与休眠（\(model.powerSleep.mode.title)）…", #selector(showPower), symbol: "bolt.shield")
 
@@ -278,6 +305,33 @@ extension AppDelegate {
         model.showingPluginManager = true
     }
     @objc func showKeyboard() { model.page = .keyboard; showPanel() }
+    @objc func showImageTools() { model.page = .imageTools; showPanel() }
+    @objc func showAppUninstaller() { model.page = .appUninstaller; showPanel() }
+    @objc func showClipboardSettings() { model.page = .clipboard; showPanel() }
+    @objc func toggleClipboardHistoryPanel() { _ = model.dispatch(.clipboardHistory, source: .menu) }
+    @objc func toggleClipboardEnabled() {
+        let next = !model.clipboard.settings.enabled
+        model.clipboard.setEnabled(next)
+        model.objectWillChange.send()
+        if next { showClipboardSettings() }
+    }
+    @objc func toggleClipboardPaused() {
+        model.clipboard.togglePaused()
+        model.objectWillChange.send()
+    }
+    @objc func clearClipboardHistoryFromMenu() {
+        QuintBarAppKitCompat.activateApp()
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "清空全部剪贴板历史？"
+        alert.informativeText = "将永久删除本机加密保存的全部剪贴板记录（含已固定项）并重置本地密钥，无法恢复。"
+        alert.addButton(withTitle: "立即清空")
+        alert.addButton(withTitle: "取消")
+        alert.buttons.first?.hasDestructiveAction = true
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        model.clipboard.clearAllHistory()
+        model.objectWillChange.send()
+    }
     @objc func showCrossScreen() { model.page = .interconnect; showPanel() }
     @objc func toggleCrossScreenEnabled() {
         let next = !model.crossScreen.snapshot.enabled

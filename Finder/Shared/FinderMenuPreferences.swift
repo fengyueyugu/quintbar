@@ -73,7 +73,7 @@ enum FinderMenuPreferences {
     static let actionOrderKey = "actionOrder"
 
     static let defaultActionOrder: [FinderCommand] = [
-        .copyPaths, .copyNames, .cut, .copyTo, .moveTo, .stageForShelf, .paste,
+        .copyPaths, .copyNames, .cut, .copyTo, .moveTo, .stageForShelf, .imageTools, .paste,
         .terminal, .appleTerminal, .openInCode
     ]
 

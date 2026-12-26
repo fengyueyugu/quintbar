@@ -275,7 +275,11 @@ func runCF05() {
     expect(adaptersA.snapshot().hotkeys?.recording == recChord, "recording hotkey persisted & snapshotted")
     expect(adaptersA.snapshot().hotkeys?.quickActions == qaChord, "quickActions hotkey persisted & snapshotted")
     expect(adaptersA.snapshot().hotkeys?.pointerShakeMenu == false, "pointerShakeMenu persisted & snapshotted")
+    defA.set(Data("SENSITIVE_CLIPBOARD_SECRET_DO_NOT_EXPORT".utf8), forKey: "clipboard.settings.v1")
     let exported = try! PortableConfigurationCodec.encode(adaptersA.snapshot())
+    let exportedString = String(data: exported, encoding: .utf8) ?? ""
+    expect(!exportedString.contains("SENSITIVE_CLIPBOARD_SECRET_DO_NOT_EXPORT") && !exportedString.contains("ClipboardHistory"),
+           "clipboard history and local secrets must NEVER leak into portable configuration exports")
 
     // Machine B has custom capture format "jpg" which must remain untouched when .capture is unselected
     defB.set("jpg", forKey: "capture.format")

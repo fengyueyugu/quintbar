@@ -26,6 +26,8 @@ extension QuickCommand {
 }
 
 @MainActor enum QuickExecutor {
+    static var onBuiltinTool: ((QuickBuiltinTool, [URL]) -> Void)?
+
     static func perform(_ operation: QuickOperation, preferences: QuickPreferences) async throws {
         if let command = operation.command, preferences.disabled.contains(command) {
             throw QuickToolError("这条指令已停用。")
@@ -66,6 +68,11 @@ extension QuickCommand {
                 throw QuickToolError("请选择要推出的卷。")
             }
             try await eject(targets, preferences: preferences)
+        case .builtinTool(let tool, let urls):
+            guard let onBuiltinTool else {
+                throw QuickToolError("内置工具入口尚未就绪。")
+            }
+            onBuiltinTool(tool, urls)
         case .preview, .complete, .settings:
             throw QuickToolError("此操作需要在快捷工具中使用。")
         }

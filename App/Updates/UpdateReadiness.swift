@@ -13,6 +13,8 @@ struct UpdateActivityState: Equatable, Sendable {
     var powerSessionActive: Bool = false
     var pluginSessionActive: Bool = false
     var configMigrationActive: Bool = false
+    var imageBatchActive: Bool = false
+    var appUninstallActive: Bool = false
     var workbenchFocused: Bool = false
 
     var blockingReasons: [String] {
@@ -29,6 +31,8 @@ struct UpdateActivityState: Equatable, Sendable {
         if powerSessionActive { reasons.append("请先恢复屏幕亮度，关闭合盖常驻并切回出行休眠") }
         if pluginSessionActive { reasons.append("用户插件正在运行或播放提醒铃声") }
         if configMigrationActive { reasons.append("配置迁移事务正在进行") }
+        if imageBatchActive { reasons.append("批量图片处理正在进行") }
+        if appUninstallActive { reasons.append("应用卸载操作正在进行") }
         if workbenchFocused { reasons.append("工作台窗口处于前台焦点") }
         return reasons
     }

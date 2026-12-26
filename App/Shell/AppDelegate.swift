@@ -187,6 +187,22 @@ import Combine
             try await self.shelfPanel.store.stage(result, text: text)
             self.shelfPanel.show(on: self.currentInteractionScreen())
         }
+        QuickExecutor.onBuiltinTool = { [weak self] tool, urls in
+            guard let self else { return }
+            switch tool {
+            case .clipboardHistory:
+                self.model.clipboard.showPanel()
+            case .imageTools:
+                if !urls.isEmpty {
+                    _ = self.model.imageTools.enqueue(urls: urls)
+                }
+                self.model.page = .imageTools
+                self.showPanel()
+            case .appUninstaller:
+                self.model.page = .appUninstaller
+                self.showPanel()
+            }
+        }
         if QuintBarCapabilities.isFinderBuilt {
             FinderIntegration.shared.onStageFiles = { [weak self] urls in
                 guard let self else { return }
@@ -196,6 +212,12 @@ import Combine
                 } catch {
                     self.model.feedback = error.localizedDescription
                 }
+            }
+            FinderIntegration.shared.onOpenImageTools = { [weak self] urls in
+                guard let self else { return }
+                _ = self.model.imageTools.enqueue(urls: urls)
+                self.model.page = .imageTools
+                self.showPanel()
             }
             FinderIntegration.shared.onOpenSettings = { [weak self] in
                 guard let self else { return }
@@ -432,6 +454,14 @@ import Combine
         }
         if shelfPanel.store.hasPendingWrites {
             notices.show("暂存架正在保存，请稍后再退出。", on: currentInteractionScreen())
+            return .terminateCancel
+        }
+        if model.appUninstaller.isUninstalling {
+            notices.show("正在将应用移入废纸篓，请等待完成后再退出。", on: currentInteractionScreen())
+            return .terminateCancel
+        }
+        if model.imageTools.isRunningBatch {
+            notices.show("正在批量处理图片，请先取消或等待完成后再退出。", on: currentInteractionScreen())
             return .terminateCancel
         }
         let screen = model.powerSleep.blackout

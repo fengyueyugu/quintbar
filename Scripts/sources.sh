@@ -38,7 +38,10 @@ quintbar_collect_all_sources() {
     QUINTBAR_SOURCES=()
     quintbar_collect_dir_sources "Core" 0
     quintbar_collect_dir_sources "App" "$exclude_main"
+    quintbar_collect_dir_sources "AppUninstaller" 0
+    quintbar_collect_dir_sources "Clipboard" 0
     quintbar_collect_dir_sources "CrossScreen" 0
+    quintbar_collect_dir_sources "ImageTools" 0
     quintbar_collect_dir_sources "Gestures" 0
     quintbar_collect_dir_sources "Finder/Shared" 0
     quintbar_collect_dir_sources "Finder/Host" 0

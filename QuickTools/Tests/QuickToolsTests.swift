@@ -90,6 +90,12 @@ import AppKit
         for term in ["监视", "monitor", "AM", "ＡＣＴＩＶＩＴＹ"] {
             check(lookup(term).contains { $0.title == "活动监视器" }, "本地化、英文名、首字母和全角")
         }
+        check(lookup("图片压缩").contains { $0.operation == .builtinTool(.imageTools, []) }, "快捷工具内置图片压缩入口")
+        check(lookup("clipboard").contains { $0.operation == .builtinTool(.clipboardHistory, []) }, "快捷工具内置剪贴板入口")
+        check(lookup("应用卸载").contains { $0.operation == .builtinTool(.appUninstaller, []) }, "快捷工具内置应用卸载入口")
+        let sampleImage = URL(fileURLWithPath: "/tmp/photo.png")
+        check(QuickOperation.reveal(sampleImage).menu.contains { $0.operation == .builtinTool(.imageTools, [sampleImage]) },
+              "图片文件二级菜单包含压缩与转换入口")
         prefs.folders = [files.path]
         check(lookup("\\quint").map(\.operation) == [.reveal(document)], "文件结果隔离")
         check(lookup("\\")[0].operation.space == .preview(document), "选中文件后空格预览")

@@ -20,7 +20,7 @@ struct FinderDocumentTemplate {
 
 enum FinderCommand: String, Codable, CaseIterable, Identifiable {
     case newText, newMarkdown, newWord, newExcel, newSlides, newCSV, newJSON
-    case copyPaths, copyNames, cut, paste, copyTo, moveTo, terminal, appleTerminal, openInCode, stageForShelf
+    case copyPaths, copyNames, cut, paste, copyTo, moveTo, terminal, appleTerminal, openInCode, stageForShelf, imageTools
     case showHiddenFiles, hideHiddenFiles, showExtensions, hideExtensions
     case openSettings
 
@@ -75,6 +75,7 @@ enum FinderCommand: String, Codable, CaseIterable, Identifiable {
         case .appleTerminal: return "terminal"
         case .openInCode: return "chevron.left.forwardslash.chevron.right"
         case .stageForShelf: return "tray.and.arrow.down"
+        case .imageTools: return "photo.on.rectangle.angled"
         case .showHiddenFiles: return "eye"
         case .hideHiddenFiles: return "eye.slash"
         case .showExtensions: return "textformat.abc"
@@ -95,6 +96,7 @@ enum FinderCommand: String, Codable, CaseIterable, Identifiable {
         case .copyTo: return "复制到…"
         case .moveTo: return "移动到…"
         case .stageForShelf: return "放到暂存架"
+        case .imageTools: return "压缩与转换图片…"
         case .showHiddenFiles: return "显示隐藏文件"
         case .hideHiddenFiles: return "不显示隐藏文件"
         case .showExtensions: return "显示文件扩展名"

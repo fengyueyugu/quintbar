@@ -6,7 +6,7 @@ import ServiceManagement
 import UserNotifications
 
 enum ToolPage: String, CaseIterable, Identifiable {
-    case overview, settings, quickTools, windowGather, display, menuBar, gestures, keyboard, shortcuts, finder, selection, screenshots, recording, ocr, fans, power, interconnect
+    case overview, settings, quickTools, clipboard, windowGather, display, menuBar, gestures, keyboard, shortcuts, finder, appUninstaller, selection, screenshots, recording, ocr, imageTools, fans, power, interconnect
     var id: Self { self }
 
     var title: String {
@@ -14,6 +14,7 @@ enum ToolPage: String, CaseIterable, Identifiable {
         case .overview: "工作台"
         case .settings: "通用设置"
         case .quickTools: "快捷工具"
+        case .clipboard: "剪贴板历史"
         case .windowGather: "窗口汇聚"
         case .display: "显示器"
         case .menuBar: MenuBarLabels.feature
@@ -22,11 +23,13 @@ enum ToolPage: String, CaseIterable, Identifiable {
         case .screenshots: "屏幕截图"
         case .recording: "录制视频"
         case .ocr: "屏幕 OCR"
+        case .imageTools: "图片处理"
         case .fans: "系统监控"
         case .power: "电源与休眠"
         case .interconnect: "设备互联"
         case .gestures: "触控板手势"
         case .finder: "Finder 扩展"
+        case .appUninstaller: "应用卸载"
         case .selection: "屏幕划词"
         }
     }
@@ -36,6 +39,7 @@ enum ToolPage: String, CaseIterable, Identifiable {
         case .overview: "square.grid.2x2"
         case .settings: "gearshape"
         case .quickTools: "magnifyingglass"
+        case .clipboard: "doc.on.clipboard"
         case .windowGather: "macwindow.on.rectangle"
         case .display: "display"
         case .menuBar: "menubar.rectangle"
@@ -44,11 +48,13 @@ enum ToolPage: String, CaseIterable, Identifiable {
         case .screenshots: "camera.viewfinder"
         case .recording: "record.circle"
         case .ocr: "text.viewfinder"
+        case .imageTools: "photo.on.rectangle.angled"
         case .fans: "waveform.path.ecg"
         case .power: "bolt.shield"
         case .interconnect: "rectangle.connected.to.line.below"
         case .gestures: "hand.tap"
         case .finder: "folder"
+        case .appUninstaller: "trash.square"
         case .selection: "text.cursor"
         }
     }
@@ -120,6 +126,7 @@ enum WorkbenchRoute: Equatable {
         case .recording: return .recording
         case .actions: return .settings
         case .quickTools: return .quickTools
+        case .clipboardHistory: return .clipboard
         case .frontApp: return .shortcuts
         case .menuBar: return .menuBar
         case .shelf: return .settings
@@ -181,6 +188,9 @@ enum WorkbenchRoute: Equatable {
     @Published var querySeed: ShortcutChord?
     let keyboard: KeyboardController
     let quickTools = QuickToolsStore()
+    let clipboard = ClipboardController()
+    let imageTools = ImageToolsController()
+    let appUninstaller = AppUninstallerController()
     let screenshots = ScreenshotTool()
     let menuBarPreferences = MenuBarPreferences()
     let windowGather = WindowGatherController()
@@ -208,6 +218,8 @@ enum WorkbenchRoute: Equatable {
                 powerSessionActive: self.powerSleep.hasActiveSession,
                 pluginSessionActive: self.plugins.hasActiveSessionOrPlayback,
                 configMigrationActive: self.isMigratingConfiguration,
+                imageBatchActive: self.imageTools.isRunningBatch,
+                appUninstallActive: self.appUninstaller.isUninstalling,
                 workbenchFocused: self.workbenchFocusedProvider?() ?? false
             )
         },
@@ -352,6 +364,7 @@ enum WorkbenchRoute: Equatable {
             case .openShelf: self.onOpenShelf?()
             case .quickActions: self.showActions?()
             case .quickTools: self.showQuickTools?()
+            case .clipboardHistory: self.clipboard.togglePanel()
             default: return .blocked("此操作不受支持。")
             }
             return .dispatched(QuintBarCommand(kind: kind).label)
@@ -509,6 +522,14 @@ enum WorkbenchRoute: Equatable {
     func status(for tool: ToolPage) -> String {
         switch tool {
         case .overview, .settings, .quickTools, .menuBar, .shortcuts, .screenshots, .recording, .ocr, .fans: return ""
+        case .imageTools:
+            return imageTools.items.isEmpty ? "离线压缩与格式转换" : "队列 \(imageTools.items.count) 张图片"
+        case .appUninstaller:
+            return appUninstaller.apps.isEmpty ? "扫描体积与安全卸载" : "已发现 \(appUninstaller.apps.count) 款应用"
+        case .clipboard:
+            if !clipboard.settings.enabled { return "已关闭" }
+            if clipboard.isPaused { return "已暂停" }
+            return "\(clipboard.items.count) 条加密记录"
         case .interconnect:
             let snapshot = crossScreen.snapshot
             if !snapshot.enabled { return "已关闭" }
@@ -798,6 +819,9 @@ enum WorkbenchRoute: Equatable {
         windowGather.stop()
         powerSleep.shutdown()
         crossScreen.shutdown()
+        clipboard.shutdown()
+        imageTools.cancelBatch()
+        appUninstaller.cancelScan()
         screenshots.cancel()
         gestureController.stop()
         selectionController.setEnabled(false)

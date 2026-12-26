@@ -7,6 +7,7 @@ private extension ToolPage {
         case .overview: ""
         case .settings: "快捷操作、启动选项、用户插件与可携带配置。"
         case .quickTools: "搜索应用、文件和项目，或直接执行系统指令。"
+        case .clipboard: "在本机加密保留最近复制的文本、图片与文件引用，跳过密码管理器，支持搜索与可选自动粘贴。"
         case .windowGather: "把应用汇聚到不同桌面，按布局平铺或在顶部浮动栏切换。"
         case .display: "保持 3440×1440 原生输出，用 2× HiDPI 放大界面；在原生与清晰放大之间一键切换。"
         case .menuBar: "按显示器管理被遮挡的用户应用，自动过滤系统图标。"
@@ -14,10 +15,12 @@ private extension ToolPage {
         case .keyboard: "为不同键盘改键，或用一个按键执行多步操作。"
         case .shortcuts: "查询任意组合键的归属与冲突，或打开当前应用速查。"
         case .finder: "把文件操作放进 Finder 的上下文菜单。"
+        case .appUninstaller: "查看本机应用体积与最近使用时间，核对精确 Bundle ID 关联数据后安全移入废纸篓。"
         case .selection: "选择划词方向、工具栏外观和文本操作。"
         case .screenshots: "框选、标注与交付截图。"
         case .recording: "区域录制视频，结束后拖拽剪辑。"
         case .ocr: "框选屏幕区域，离线识别文字。"
+        case .imageTools: "本机离线批量压缩图片与转换格式，默认剥离 GPS 并输出独立副本。"
         case .fans: "查看网络、CPU、内存、磁盘与温度，管理风扇转速。"
         case .power: "在出行休眠与服务器常驻间一键切换，体检阻止休眠应用并支持远程防偷窥黑屏与合盖常驻。"
         case .interconnect: "基于系统原生「通用控制」的 BLE 防断联保活、雷雳自动发现亮屏联动，以及主控端一键断开/恢复（无钥匙串弹窗）。"
@@ -34,10 +37,10 @@ struct ControlCenter: View {
     @AppStorage("plugins.sidebar.collapsed") private var pluginsCollapsed = false
 
     private let groups: [(String, [ToolPage])] = [
-        ("捕获与识别", [.screenshots, .recording, .ocr]),
-        ("输入", [.quickTools, .gestures, .keyboard, .shortcuts, .selection]),
+        ("捕获与识别", [.screenshots, .recording, .ocr, .imageTools]),
+        ("输入", [.quickTools, .clipboard, .gestures, .keyboard, .shortcuts, .selection]),
         ("窗口与桌面", [.windowGather, .display, .menuBar]),
-        ("文件与设备", [.interconnect, .finder, .fans, .power])
+        ("文件与设备", [.interconnect, .finder, .appUninstaller, .fans, .power])
     ]
     private var accent: Color { WorkbenchColors.accent(for: scheme) }
 
@@ -269,6 +272,19 @@ struct ControlCenter: View {
                 ToolCommandHotKeyRow(hotKeys: model.toolCommandHotKeys, title: "全局快捷键",
                                      caption: "在任意应用中呼出或收起搜索框", symbol: "keyboard", command: .quickTools)
             }
+        case .clipboard:
+            ClipboardSettingsView(
+                controller: model.clipboard,
+                shortcutRow: AnyView(
+                    ToolCommandHotKeyRow(
+                        hotKeys: model.toolCommandHotKeys,
+                        title: "打开剪贴板历史面板",
+                        caption: "在任意应用中直接呼出或收起剪贴板历史浮窗",
+                        symbol: "doc.on.clipboard",
+                        command: .clipboardHistory
+                    )
+                )
+            )
         case .settings:
             SettingsCard(title: "快捷操作", caption: "工作台中按 ⌘K 即可搜索。另设全局键，即可从其他应用直接呼出。") {
                 SettingsRow(title: "全局快捷键", symbol: "command.square") {
@@ -410,6 +426,10 @@ struct ControlCenter: View {
             RecordingSettingsView(tool: model.screenshots, inspect: model.query)
         case .ocr:
             OCRSettingsView(tool: model.screenshots, hotKeys: model.toolCommandHotKeys, inspect: model.query)
+        case .imageTools:
+            ImageToolsView(controller: model.imageTools)
+        case .appUninstaller:
+            AppUninstallerView(controller: model.appUninstaller)
         case .fans:
             MonitorSettingsView(controls: model.monitorControls, menuBar: model.menuBarPreferences)
         case .power: PowerSleepView(controller: model.powerSleep)

@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuintBar 单机高频效率工具（R03 → R07 → R06）分阶段开发计划</title>
+  <style>
+    :root {
+      --bg: #F8FAFC;
+      --surface: #FFFFFF;
+      --border: #E2E8F0;
+      --text: #0F172A;
+      --muted: #475569;
+      --accent: #2563EB;
+      --accent-soft: #EFF6FF;
+      --amber: #D97706;
+      --amber-soft: #FEF3C7;
+      --green: #10B981;
+      --green-soft: #ECFDF5;
+      --green-text: #065F46;
+      --slate-soft: #F1F5F9;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 24px 64px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+    header.hero {
+      background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+      color: #F8FAFC;
+      padding: 28px 32px;
+      border-radius: 18px;
+      margin-bottom: 22px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+    }
+    header.hero h1 {
+      margin: 0 0 10px;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .meta-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 13px;
+      color: #CBD5E1;
+    }
+    .pill {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 4px 11px;
+      border-radius: 999px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+    }
+    .kpi-label {
+      font-size: 12.5px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .kpi-value {
+      font-size: 24px;
+      font-weight: 700;
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    section.card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      margin-bottom: 22px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+    }
+    section.card h2 {
+      margin: 0 0 16px;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    table.plan-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+    table.plan-table th,
+    table.plan-table td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: middle;
+    }
+    table.plan-table th {
+      background: var(--slate-soft);
+      font-weight: 600;
+      color: #334155;
+      white-space: nowrap;
+      word-break: keep-all;
+      overflow-wrap: normal;
+    }
+    /* Strict standard rule: all middle columns (except first and last) must never wrap */
+    table.plan-table td:not(:first-child):not(:last-child),
+    table.plan-table th:not(:first-child):not(:last-child) {
+      white-space: nowrap;
+      word-break: keep-all;
+      overflow-wrap: normal;
+      font-variant-numeric: tabular-nums;
+    }
+    table.plan-table tr:last-child td {
+      border-bottom: none;
+    }
+    table.plan-table tr.row-summary {
+      background: #F8FAFC;
+      font-weight: 700;
+    }
+    table.plan-table tr.row-phase {
+      background: #F1F5F9;
+      font-weight: 600;
+    }
+    /* Strict standard rule: completed rows must have #ECFDF5 background + #10B981 left bar */
+    table.plan-table tr.row-completed {
+      background: #ECFDF5 !important;
+    }
+    table.plan-table tr.row-completed td:first-child {
+      box-shadow: inset 4px 0 0 #10B981;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .badge-p0 { background: var(--accent-soft); color: #1D4ED8; }
+    .badge-p1 { background: var(--amber-soft); color: #B45309; }
+    .badge-unstarted { background: #F1F5F9; color: #475569; }
+    .badge-inprogress { background: #DBEAFE; color: #1E40AF; }
+    .badge-completed { background: #D1FAE5; color: var(--green-text); }
+    .badge-deprecated { background: #FEE2E2; color: #991B1B; }
+    .decisions-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 14px;
+    }
+    .decision-box {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      background: #FCFDFE;
+    }
+    .decision-box h3 {
+      margin: 0 0 6px;
+      font-size: 14px;
+      color: var(--accent);
+    }
+    .decision-box p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .svg-box {
+      width: 100%;
+      overflow-x: auto;
+      padding: 8px 0;
+    }
+    .task-detail-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+    .task-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+    .task-card h3 {
+      margin: 0 0 8px;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .task-card ul {
+      margin: 6px 0 0;
+      padding-left: 20px;
+      font-size: 13.5px;
+      color: #334155;
+    }
+    code {
+      font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+      background: #F1F5F9;
+      padding: 2px 6px;
+      border-radius: 5px;
+      color: #0F172A;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="hero">
+      <h1>QuintBar 单机高频效率工具（R03 → R07 → R06）分阶段开发计划</h1>
+      <div class="meta-pills">
+        <span class="pill">基线：v0.2.58 (main @ bef87eb)</span>
+        <span class="pill">系统兼容：macOS 13.0 – macOS 27 (5 档模拟 SDK)</span>
+        <span class="pill">计划 ID：r03-r07-r06-efficiency-tools-plan</span>
+        <span class="pill">下一待办指针：DONE</span>
+      </div>
+    </header>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">当前总状态</div>
+        <div class="kpi-value">已完成</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">预计总耗时（AI 工时）</div>
+        <div class="kpi-value">4.85 h</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">实际累计耗时</div>
+        <div class="kpi-value">0.61 h</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">末级叶子任务完成进度</div>
+        <div class="kpi-value">10 / 10 (100.0%)</div>
+      </div>
+    </div>
+
+    <section class="card">
+      <h2>1. 工作项进度总表（全景台账）</h2>
+      <div class="table-wrap">
+        <table class="plan-table">
+          <thead>
+            <tr>
+              <th>工作项</th>
+              <th>优先级</th>
+              <th>状态</th>
+              <th>预计总耗时（AI 工时）</th>
+              <th>实际耗时</th>
+              <th>已完成/总任务</th>
+              <th>完成进度</th>
+              <th>验收依据或备注</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="row-summary row-completed">
+              <td>总计（全计划汇总）</td>
+              <td><span class="badge badge-p0">P0</span></td>
+              <td><span class="badge badge-completed">已完成</span></td>
+              <td>4.85 h</td>
+              <td>0.61 h</td>
+              <td>10/10</td>
+              <td>100.0%</td>
+              <td>仅统计 10 个末级叶子任务；每项完成后执行 <code>./test.sh</code> 全门禁</td>
+            </tr>
+            <tr class="row-phase row-completed">
+              <td>P1 阶段一：R03 剪贴板历史（Clipboard History）</td>
+              <td><span class="badge badge-p0">P0</span></td>
+              <td><span class="badge badge-completed">已完成</span></td>
+              <td>1.70 h</td>
+              <td>0.23 h</td>
+              <td>3/3</td>
+              <td>100.0%</td>
+              <td>最高频刚需；本机 0700/0600 AES-GCM 加密持久化，零 Keychain 弹窗</td>
+            </tr>
+            <tr class="row-completed">
+              <td>↳ <code>T1.1</code> R03 本机 AES-GCM 加密存储、容量淘汰与隐私过滤引擎</td>
+              <td><span class="badge badge-p0">P0</span></td>
+              <td><span class="badge badge-completed">已完成</span></td>
+              <td>0.60 h</td>
+              <td>0.09 h</td>
+              <td>1/1</td>
+              <td>100.0%</td>
+              <td>PASS: bash Clipboard/Tests/run.sh（38+ 项加密/0700权限/保密跳过/防环/FIFO淘汰断言 0 失败）</td>
+            </tr>
+            <tr class="row-completed">
+              <td>↳ <code>T1.2</code> R03 全局呼出历史悬浮窗、可选自动粘贴与工作台设置页</td>
+              <td><span class="badge badge-p0">P0</span></td>
+              <td><span class="badge badge-completed">已完成</span></td>
+              <td>0.65 h</td>
+              <td>0.05 h</td>
+              <td>1/1</td>
+              <td>100.0%</td>
+              <td>PASS: bash Clipboard/Tests/run.sh（55+ 项存储/回放/无障碍降级/退出清空与离屏 UI 断言 0 失败）</td>
+            </tr>
+            <tr class="row-completed">
+              <td>↳ <code>T1.3</code> R03 宿主壳层、全局热键/手势命令与便携配置隔离接入</td>
+              <td><span class="badge badge-p0">P0</span></td>
+              <td><span class="badge badge-completed">已完成</span></td>
+              <td>0.45 h</td>
+              <td>0.09 h</td>
+              <td>1/1</td>
+              <td>100.0%</td>
+              <td>PASS: 5 档模拟 SDK (13–27) + 全裁剪 -warnings-as-errors + Clipboard/Shortcuts/ConfigMigration/GestureBindings 全绿</td>
+            </tr>
+            <tr class="row-phase row-completed">
+              <td>P2 阶段二：R07 本地图片压缩与格式转换（Image Tools）</td>
+              <td><span class="badge badge-p0">P0</span></td>
+              <td><span class="badge badge-completed">已完成</span></td>
+              <td>1.55 h</td>
+              <td>0.32 h</td>
+              <td>3/3</td>
+              <td>100.0%</td>
+              <td>纯离线 ImageIO 动态格式矩阵，默认剥离 GPS 并输出副本，三入口联动</td>
+            </tr>
+            <tr class="row-completed">
+              <td>↳ <code>T2.1</code> R07 ImageIO 离线编解码、动态格式矩阵、EXIF/GPS 脱敏与副本输出核心</td>
+              <td><span class="badge badge-p0">P0</span></td>
+              <td><span class="badge badge-completed">已完成</span></td>
+              <td>0.60 h</td>
+              <td>0.05 h</td>
+              <td>1/1</td>
+              <td>100.0%</td>
+              <td>PASS: bash ImageTools/Tests/run.sh（动态格式探测/GPS剥离/EXIF方向校正/透明底色合成/动图保护/lstat防符号链接 0 失败）</td>
+            </tr>
+            <tr class="row-completed">
+              <td>↳ <code>T2.2</code> R07 批量拖拽对比预览工作台视图与体积预估防抖控制器</td>
+              <td><span class="badge badge-p0">P0</span></td>
+              <td><span class="badge badge-completed">已完成</span></td>
+              <td>0.50 h</td>
+              <td>0.03 h</td>
+              <td>1/1</td>
+              <td>100.0%</td>
+              <td>PASS: bash ImageTools/Tests/run.sh（26+ 项编解码/GPS脱敏/防抖预估/有界并发错误隔离与离屏 UI 断言 0 失败）</td>
+            </tr>
+            <tr class="row-completed">
+              <td>↳ <code>T2.3</code> R07 Finder 右键菜单、快捷工具（⇧⌘K）与工作台三入口联动</td>
+              <td><span class="badge badge-p0">P0</span></td>
+              <td><span class="badge badge-completed">已完成</span></td>
+              <td>0.45 h</td>
+              <td>0.24 h</td>
+              <td>1/1</td>
+              <td>100.0%</td>
+              <td>PASS: Finder 4 套扩展测试 + QuickTools 内置工具与图片二级菜单 + --without-finder 裁剪编译全绿</td>
+            </tr>
+            <tr class="row-phase row-completed">
+              <td>P3 阶段三：R06 本机应用卸载与残留管理（App Uninstaller）</td>
+              <td><span class="badge badge-p1">P1</span></td>
+              <td><span class="badge badge-completed">已完成</span></td>
+              <td>1.60 h</td>
+              <td>0.06 h</td>
+              <td>4/4</td>
+              <td>100.0%</td>
+              <td>强安全护栏：SIP/系统/自身保护、精确 Bundle ID 关联残留默认不勾选、统一进废纸篓</td>
+            </tr>
+            <tr class="row-completed">
+              <td>↳ <code>T3.1</code> R06 本机应用扫描去重、体积/最近使用时间采集与系统保护分级</td>
+              <td><span class="badge badge-p1">P1</span></td>
+              <td><span class="badge badge-completed">已完成</span></td>
+              <td>0.50 h</td>
+              <td>0.01 h</td>
+              <td>1/1</td>
+              <td>100.0%</td>
+              <td>PASS: bash AppUninstaller/Tests/run.sh（应用扫描去重、体积统计、Spotlight日期读取与系统/SIP/自身保护分级通过）</td>
+            </tr>
+            <tr class="row-completed">
+              <td>↳ <code>T3.2</code> R06 精确 Bundle ID 关联残留发现引擎与防误删路径护栏</td>
+              <td><span class="badge badge-p1">P1</span></td>
+              <td><span class="badge badge-completed">已完成</span></td>
+              <td>0.45 h</td>
+              <td>0.01 h</td>
+              <td>1/1</td>
+              <td>100.0%</td>
+              <td>PASS: bash AppUninstaller/Tests/run.sh（9 类 ~/Library 白名单、默认不勾选、符号链接指向 ~/Documents 拦截、Google 共享根拦截通过）</td>
+            </tr>
+            <tr class="row-completed">
+              <td>↳ <code>T3.3</code> R06 运行态检测、身份二次核验与废纸篓可恢复卸载执行器</td>
+              <td><span class="badge badge-p1">P1</span></td>
+              <td><span class="badge badge-completed">已完成</span></td>
+              <td>0.35 h</td>
+              <td>0.01 h</td>
+              <td>1/1</td>
+              <td>100.0%</td>
+              <td>PASS: bash AppUninstaller/Tests/run.sh（运行态拦截、TOCTOU 身份复核、零 removeItem 强制进废纸篓 25 项断言 0 失败）</td>
+            </tr>
+            <tr class="row-completed">
+              <td>↳ <code>T3.4</code> R06 工作台卸载管理界面、多维排序筛选与文档/回归总验收</td>
+              <td><span class="badge badge-p1">P1</span></td>
+              <td><span class="badge badge-completed">已完成</span></td>
+              <td>0.30 h</td>
+              <td>0.03 h</td>
+              <td>1/1</td>
+              <td>100.0%</td>
+              <td>PASS: 全部 27 套回归门禁 + 独立安全审校 8 项加固回归（Clipboard 63项 / ImageTools 27项 / AppUninstaller 37项 0 失败）+ ./build.sh v0.2.59 生产签名打包通过</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. 已确认产品决策基线（A1 – A4）</h2>
+      <div class="decisions-grid">
+        <div class="decision-box">
+          <h3>A1 · 分阶段推进节奏</h3>
+          <p>按 <code>R03 → R07 → R06</code> 依次独立建包交付（<code>Clipboard/</code>、<code>ImageTools/</code>、<code>AppUninstaller/</code>），每完成一个原子任务通过 <code>./test.sh</code> 门禁。</p>
+        </div>
+        <div class="decision-box">
+          <h3>A2 · R03 剪贴板历史策略</h3>
+          <p>本机 <code>0700/0600</code> AES-GCM 加密落盘（默认 100 条 / 128 MiB），跳过密码管理器保密项，提供「退出清空」与「选中自动粘贴」独立开关，零钥匙串弹窗。</p>
+        </div>
+        <div class="decision-box">
+          <h3>A3 · R07 图片压缩转换范围</h3>
+          <p>工作台批量面板 + Finder 右键动作 + 快捷工具（<code>⇧⌘K</code>）三入口联动；动态探测当前 macOS ImageIO 可写格式，默认剥离 GPS 并输出副本。</p>
+        </div>
+        <div class="decision-box">
+          <h3>A4 · R06 应用卸载安全边界</h3>
+          <p><code>.app</code> 本体与用户显式勾选的精确 Bundle ID 关联残留统一通过 <code>trashItem</code> 移入废纸篓（支持放回原处）；残留默认全部不勾选，严禁静默提权与物理抹除。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. 任务依赖 DAG（离线内联 SVG）</h2>
+      <div class="svg-box">
+        <svg viewBox="0 0 1120 330" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="R03 R07 R06 任务依赖有向无环图">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748B" />
+            </marker>
+          </defs>
+          <!-- Phase 1 lane -->
+          <rect x="16" y="16" width="900" height="86" rx="12" fill="#F8FAFC" stroke="#CBD5E1" />
+          <text x="32" y="40" font-size="13" font-weight="700" fill="#1E3A8A">P1 · R03 剪贴板历史 (1.70 h · P0)</text>
+          <rect x="32" y="50" width="250" height="38" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5" />
+          <text x="46" y="74" font-size="12.5" font-weight="600" fill="#1E3A8A">T1.1 加密存储与隐私过滤 (0.60h)</text>
+          <rect x="322" y="50" width="250" height="38" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5" />
+          <text x="336" y="74" font-size="12.5" font-weight="600" fill="#1E3A8A">T1.2 历史浮窗与自动粘贴 (0.65h)</text>
+          <rect x="612" y="50" width="280" height="38" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5" />
+          <text x="626" y="74" font-size="12.5" font-weight="600" fill="#1E3A8A">T1.3 壳层/热键与配置隔离 (0.45h)</text>
+          <line x1="282" y1="69" x2="318" y2="69" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow)" />
+          <line x1="572" y1="69" x2="608" y2="69" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow)" />
+
+          <!-- Phase 2 lane -->
+          <rect x="16" y="118" width="900" height="86" rx="12" fill="#F8FAFC" stroke="#CBD5E1" />
+          <text x="32" y="142" font-size="13" font-weight="700" fill="#1E3A8A">P2 · R07 图片压缩与格式转换 (1.55 h · P0)</text>
+          <rect x="32" y="152" width="250" height="38" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5" />
+          <text x="46" y="176" font-size="12.5" font-weight="600" fill="#1E3A8A">T2.1 ImageIO 与 GPS 脱敏 (0.60h)</text>
+          <rect x="322" y="152" width="250" height="38" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5" />
+          <text x="336" y="176" font-size="12.5" font-weight="600" fill="#1E3A8A">T2.2 批量对比与防抖预估 (0.50h)</text>
+          <rect x="612" y="152" width="280" height="38" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5" />
+          <text x="626" y="176" font-size="12.5" font-weight="600" fill="#1E3A8A">T2.3 Finder/快捷工具三入口 (0.45h)</text>
+          <line x1="282" y1="171" x2="318" y2="171" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow)" />
+          <line x1="572" y1="171" x2="608" y2="171" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow)" />
+          <!-- Cross-phase shell integration order -->
+          <line x1="752" y1="88" x2="752" y2="148" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow)" />
+
+          <!-- Phase 3 lane -->
+          <rect x="16" y="220" width="900" height="92" rx="12" fill="#F8FAFC" stroke="#CBD5E1" />
+          <text x="32" y="244" font-size="13" font-weight="700" fill="#78350F">P3 · R06 应用卸载与残留管理 (1.60 h · P1)</text>
+          <rect x="32" y="256" width="202" height="38" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.5" />
+          <text x="42" y="280" font-size="12" font-weight="600" fill="#78350F">T3.1 扫描与保护分级 (0.50h)</text>
+          <rect x="254" y="256" width="212" height="38" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.5" />
+          <text x="264" y="280" font-size="12" font-weight="600" fill="#78350F">T3.2 精确残留与护栏 (0.45h)</text>
+          <rect x="486" y="256" width="202" height="38" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.5" />
+          <text x="496" y="280" font-size="12" font-weight="600" fill="#78350F">T3.3 复核与进废纸篓 (0.35h)</text>
+          <rect x="708" y="256" width="184" height="38" rx="8" fill="#FEF3C7" stroke="#D97706" stroke-width="1.5" />
+          <text x="718" y="280" font-size="12" font-weight="600" fill="#78350F">T3.4 卸载 UI 与总回归 (0.30h)</text>
+          <line x1="234" y1="275" x2="250" y2="275" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow)" />
+          <line x1="466" y1="275" x2="482" y2="275" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow)" />
+          <line x1="688" y1="275" x2="704" y2="275" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow)" />
+          <line x1="790" y1="190" x2="790" y2="252" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow)" />
+
+          <!-- Gate box -->
+          <rect x="944" y="64" width="160" height="206" rx="14" fill="#F3E8FF" stroke="#7C3AED" stroke-width="2" />
+          <text x="1024" y="138" text-anchor="middle" font-size="13.5" font-weight="700" fill="#4C1D95">确定性总门禁</text>
+          <text x="1024" y="162" text-anchor="middle" font-size="12" fill="#5B21B6">./test.sh</text>
+          <text x="1024" y="186" text-anchor="middle" font-size="11.5" fill="#6D28D9">macOS 13–27 模拟 SDK</text>
+          <text x="1024" y="206" text-anchor="middle" font-size="11.5" fill="#6D28D9">-warnings-as-errors</text>
+          <text x="1024" y="226" text-anchor="middle" font-size="11.5" fill="#6D28D9">+ 全裁剪开关验证</text>
+          <line x1="892" y1="69" x2="940" y2="120" stroke="#7C3AED" stroke-width="1.6" marker-end="url(#arrow)" />
+          <line x1="892" y1="171" x2="940" y2="171" stroke="#7C3AED" stroke-width="1.6" marker-end="url(#arrow)" />
+          <line x1="892" y1="275" x2="940" y2="220" stroke="#7C3AED" stroke-width="1.6" marker-end="url(#arrow)" />
+        </svg>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>4. 关键工程边界与验收门禁摘要</h2>
+      <div class="task-detail-grid">
+        <div class="task-card">
+          <h3><span class="badge badge-p0">阶段一 · R03</span> <code>Clipboard/</code>（T1.1 – T1.3）</h3>
+          <ul>
+            <li><strong>加密与防弹窗</strong>：存放于 <code>~/Library/Application Support/QuintBar/ClipboardHistory</code>（<code>0700/0600</code> + <code>O_NOFOLLOW</code> + <code>AES.GCM</code>），零 Keychain 调用，绝不进入便携导出 JSON。</li>
+            <li><strong>隐私跳过</strong>：强制过滤 <code>ConcealedType</code>、<code>TransientType</code>、<code>AutoGeneratedType</code>、1Password 类型、<code>IsSecureEventInputEnabled()</code> 及本程序回写标记 <code>local.quintbar.clipboard.replay</code>。</li>
+            <li><strong>自动粘贴降级</strong>：开启自动粘贴但未授辅助功能或处于安全输入态时，仅写回系统剪贴板并给出非阻塞提示。</li>
+          </ul>
+        </div>
+        <div class="task-card">
+          <h3><span class="badge badge-p0">阶段二 · R07</span> <code>ImageTools/</code>（T2.1 – T2.3）</h3>
+          <ul>
+            <li><strong>动态格式能力</strong>：基于 <code>CGImageDestinationCopyTypeIdentifiers()</code> 动态暴露可写格式，兼容 macOS 13–27；透明转不透明自动合成底色，多帧动图默认防毁帧保护。</li>
+            <li><strong>隐私与原件安全</strong>：默认剥离 <code>{GPS}</code> 经纬度字典，默认输出 <code>O_CREAT | O_EXCL</code> 无冲突副本；压缩后若反向变大显式标记提醒，原图字节 100% 不变。</li>
+            <li><strong>扩展解耦铁律</strong>：<code>Finder/Shared</code> 仅新增 <code>FinderCommand.imageTools</code> 枚举并通过 <code>FinderIntegration.onOpenImageTools</code> 回调主进程，确保 <code>--without-finder</code> 与扩展独立单测零耦合通过。</li>
+          </ul>
+        </div>
+        <div class="task-card">
+          <h3><span class="badge badge-p1">阶段三 · R06</span> <code>AppUninstaller/</code>（T3.1 – T3.4）</h3>
+          <ul>
+            <li><strong>系统与自身保护</strong>：<code>/System/</code>、SIP 受限标志（<code>SF_RESTRICTED</code>）、只读受管目录及 QuintBar 自身强制标为受保护不可卸载。</li>
+            <li><strong>精确残留白名单</strong>：仅限 <code>~/Library</code> 下 9 类固定子目录匹配完整 <code>CFBundleIdentifier</code>，<strong>初始默认全部不勾选</strong>；严禁扫描用户文档目录或 <code>Google/Adobe/Microsoft</code> 等共享厂商根目录。</li>
+            <li><strong>可恢复删除</strong>：执行前二次校验 <code>lstat</code> + <code>CFBundleIdentifier</code>（防 TOCTOU）与运行态进程；全模块严禁调用 <code>removeItem</code>，统一走 <code>trashItem</code> 移入系统废纸篓。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

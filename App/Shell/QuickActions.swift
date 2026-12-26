@@ -32,6 +32,18 @@ struct QuickAction: Identifiable {
                 return ["搜应用", "搜文件", "搜项目", "系统指令", "Alfred"]
                     .contains { $0.localizedCaseInsensitiveContains(needle) }
             }
+            if action.id == "page.imageTools" {
+                return ["图片压缩", "格式转换", "webp", "heic", "jpeg", "png", "移除 GPS"]
+                    .contains { $0.localizedCaseInsensitiveContains(needle) }
+            }
+            if action.id == "page.clipboard" || action.id == "command.clipboardHistory" {
+                return ["剪切板", "复制历史", "clipboard", "pasteboard"]
+                    .contains { $0.localizedCaseInsensitiveContains(needle) }
+            }
+            if action.id == "page.appUninstaller" {
+                return ["卸载应用", "残留清理", "应用大小", "uninstall"]
+                    .contains { $0.localizedCaseInsensitiveContains(needle) }
+            }
             // Retain the previous search terms without displaying the old name.
             if (action.id == "page.menuBar" || action.target == .menuBar) &&
                 "展开隐藏图标".localizedCaseInsensitiveContains(needle) { return true }
@@ -134,6 +146,7 @@ private struct QuickActionList: View {
             list.append(command(.showFrontAppShortcuts, title: (app.localizedName ?? "前台应用") + " 快捷键速查", icon: "command.square"))
         }
         list.append(QuickAction("shelf", "打开暂存架 · \(model.shelfCount) 项", "tray") { model.onOpenShelf?() })
+        list.append(command(.clipboardHistory, title: "打开剪贴板历史", icon: ToolPage.clipboard.icon))
         list.append(command(.quickTools, title: "呼出快捷工具", icon: ToolPage.quickTools.icon))
         if !tool.busy {
             if tool.lastRegion != nil { list.append(command(.repeatCapture, title: "重复上次选区", icon: "arrow.counterclockwise")) }

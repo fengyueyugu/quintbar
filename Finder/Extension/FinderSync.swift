@@ -191,6 +191,7 @@ final class QuintBarFinderSync: FIFinderSync {
         case .copyTo: return background ? nil : #selector(copyToFolder(_:))
         case .moveTo: return background ? nil : #selector(moveToFolder(_:))
         case .stageForShelf: return background ? nil : #selector(stageForShelfItems(_:))
+        case .imageTools: return background ? nil : #selector(imageToolsItems(_:))
         case .paste: return background ? #selector(pasteInContainer(_:)) : #selector(pasteInItem(_:))
         case .terminal: return background ? #selector(terminalInContainer(_:)) : #selector(terminalInItem(_:))
         case .appleTerminal: return background ? #selector(systemTerminalInContainer(_:)) : #selector(systemTerminalInItem(_:))
@@ -296,6 +297,11 @@ final class QuintBarFinderSync: FIFinderSync {
         guard !selected.isEmpty else { return }
         run(.stageForShelf)
     }
+    @objc private func imageToolsItems(_ sender: Any?) {
+        let selected = finder.selectedItemURLs() ?? []
+        guard !selected.isEmpty else { return }
+        run(.imageTools)
+    }
     @objc private func pasteInItem(_ sender: Any?) { run(.paste) }
     @objc private func pasteInContainer(_ sender: Any?) { run(.paste, container: true) }
     @objc private func terminalInItem(_ sender: Any?) { run(.terminal) }
@@ -322,7 +328,7 @@ final class QuintBarFinderSync: FIFinderSync {
             let trigger = try FinderBridge.address(for: request)
             let host = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             let config = NSWorkspace.OpenConfiguration()
-            config.activates = command == .copyTo || command == .moveTo || command == .openSettings
+            config.activates = command == .copyTo || command == .moveTo || command == .openSettings || command == .imageTools
             config.addsToRecentItems = false
             NSWorkspace.shared.open([trigger], withApplicationAt: host, configuration: config) { _, error in
                 if let error {
