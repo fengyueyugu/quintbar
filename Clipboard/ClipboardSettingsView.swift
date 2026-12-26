@@ -79,14 +79,14 @@ struct ClipboardSettingsView: View {
                 Button(controller.isPaused ? "恢复记录" : "暂停记录") {
                     controller.togglePaused()
                 }
-                .workbenchGlassButton()
+                .workbenchActionButton()
             }
 
             if !controller.items.isEmpty {
                 Button("清空…", role: .destructive) {
                     showingClearConfirm = true
                 }
-                .workbenchGlassButton()
+                .workbenchActionButton()
             }
         } footer: {
             storageFooterMeter
@@ -180,7 +180,7 @@ struct ClipboardSettingsView: View {
                 controller.openAccessibilitySettings()
             }
             .controlSize(.small)
-            .workbenchGlassButton()
+            .workbenchActionButton()
         }
     }
 
@@ -238,6 +238,8 @@ struct ClipboardSettingsView: View {
         Button(action: action) {
             Text(label)
                 .font(.system(size: 11.5, weight: selected ? .semibold : .medium, design: .rounded).monospacedDigit())
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(selected ? accent : .primary.opacity(0.78))
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
@@ -275,13 +277,13 @@ struct ClipboardSettingsView: View {
                         chooseAppToExclude()
                     }
                     .controlSize(.small)
-                    .workbenchGlassButton()
+                    .workbenchActionButton()
 
                     Button(showingCustomBundleInput ? "收起手动输入" : "手动输入 Bundle ID…") {
                         showingCustomBundleInput.toggle()
                     }
                     .controlSize(.small)
-                    .workbenchGlassButton()
+                    .workbenchActionButton()
 
                     Spacer()
 

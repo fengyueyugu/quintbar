@@ -92,7 +92,7 @@ struct ImageToolsView: View {
             Button("添加图片或文件夹…") {
                 controller.openFilePicker()
             }
-            .workbenchGlassButton()
+            .workbenchActionButton()
             .disabled(controller.isRunningBatch)
 
             if controller.isRunningBatch {
@@ -100,6 +100,7 @@ struct ImageToolsView: View {
                     controller.cancelBatch()
                 }
                 .workbenchGlassButton(prominent: true)
+                .tint(.red)
             } else {
                 Button("开始批量输出副本") {
                     controller.startBatch()
@@ -113,14 +114,14 @@ struct ImageToolsView: View {
                 Button("在 Finder 中显示成品") {
                     controller.revealOutputsInFinder()
                 }
-                .workbenchGlassButton()
+                .workbenchActionButton()
             }
 
             if !controller.items.isEmpty && !controller.isRunningBatch {
                 Button("清空队列") {
                     controller.clearAll()
                 }
-                .workbenchGlassButton()
+                .workbenchActionButton()
             }
         } footer: {
             heroFooter
@@ -313,21 +314,28 @@ struct ImageToolsView: View {
                     if let err = controller.estimateError {
                         SettingsNotice(text: err, tone: WorkbenchColors.attention(for: scheme), symbol: "exclamationmark.triangle.fill")
                     } else if let est = controller.currentEstimate {
+                        let dimText = (est.sourceWidth == est.outputWidth && est.sourceHeight == est.outputHeight)
+                            ? String(format: "%d×%d px", est.outputWidth, est.outputHeight)
+                            : String(format: "%d×%d → %d×%d", est.sourceWidth, est.sourceHeight, est.outputWidth, est.outputHeight)
                         HStack(spacing: 12) {
-                            Label(
-                                "\(est.sourceWidth)×\(est.sourceHeight) → \(est.outputWidth)×\(est.outputHeight)",
-                                systemImage: "aspectratio"
-                            )
+                            Label(dimText, systemImage: "aspectratio")
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                             if est.hadGPSStripped {
                                 Label("已剥离定位", systemImage: "location.slash.fill")
                                     .foregroundStyle(WorkbenchColors.success(for: scheme))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
                             if est.hadAlphaFlattened {
                                 Label("透明合成底色", systemImage: "square.stack.3d.up")
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
-                            Spacer()
+                            Spacer(minLength: 4)
                             if previewMode == .split {
-                                Text("左右拖动分割线对比")
+                                Text("左右拖动分割线")
+                                    .lineLimit(1)
                                     .workbenchTertiaryText()
                             }
                         }
@@ -594,13 +602,13 @@ struct ImageToolsView: View {
                             controller.options.destination = .sameDirectoryCopy
                         }
                         .controlSize(.small)
-                        .workbenchGlassButton()
+                        .workbenchActionButton()
                     }
                     Button("指定文件夹…") {
                         controller.chooseOutputDirectory()
                     }
                     .controlSize(.small)
-                    .workbenchGlassButton()
+                    .workbenchActionButton()
                 }
             }
             SettingsDivider()
@@ -639,6 +647,8 @@ struct ImageToolsView: View {
         Button(action: action) {
             Text(label)
                 .font(.system(size: 11.5, weight: selected ? .semibold : .medium, design: .rounded).monospacedDigit())
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(selected ? accent : .primary.opacity(0.78))
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)

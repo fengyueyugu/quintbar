@@ -74,7 +74,7 @@ struct AppUninstallerView: View {
                 Button("取消扫描") {
                     controller.cancelScan()
                 }
-                .workbenchGlassButton()
+                .workbenchActionButton()
             } else {
                 Button(controller.apps.isEmpty ? "开始扫描" : "重新扫描") {
                     controller.startScan()
@@ -86,7 +86,7 @@ struct AppUninstallerView: View {
             Button("打开废纸篓…") {
                 controller.openSystemTrash()
             }
-            .workbenchGlassButton()
+            .workbenchActionButton()
         } footer: {
             heroFooter
         }
@@ -209,6 +209,8 @@ struct AppUninstallerView: View {
         } label: {
             Text(shortTitle)
                 .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(selected ? accent : .primary.opacity(0.78))
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
@@ -321,7 +323,7 @@ struct AppUninstallerView: View {
     }
 
     private func selectedAppHeader(for app: InstalledAppRecord) -> some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .fill(Color.primary.opacity(scheme == .dark ? 0.06 : 0.035))
@@ -345,6 +347,17 @@ struct AppUninstallerView: View {
                         .padding(.vertical, 1.5)
                         .background(Color.primary.opacity(0.06), in: Capsule())
                         .fixedSize()
+
+                    Spacer(minLength: 6)
+
+                    Button {
+                        controller.revealInFinder(app.url)
+                    } label: {
+                        Label("Finder", systemImage: "folder")
+                    }
+                    .controlSize(.small)
+                    .workbenchActionButton()
+                    .help("在 Finder 中定位应用包")
                 }
 
                 HStack(spacing: 8) {
@@ -359,6 +372,7 @@ struct AppUninstallerView: View {
                         .font(.system(size: 11))
                         .workbenchTertiaryText()
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
 
                 Text((app.url.path as NSString).abbreviatingWithTildeInPath)
@@ -367,17 +381,6 @@ struct AppUninstallerView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-
-            Spacer(minLength: 6)
-
-            Button {
-                controller.revealInFinder(app.url)
-            } label: {
-                Label("Finder", systemImage: "folder")
-            }
-            .controlSize(.small)
-            .workbenchGlassButton()
-            .help("在 Finder 中定位应用包")
         }
     }
 
@@ -404,14 +407,14 @@ struct AppUninstallerView: View {
                         controller.selectAllExactResiduals()
                     }
                     .controlSize(.mini)
-                    .workbenchGlassButton()
+                    .workbenchActionButton()
                 }
                 if controller.selectedResidualCount > 0 {
                     Button("清空勾选") {
                         controller.deselectAllResiduals()
                     }
                     .controlSize(.mini)
-                    .workbenchGlassButton()
+                    .workbenchActionButton()
                 }
             }
 
