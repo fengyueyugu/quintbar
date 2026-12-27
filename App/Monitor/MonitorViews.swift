@@ -183,12 +183,17 @@ struct MonitorSectionView: View {
     @ObservedObject private var monitor = SystemMonitor.shared
     let controls: MonitorControls
     let inspector: MonitorInspector
+    var extraFooter: AnyView? = nil
 
     var body: some View {
         VStack(spacing: 0) {
             MonitorDashboard(sample: monitor.sample, controls: controls, inspector: inspector)
             MonitorToolsView(controls: controls, power: controls.power, lid: controls.power.clamshell)
-                .frame(height: 110).padding(.top, 6).padding(.bottom, 10)
+                .frame(height: 110).padding(.top, 6).padding(.bottom, extraFooter == nil ? 10 : 6)
+            if let extraFooter {
+                extraFooter
+                    .padding(.bottom, 10)
+            }
         }.padding(.horizontal, 14)
     }
 }

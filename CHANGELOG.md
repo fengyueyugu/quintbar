@@ -2,6 +2,17 @@
 
 All notable changes to QuintBar are documented in this file.
 
+## [0.2.69](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.69) - 2026-12-27
+
+- 原位融合升级「窗口与桌面 → 显示器」（`R09 屏幕助手`，零重复侧栏页面、零新增常驻状态栏图标）：
+  - 多显示器硬件指纹记忆：按 `Vendor + Product + Serial` 独立记忆每台显示器的亮度与暖色设置，热插拔或切换主副屏后自动归位；100% 兼容保留 `MSI MD342CQP` `2580×1080` 2× HiDPI 系统覆盖安装/备份/还原能力。
+  - 三层异步调光与系统夜览：内建屏/苹果屏走 `DisplayServices` 原生硬件背光；外接屏由独立后台 `DisplayDDCActor` 异步探测 `IOAVService` DDC/CI VCP `0x10`（最新值合并节流保障 VESA 55ms 间距、绝不阻塞主线程），不可达时诚实标注并降级为带 `≥ 0.22` 防黑屏下限的 `CGDisplayTransfer` 软件调暗（升级回硬件背光或退出时自动还原 ColorSync）；联动 `CoreBrightness` 系统夜览（带 `NSGetSizeAndAlignment` 运行时结构体边界校验）及单屏独立低蓝光暖色滑杆。
+  - 全显示器 HiDPI/1× 分辨率与刷新率安全切换：试用期采用 `.forAppOnly` 会话级提交并内置 15 秒超时自动回滚（支持连续未确认切换锚定原始安全模式、确认后固化 `.permanently`，同时接入自动更新空闲守卫）。
+  - 状态栏快捷控制：既有状态栏展开面板内嵌紧凑亮度滑杆与夜览开关（`DisplayMenuBarQuickStrip`），状态栏右键菜单与全局快捷键/手势同步支持「当前屏幕亮度 +/-」与「切换夜晚护眼」。
+- 新增「输入 → 键位直达」（`R04`）：
+  - 59 键物理 ANSI 键帽可视化映射（按硬件虚拟 `keyCode` 建模防中英文输入法漂移，含 `F`/`J` 盲打定位凸起），支持绑定本机应用（`bundleID + fallbackPath` 稳定标识与卸载缺失修复提示）及 15 项 QuintBar 高频内置动作。
+  - 双模触发：模式一通过全局热键弹出 `888×452` 居中物理键帽浮窗，单键即刻启动且不向后台窗口泄漏字符、长按不重复触发；模式二可选开启修饰键（默认 `⌃⌥`）免弹窗后台直达，采用独立 Carbon `'KYLN'` 差分槽位管理，在安全输入与快捷键录制期间自动静默并支持录制转发与跨模块双向冲突自检。
+
 ## [0.2.68](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.68) - 2026-12-27
 
 - 补齐截图工作流与全预览界面的【翻译】直达入口：

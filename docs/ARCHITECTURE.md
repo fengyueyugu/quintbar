@@ -32,6 +32,7 @@ quintbar/
 ├── Gestures/                     # 触控板多指手势（Rust 识别核心 + C MultitouchSupport 采集进程）
 ├── Selection/                    # 屏幕划词（AX 文本提取 + 兼容策略 + 悬浮动作条）
 ├── Keyboard/                     # 键盘发现、按设备改键、可视化多步操作与本机加密文件
+├── KeyLauncher/                  # 键位直达：59 键物理 ANSI 键帽映射、浮窗单键启动与修饰键免弹窗直达（应用 + 内置动作）
 ├── Clipboard/                    # 剪贴板历史（0700/0600 AES-GCM 本机加密存储、保密项过滤、悬浮面板与可选自动粘贴）
 ├── ImageTranslation/             # 多入口图片翻译（Vision 33 语种段落聚类、Apple Translation / 本机 oMLX 路由与原位版面回填）
 ├── ImageTools/                   # 本地图片批量压缩与动态格式转换（ImageIO 离线编解码、默认剥离 GPS、O_EXCL 副本输出）
@@ -43,7 +44,7 @@ quintbar/
 ├── Finder/                       # FinderSync 右键扩展（QuintBarFinder.appex）与文件传输宿主
 ├── Fans/                         # AppleSMC 温度/转速遥测与签名隔离的限时散热助手/服务
 ├── Power/                        # 出行休眠体检、阻止休眠扫描、服务器常驻与内建屏防偷窥黑屏
-├── Display/                      # 已实测外接屏的 HiDPI 显示覆盖、原生/HiDPI 切换与管理员授权安装
+├── Display/                      # 多显示器屏幕助手：硬件指纹记忆、三层亮度/夜览调光、15 秒回滚分辨率/刷新率与已验证机型 HiDPI 覆盖
 └── Scripts/                      # 统一构建配置、源码清单、安装器、签名连续性与验收脚本
 ```
 
@@ -91,6 +92,8 @@ flowchart LR
 | 图片翻译 | 主应用内 `ImageTranslation/` | Swift / Vision / Translation / CoreText | Vision 33 语种段落聚类，默认仅走 Apple 原生离线翻译与本机 `127.0.0.1` `oMLX` 回环端点（可选自定义密钥以 `0700`/`0600` AES-GCM 存放），外环色彩采样原位回填且不改原图 |
 | PDF 处理 | 主应用内 `PDFTools/` | Swift / PDFKit / CoreGraphics / QuartzFilters | 前置检出 `/Sig` 数字签名与加密锁，动态 XML `.qfilter` 分页流式压缩并克隆回填目录书签，支持合并/提取/旋转并通过 `O_EXCL` 输出无冲突副本 |
 | 应用卸载 | 主应用内 `AppUninstaller/` | Swift / Spotlight (`MDItem`) | 系统/SIP/自身受保护不可卸载；关联数据限定 `~/Library` 9 类白名单精确匹配且默认不勾选，经 TOCTOU 复核后仅移入废纸篓 |
+| 显示器与屏幕助手 | 主应用内 `Display/` | Swift / CoreGraphics / DisplayServices / IOAVService / CoreBrightness | 内建屏走原生背光，外接屏由后台 `actor` 异步探测 DDC/CI 防止 I2C 超时卡死主线程，不可达时诚实降级为 ≥ 0.22 防黑屏 Gamma 软件调暗（退出自动恢复 ColorSync），分辨率切换内置 15 秒自动回滚 |
+| 键位直达 | 主应用内 `KeyLauncher/` | Swift / AppKit / Carbon (`'KYLN'`) | 按物理虚拟 `keyCode` 建模防输入法漂移；浮窗单键消费不泄漏字符且防长按重放；免弹窗模式独立 Carbon 签名注册，在安全输入与热键录制时自动静默 |
 
 [键盘管理](designs/001-keyboard-management.md)在主应用内使用 IOKit 发现设备。仅在用户启用、辅助功能已授权且有活动规则时安装 Quartz 事件回调。独立线程处理按键，文件读取、文字解密和操作执行在回调之外进行。每条规则有独立的本机密钥和密文文件，均限当前账户读取。快捷输入不访问钥匙串，偏好与配置导出不保存文字内容。
 

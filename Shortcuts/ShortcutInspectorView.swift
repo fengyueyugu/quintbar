@@ -323,8 +323,12 @@ extension ShortcutReviewTarget {
         case .openShelf: .shelf
         case .quickActions: .actions
         case .quickTools: .quickTools
+        case .keyLauncher: .keyLauncher
         case .clipboardHistory: .clipboardHistory
         case .translateImage: .imageTranslation
+        case .displayBrightnessUp: .displayBrightnessUp
+        case .displayBrightnessDown: .displayBrightnessDown
+        case .toggleNightShift: .toggleNightShift
         case .restoreWorkspace: .workspace(command.workspaceID)
         }
     }
@@ -342,6 +346,7 @@ struct ShortcutInspectorView: View {
     @AppStorage("recording.shortcut") private var recordingBinding: Data?
     @AppStorage("toolCommands.hotkeys.v1") private var commandData: Data?
     @AppStorage("actions.shortcut") private var actionsBinding: Data?
+    @AppStorage("keyLauncher.config.v1") private var keyLauncherData: Data?
     @State private var query: ShortcutQuery
     @State private var menuShortcuts: [ShortcutFact] = []
     @State private var showCoverage = false
@@ -390,6 +395,66 @@ struct ShortcutInspectorView: View {
             for item in bindings {
                 rows.append(ShortcutFact(chord: item.chord, scope: .globalPreference, owner: owner, name: "QuintBar",
                     action: item.command.label, source: "QuintBar 动作热键配置", localTarget: .command(item.command)))
+            }
+        }
+        struct StoredKeyLauncherConfig: Decodable {
+            struct StoredTarget: Decodable {
+                struct AppPayload: Decodable { let displayName: String }
+                struct BuiltinPayload: Decodable { let _0: String }
+                let application: AppPayload?
+                let builtin: BuiltinPayload?
+                var label: String {
+                    if let name = application?.displayName, !name.isEmpty { return name }
+                    switch builtin?._0 {
+                    case "captureArea": return "框选截图"
+                    case "scrollCapture": return "滚动长截图"
+                    case "recognizeText": return "屏幕取字 (OCR)"
+                    case "translateArea": return "框选图片翻译"
+                    case "openImageTranslation": return "图片翻译工坊"
+                    case "clipboardHistory": return "剪贴板历史"
+                    case "openShelf": return "打开暂存架"
+                    case "quickTools": return "呼出快捷工具"
+                    case "openPDFTools": return "PDF 处理"
+                    case "openImageTools": return "图片压缩转换"
+                    case "openAppUninstaller": return "应用卸载"
+                    case "openDisplayAssistant": return "显示器与亮度"
+                    case "brightnessUp": return "当前屏幕亮度 +"
+                    case "brightnessDown": return "当前屏幕亮度 -"
+                    case "toggleNightShift": return "切换夜晚护眼"
+                    default: return "内置动作"
+                    }
+                }
+            }
+            struct StoredBinding: Decodable {
+                let keyCode: UInt16
+                let target: StoredTarget
+                let allowDirect: Bool
+            }
+            let directTriggerEnabled: Bool
+            let directModifier: String
+            let bindings: [StoredBinding]
+        }
+        if let keyLauncherData,
+           let kl = try? JSONDecoder().decode(StoredKeyLauncherConfig.self, from: keyLauncherData),
+           kl.directTriggerEnabled {
+            let flags: NSEvent.ModifierFlags = switch kl.directModifier {
+            case "option": [.option]
+            case "control": [.control]
+            case "controlShift": [.control, .shift]
+            case "controlCommand": [.control, .command]
+            default: [.control, .option]
+            }
+            for item in kl.bindings where item.allowDirect {
+                let chord = ShortcutChord(keyCode: item.keyCode, modifiers: flags)
+                rows.append(ShortcutFact(
+                    chord: chord,
+                    scope: .globalPreference,
+                    owner: owner,
+                    name: "QuintBar",
+                    action: "键位直达 · " + item.target.label,
+                    source: "键位直达免弹窗组合键",
+                    localTarget: .keyLauncher
+                ))
             }
         }
         return rows

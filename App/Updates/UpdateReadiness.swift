@@ -17,6 +17,7 @@ struct UpdateActivityState: Equatable, Sendable {
     var pdfBatchActive: Bool = false
     var imageTranslationActive: Bool = false
     var appUninstallActive: Bool = false
+    var displayConfirmationPending: Bool = false
     var workbenchFocused: Bool = false
 
     var blockingReasons: [String] {
@@ -37,6 +38,7 @@ struct UpdateActivityState: Equatable, Sendable {
         if pdfBatchActive { reasons.append("PDF 处理任务正在进行") }
         if imageTranslationActive { reasons.append("图片翻译任务正在进行") }
         if appUninstallActive { reasons.append("应用卸载操作正在进行") }
+        if displayConfirmationPending { reasons.append("显示器分辨率切换正在等待确认") }
         if workbenchFocused { reasons.append("工作台窗口处于前台焦点") }
         return reasons
     }

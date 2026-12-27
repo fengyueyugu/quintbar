@@ -71,6 +71,7 @@ import Combine
             self.workbenchDismissedForCapture = !keepWorkbench || self.window?.isVisible != true
             self.actions.close()
             self.quickToolsPanel.close()
+            self.model.keyLauncher.hidePanel(restorePreviousApp: false)
             self.frontAppShortcutPanel.close(restoreFocus: false)
             self.shakeMonitor.cancel()
             self.notices.close()
@@ -102,10 +103,25 @@ import Combine
         menuBarExpansion.monitorSection = { [weak self] in
             let monitor = SystemMonitor.shared
             guard let self, monitor.enabled else { return nil }
-            return MenuBarMonitorSection(first: monitor.first, collapsed: monitor.collapsed,
+            let quickDisplayStrip = DisplayMenuBarQuickStrip(
+                controller: self.model.displayModes,
+                onOpenDisplaySettings: { [weak self] in
+                    self?.menuBarExpansion.close()
+                    self?.showDisplay()
+                }
+            )
+            return MenuBarMonitorSection(
+                first: monitor.first,
+                collapsed: monitor.collapsed,
                 header: AnyView(MonitorSectionHeader(collapsed: monitor.collapsed, inspector: self.menuInspector)),
-                content: AnyView(MonitorSectionView(controls: controls, inspector: self.menuInspector)),
-                closeDetail: { [weak self] in self?.menuInspector.close() ?? false })
+                content: AnyView(MonitorSectionView(
+                    controls: controls,
+                    inspector: self.menuInspector,
+                    extraFooter: AnyView(quickDisplayStrip)
+                )),
+                closeDetail: { [weak self] in self?.menuInspector.close() ?? false },
+                expandedHeight: 564
+            )
         }
         SystemMonitor.shared.layoutChanged = { [weak self] in
             self?.menuBarExpansion.refreshMonitor()
@@ -150,12 +166,15 @@ import Combine
                 self?.showPanel()
             }
         }
+        model.showToast = { [weak self] text, symbol in
+            self?.notices.show(text, on: self?.currentInteractionScreen(), symbol: symbol, tint: .accentColor)
+        }
         shelfObservation = shelfPanel.store.$items.map(\.count).removeDuplicates().sink { [weak self] in
             self?.model.shelfCount = $0
         }
         model.shelfItemCountProvider = { [weak self] in self?.shelfPanel.store.updateBlockingCount ?? 0 }
         model.workbenchFocusedProvider = { [weak self] in
-            self?.window?.isKeyWindow == true || self?.quickToolsPanel.visible == true
+            self?.window?.isKeyWindow == true || self?.quickToolsPanel.visible == true || self?.model.keyLauncher.isPanelVisible == true
         }
         model.screenshots.onRecordingState = { [weak self] state in
             self?.updateRecordingIndicator(state)
@@ -213,6 +232,11 @@ import Combine
             switch tool {
             case .clipboardHistory:
                 self.model.clipboard.showPanel()
+            case .keyLauncher:
+                self.model.keyLauncher.showPanel()
+            case .displayAssistant:
+                self.model.page = .display
+                self.showPanel()
             case .imageTranslation:
                 let targetImage = urls.first(where: { ImageTranslationController.isSupportedImageExtension($0.pathExtension) }) ?? urls.first
                 if let targetImage {
@@ -340,7 +364,8 @@ import Combine
             let recording = self.model.screenshots.shortRecording.state
             return !self.model.screenshots.busy && (recording == .idle || recording.isReviewing) &&
                 !self.model.isMigratingConfiguration && !self.model.shortcutsSuspended &&
-                !self.actions.visible && !self.quickToolsPanel.visible && !self.frontAppShortcutPanel.isOpen && self.activeStatusMenuScreen == nil
+                !self.actions.visible && !self.quickToolsPanel.visible && !self.model.keyLauncher.isPanelVisible &&
+                !self.model.clipboard.isPanelVisible && !self.frontAppShortcutPanel.isOpen && self.activeStatusMenuScreen == nil
         }
         pointerShakeMenu.isReviewing = { [weak self] in self?.model.screenshots.shortRecording.state.isReviewing == true }
         pointerShakeMenu.willPresent = { [weak self] in
@@ -454,13 +479,18 @@ import Combine
             self.menuBarExpansion.preferencesChanged()
             // A tool can activate QuintBar while the workbench is closed.
             guard NSApp.activationPolicy() == .regular else { return }
-            if !self.workbenchDismissedForCapture && !wasUsingTool && !self.actions.visible && !self.frontAppShortcutPanel.isOpen && NSApp.modalWindow == nil && !self.model.showingPermissions { self.restoreWindow() }
+            if !self.workbenchDismissedForCapture && !wasUsingTool && !self.actions.visible && !self.quickToolsPanel.visible &&
+                !self.model.keyLauncher.isPanelVisible && !self.model.clipboard.isPanelVisible &&
+                !self.frontAppShortcutPanel.isOpen && NSApp.modalWindow == nil && !self.model.showingPermissions {
+                self.restoreWindow()
+            }
         }
     }
 
     private func restoreWindow() {
         guard !model.screenshots.busy, !model.screenshots.ownsBackgroundFocus, !model.windowGather.isBusy,
-              !actions.visible, !quickToolsPanel.visible, !frontAppShortcutPanel.isOpen else { return }
+              !actions.visible, !quickToolsPanel.visible, !model.keyLauncher.isPanelVisible,
+              !model.clipboard.isPanelVisible, !frontAppShortcutPanel.isOpen else { return }
         let documents = NSApp.orderedWindows.filter { $0.styleMask.contains(.titled) && $0.canBecomeMain }
         if let visible = documents.first(where: {
             $0.isVisible && !$0.isMiniaturized && ($0.isOnActiveSpace || $0 === window)
@@ -576,6 +606,7 @@ import Combine
         pointerShakeMenu.updateDisplayFrames()
         menuBarExpansion.close()
         shelfPanel.repositionIfNeeded()
+        model.displayModes.refresh()
         model.menuBarPreferences.refreshDisplays()
         statusItem.refresh(afterHostChange: true)
         model.windowGather.scheduleProfileSwitch()

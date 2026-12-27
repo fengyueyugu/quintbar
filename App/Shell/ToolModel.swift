@@ -6,7 +6,7 @@ import ServiceManagement
 import UserNotifications
 
 enum ToolPage: String, CaseIterable, Identifiable {
-    case overview, settings, quickTools, clipboard, windowGather, display, menuBar, gestures, keyboard, shortcuts, finder, pdfTools, appUninstaller, selection, screenshots, recording, ocr, imageTranslation, imageTools, fans, power, interconnect
+    case overview, settings, quickTools, keyLauncher, clipboard, windowGather, display, menuBar, gestures, keyboard, shortcuts, finder, pdfTools, appUninstaller, selection, screenshots, recording, ocr, imageTranslation, imageTools, fans, power, interconnect
     var id: Self { self }
 
     var title: String {
@@ -14,6 +14,7 @@ enum ToolPage: String, CaseIterable, Identifiable {
         case .overview: "工作台"
         case .settings: "通用设置"
         case .quickTools: "快捷工具"
+        case .keyLauncher: "键位直达"
         case .clipboard: "剪贴板历史"
         case .windowGather: "窗口汇聚"
         case .display: "显示器"
@@ -41,9 +42,10 @@ enum ToolPage: String, CaseIterable, Identifiable {
         case .overview: "square.grid.2x2"
         case .settings: "gearshape"
         case .quickTools: "magnifyingglass"
+        case .keyLauncher: "square.grid.3x2"
         case .clipboard: "doc.on.clipboard"
         case .windowGather: "macwindow.on.rectangle"
-        case .display: "display"
+        case .display: "display.2"
         case .menuBar: "menubar.rectangle"
         case .keyboard: "keyboard"
         case .shortcuts: "command.square"
@@ -121,6 +123,7 @@ enum WorkbenchRoute: Equatable {
     var showActions: (() -> Void)?
     var showQuickTools: (() -> Void)?
     var showFailure: ((String, ToolPage) -> Void)?
+    var showToast: ((String, String) -> Void)?
     var hasExternalApp: (() -> Bool)?
 
     static func destination(_ target: ShortcutReviewTarget) -> ToolPage {
@@ -130,6 +133,7 @@ enum WorkbenchRoute: Equatable {
         case .recording: return .recording
         case .actions: return .settings
         case .quickTools: return .quickTools
+        case .keyLauncher: return .keyLauncher
         case .clipboardHistory: return .clipboard
         case .imageTranslation: return .imageTranslation
         case .frontApp: return .shortcuts
@@ -137,6 +141,7 @@ enum WorkbenchRoute: Equatable {
         case .shelf: return .settings
         case .recognition: return .ocr
         case .repeatArea: return .screenshots
+        case .displayBrightnessUp, .displayBrightnessDown, .toggleNightShift: return .display
         case .workspace: return .windowGather
         }
     }
@@ -165,6 +170,10 @@ enum WorkbenchRoute: Equatable {
                 actionKeyError = "组合键 \(key.displayName) 已分配给「\(hit.command.label)」，请更换其他组合键。"
                 return
             }
+            if let klHit = keyLauncher.hasDirectConflict(with: key) {
+                actionKeyError = "组合键 \(key.displayName) 已分配给\(klHit)，请更换其他组合键。"
+                return
+            }
         }
         do {
             try quickActionKey.replace(with: key)
@@ -172,6 +181,7 @@ enum WorkbenchRoute: Equatable {
             else { settings.removeObject(forKey: "actions.shortcut") }
             actionsKey = key
             actionKeyError = nil
+            keyLauncher.refreshConflictChecks()
         } catch { actionKeyError = error.localizedDescription }
     }
 
@@ -193,6 +203,7 @@ enum WorkbenchRoute: Equatable {
     @Published var querySeed: ShortcutChord?
     let keyboard: KeyboardController
     let quickTools = QuickToolsStore()
+    let keyLauncher = KeyLauncherController(recordingShortcutProvider: { ShortcutRecorder.isRecording })
     let clipboard = ClipboardController()
     let imageTools = ImageToolsController()
     let imageTranslation = ImageTranslationController()
@@ -229,6 +240,7 @@ enum WorkbenchRoute: Equatable {
                 pdfBatchActive: self.pdfTools.isBusy,
                 imageTranslationActive: self.imageTranslation.isTranslating || self.imageTranslation.isFloatingPanelVisible,
                 appUninstallActive: self.appUninstaller.isUninstalling,
+                displayConfirmationPending: self.displayModes.pendingConfirmation != nil,
                 workbenchFocused: self.workbenchFocusedProvider?() ?? false
             )
         },
@@ -241,9 +253,13 @@ enum WorkbenchRoute: Equatable {
             var list: [(String, ShortcutChord)] = []
             if let rec = self.screenshots.recordingHotKey { list.append(("录制视频", rec)) }
             if let act = self.actionsKey { list.append(("快捷操作", act)) }
+            for item in self.keyLauncher.activeDirectChordsForInspection() {
+                list.append(("键位直达（\(item.keyLegend) → \(item.targetTitle)）", item.chord))
+            }
             return list
         }
     )
+    private var hotKeyConflictObservation: AnyCancellable?
     var onShowFrontAppShortcuts: (() -> Void)?
     var onOpenShelf: (() -> Void)?
     var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.1" }
@@ -373,11 +389,23 @@ enum WorkbenchRoute: Equatable {
             case .openShelf: self.onOpenShelf?()
             case .quickActions: self.showActions?()
             case .quickTools: self.showQuickTools?()
+            case .keyLauncher: self.keyLauncher.togglePanel()
             case .clipboardHistory: self.clipboard.togglePanel()
             case .translateImage:
                 self.screenshots.captureAreaForImageTranslation { [weak self] cgImage in
                     self?.imageTranslation.translateCGImage(cgImage, title: "屏幕框选图片", presentFloatingPanel: true)
                 }
+            case .displayBrightnessUp:
+                if let msg = self.displayModes.stepBrightnessOnMouseDisplay(by: 0.0625) {
+                    self.showToast?(msg, "sun.max.fill")
+                }
+            case .displayBrightnessDown:
+                if let msg = self.displayModes.stepBrightnessOnMouseDisplay(by: -0.0625) {
+                    self.showToast?(msg, "sun.min.fill")
+                }
+            case .toggleNightShift:
+                let on = self.displayModes.toggleNightShift()
+                self.showToast?(on ? "已开启夜晚护眼" : "已关闭夜晚护眼", on ? "moon.stars.fill" : "moon")
             default: return .blocked("此操作不受支持。")
             }
             return .dispatched(QuintBarCommand(kind: kind).label)
@@ -407,7 +435,56 @@ enum WorkbenchRoute: Equatable {
             if let hit = self.toolCommandHotKeys.bindings.first(where: { $0.chord == chord }) {
                 return "「\(hit.command.label)」"
             }
+            if let klHit = self.keyLauncher.hasDirectConflict(with: chord) {
+                return klHit
+            }
             return nil
+        }
+        keyLauncher.reservedHotKeysProvider = { [weak self] in
+            guard let self else { return [] }
+            var list: [(String, ShortcutChord)] = []
+            if let cap = self.screenshots.hotKey { list.append(("全局截图", cap)) }
+            if let rec = self.screenshots.recordingHotKey { list.append(("录制视频", rec)) }
+            if let act = self.actionsKey { list.append(("快捷操作", act)) }
+            for item in self.toolCommandHotKeys.bindings {
+                list.append(("「\(item.command.label)」", item.chord))
+            }
+            return list
+        }
+        keyLauncher.onOpenWorkbenchSettings = { [weak self] in
+            guard let self else { return }
+            self.page = .keyLauncher
+            self.showGestureBindings?()
+        }
+        keyLauncher.onTriggerBuiltinAction = { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .captureArea: _ = self.dispatch(.captureArea, source: .menu)
+            case .scrollCapture: _ = self.dispatch(.scrollCapture, source: .menu)
+            case .recognizeText: _ = self.dispatch(.recognizeRegion, source: .menu)
+            case .translateArea: _ = self.dispatch(.translateImage, source: .menu)
+            case .openImageTranslation:
+                self.page = .imageTranslation
+                self.showGestureBindings?()
+            case .clipboardHistory: _ = self.dispatch(.clipboardHistory, source: .menu)
+            case .openShelf: _ = self.dispatch(.openShelf, source: .menu)
+            case .quickTools: _ = self.dispatch(.quickTools, source: .menu)
+            case .openPDFTools:
+                self.page = .pdfTools
+                self.showGestureBindings?()
+            case .openImageTools:
+                self.page = .imageTools
+                self.showGestureBindings?()
+            case .openAppUninstaller:
+                self.page = .appUninstaller
+                self.showGestureBindings?()
+            case .openDisplayAssistant:
+                self.page = .display
+                self.showGestureBindings?()
+            case .brightnessUp: _ = self.dispatch(.displayBrightnessUp, source: .menu)
+            case .brightnessDown: _ = self.dispatch(.displayBrightnessDown, source: .menu)
+            case .toggleNightShift: _ = self.dispatch(.toggleNightShift, source: .menu)
+            }
         }
         toolCommandHotKeys.loadPersisted()
         quickActionKey.pressed = { [weak self] in
@@ -418,6 +495,16 @@ enum WorkbenchRoute: Equatable {
            let key = try? JSONDecoder().decode(ShortcutChord.self, from: data) {
             actionsKey = key
             setActionsKey(key)
+        }
+        keyLauncher.start()
+        hotKeyConflictObservation = Publishers.Merge3(
+            toolCommandHotKeys.$bindings.dropFirst().map { _ in () },
+            screenshots.$hotKey.dropFirst().map { _ in () },
+            screenshots.$recordingHotKey.dropFirst().map { _ in () }
+        ).sink { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.keyLauncher.refreshConflictChecks()
+            }
         }
         pluginObservation = self.plugins.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         self.plugins.didChange = { [weak self] in
@@ -452,6 +539,7 @@ enum WorkbenchRoute: Equatable {
         GestureBindingStore.shared.reloadFromDefaults()
         screenshots.reloadPreferences()
         windowGather.reloadWorkspaceTemplates()
+        keyLauncher.reloadFromDefaults()
         refresh()
     }
 
@@ -535,6 +623,12 @@ enum WorkbenchRoute: Equatable {
     func status(for tool: ToolPage) -> String {
         switch tool {
         case .overview, .settings, .quickTools, .menuBar, .shortcuts, .screenshots, .recording, .ocr, .fans: return ""
+        case .keyLauncher:
+            let count = keyLauncher.configuration.bindings.count
+            if count == 0 { return "物理键帽一键启动" }
+            return keyLauncher.configuration.directTriggerEnabled
+                ? "已绑 \(count) 键 · \(keyLauncher.configuration.directModifier.symbolPrefix) 直达"
+                : "已绑定 \(count) 个键位"
         case .imageTranslation:
             return imageTranslation.isTranslating ? "正在识别翻译…" : "多语种原位译文覆盖"
         case .imageTools:
@@ -828,6 +922,12 @@ enum WorkbenchRoute: Equatable {
     }
 
     func stop() {
+        hotKeyConflictObservation = nil
+        keyLauncher.stop()
+        if displayModes.pendingConfirmation != nil {
+            displayModes.revertDisplayModeChange()
+        }
+        displayModes.restoreAllSoftwareGamma()
         quickTools.stop()
         keyboard.stop()
         plugins.stop()

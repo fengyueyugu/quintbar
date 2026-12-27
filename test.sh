@@ -76,6 +76,7 @@ bash Shortcuts/Tests/run.sh
 bash App/Tests/SystemMonitor/run.sh
 bash Fans/Tests/run.sh
 bash Display/Tests/run.sh
+bash KeyLauncher/Tests/run.sh
 bash Power/Tests/run.sh
 bash CrossScreen/Tests/run.sh
 bash Clipboard/Tests/run.sh

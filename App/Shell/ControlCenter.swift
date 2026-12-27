@@ -7,9 +7,10 @@ private extension ToolPage {
         case .overview: ""
         case .settings: "快捷操作、启动选项、用户插件与可携带配置。"
         case .quickTools: "搜索应用、文件和项目，或直接执行系统指令。"
+        case .keyLauncher: "在可视化物理键帽图上绑定常用应用与高频内置动作，支持呼出浮窗单键启动与修饰键免弹窗直达。"
         case .clipboard: "在本机加密保留最近复制的文本、图片与文件引用，跳过密码管理器，支持搜索与可选自动粘贴。"
         case .windowGather: "把应用汇聚到不同桌面，按布局平铺或在顶部浮动栏切换。"
-        case .display: "保持 3440×1440 原生输出，用 2× HiDPI 放大界面；在原生与清晰放大之间一键切换。"
+        case .display: "按显示器硬件指纹独立记忆亮度、夜晚护眼、HiDPI 清晰缩放与刷新率，切换显示模式内置 15 秒超时自动回滚。"
         case .menuBar: "按显示器管理被遮挡的用户应用，自动过滤系统图标。"
         case .gestures: "为触控板手势绑定快捷键，按应用分别生效。"
         case .keyboard: "为不同键盘改键，或用一个按键执行多步操作。"
@@ -40,7 +41,7 @@ struct ControlCenter: View {
 
     private let groups: [(String, [ToolPage])] = [
         ("捕获与识别", [.screenshots, .recording, .ocr, .imageTranslation, .imageTools]),
-        ("输入", [.quickTools, .clipboard, .gestures, .keyboard, .shortcuts, .selection]),
+        ("输入", [.quickTools, .keyLauncher, .clipboard, .gestures, .keyboard, .shortcuts, .selection]),
         ("窗口与桌面", [.windowGather, .display, .menuBar]),
         ("文件与设备", [.interconnect, .finder, .pdfTools, .appUninstaller, .fans, .power])
     ]
@@ -274,6 +275,19 @@ struct ControlCenter: View {
                 ToolCommandHotKeyRow(hotKeys: model.toolCommandHotKeys, title: "全局快捷键",
                                      caption: "在任意应用中呼出或收起搜索框", symbol: "keyboard", command: .quickTools)
             }
+        case .keyLauncher:
+            KeyLauncherSettingsView(
+                controller: model.keyLauncher,
+                shortcutRow: AnyView(
+                    ToolCommandHotKeyRow(
+                        hotKeys: model.toolCommandHotKeys,
+                        title: "呼出键位直达浮窗",
+                        caption: "弹出居中物理键帽图，再按单键立即启动应用或执行内置动作（不向后台窗口泄漏字符）",
+                        symbol: "square.grid.3x2",
+                        command: .keyLauncher
+                    )
+                )
+            )
         case .clipboard:
             ClipboardSettingsView(
                 controller: model.clipboard,
@@ -326,7 +340,36 @@ struct ControlCenter: View {
             WindowGatherView(controller: model.windowGather, trusted: model.trusted, authorize: model.requestAccessibility)
             WorkspaceHotKeysCard(hotKeys: model.toolCommandHotKeys, windowGather: model.windowGather)
         case .display:
-            DisplaySettingsView(controller: model.displayModes)
+            DisplaySettingsView(
+                controller: model.displayModes,
+                shortcutSection: AnyView(
+                    VStack(spacing: 0) {
+                        ToolCommandHotKeyRow(
+                            hotKeys: model.toolCommandHotKeys,
+                            title: "当前屏幕亮度 +",
+                            caption: "对当前鼠标指针所在的显示器提高约 6% 亮度",
+                            symbol: "sun.max.fill",
+                            command: .displayBrightnessUp
+                        )
+                        SettingsDivider()
+                        ToolCommandHotKeyRow(
+                            hotKeys: model.toolCommandHotKeys,
+                            title: "当前屏幕亮度 -",
+                            caption: "对当前鼠标指针所在的显示器降低约 6% 亮度",
+                            symbol: "sun.min.fill",
+                            command: .displayBrightnessDown
+                        )
+                        SettingsDivider()
+                        ToolCommandHotKeyRow(
+                            hotKeys: model.toolCommandHotKeys,
+                            title: "切换夜晚护眼",
+                            caption: "一键开启或关闭系统夜览（Night Shift）或暖色低蓝光护眼",
+                            symbol: "moon.stars.fill",
+                            command: .toggleNightShift
+                        )
+                    }
+                )
+            )
         case .menuBar:
             MenuBarSettingsView(preferences: model.menuBarPreferences, trusted: model.trusted,
                                 authorize: model.requestAccessibility, preview: { model.previewMenuBar?($0) })

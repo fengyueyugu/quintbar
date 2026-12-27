@@ -46,6 +46,8 @@ struct QuickVolume: Equatable, Sendable {
 
 enum QuickBuiltinTool: String, CaseIterable, Equatable, Sendable {
     case clipboardHistory
+    case keyLauncher
+    case displayAssistant
     case imageTranslation
     case imageTools
     case pdfTools
@@ -54,6 +56,8 @@ enum QuickBuiltinTool: String, CaseIterable, Equatable, Sendable {
     var title: String {
         switch self {
         case .clipboardHistory: return "剪贴板历史"
+        case .keyLauncher: return "键位直达"
+        case .displayAssistant: return "显示器与屏幕助手"
         case .imageTranslation: return "图片翻译"
         case .imageTools: return "图片压缩与格式转换"
         case .pdfTools: return "PDF 压缩与页面工坊"
@@ -64,6 +68,8 @@ enum QuickBuiltinTool: String, CaseIterable, Equatable, Sendable {
     var subtitle: String {
         switch self {
         case .clipboardHistory: return "内置工具 · 搜索最近加密保存的复制记录"
+        case .keyLauncher: return "内置工具 · 呼出物理键帽浮窗一键启动应用或动作"
+        case .displayAssistant: return "内置工具 · 多显示器独立亮度、夜晚护眼、HiDPI 与刷新率"
         case .imageTranslation: return "内置工具 · 离线识别图片外文段落并原位覆盖译文"
         case .imageTools: return "内置工具 · 本机离线批量压缩图片、转换格式并移除 GPS"
         case .pdfTools: return "内置工具 · 本机离线分级压缩 PDF、合并拆分与旋转页面"
@@ -74,6 +80,8 @@ enum QuickBuiltinTool: String, CaseIterable, Equatable, Sendable {
     var icon: String {
         switch self {
         case .clipboardHistory: return "doc.on.clipboard"
+        case .keyLauncher: return "keyboard"
+        case .displayAssistant: return "display.2"
         case .imageTranslation: return "character.bubble"
         case .imageTools: return "photo.on.rectangle.angled"
         case .pdfTools: return "doc.richtext"
@@ -84,6 +92,8 @@ enum QuickBuiltinTool: String, CaseIterable, Equatable, Sendable {
     var searchTerms: [String] {
         switch self {
         case .clipboardHistory: return ["剪贴板历史", "剪切板", "clipboard", "pasteboard"]
+        case .keyLauncher: return ["键位直达", "键帽启动", "keylauncher", "keymap"]
+        case .displayAssistant: return ["显示器与屏幕助手", "屏幕助手", "屏幕亮度", "刷新率", "夜晚护眼", "夜览", "hidpi", "brightness"]
         case .imageTranslation: return ["图片翻译", "看图翻译", "image translate", "ocr 翻译", "外文翻译"]
         case .imageTools: return ["图片压缩与格式转换", "图片处理", "压缩图片", "格式转换", "compress", "convert", "webp", "heic"]
         case .pdfTools: return ["pdf 压缩与页面工坊", "pdf 处理", "压缩 pdf", "pdf 合并", "pdf 拆分", "pdf compress", "pdf split"]

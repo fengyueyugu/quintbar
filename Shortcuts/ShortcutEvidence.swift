@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum ShortcutReviewTarget: Hashable {
-    case gesture(UUID), screenshots, scrollCapture, recording, actions, quickTools, clipboardHistory, imageTranslation, recognition, repeatArea, frontApp, menuBar, shelf, workspace(UUID?)
+    case gesture(UUID), screenshots, scrollCapture, recording, actions, quickTools, keyLauncher, clipboardHistory, imageTranslation, recognition, repeatArea, frontApp, menuBar, shelf, displayBrightnessUp, displayBrightnessDown, toggleNightShift, workspace(UUID?)
 
     var row: String {
         switch self {
@@ -12,6 +12,7 @@ enum ShortcutReviewTarget: Hashable {
         case .recording: "recording.shortcut"
         case .actions: "actions.shortcut"
         case .quickTools: "command.quickTools"
+        case .keyLauncher: "command.keyLauncher"
         case .clipboardHistory: "command.clipboardHistory"
         case .imageTranslation: "command.translateImage"
         case .recognition: "command.recognizeRegion"
@@ -19,6 +20,9 @@ enum ShortcutReviewTarget: Hashable {
         case .frontApp: "command.showFrontAppShortcuts"
         case .menuBar: "command.toggleMenuBar"
         case .shelf: "command.openShelf"
+        case .displayBrightnessUp: "command.displayBrightnessUp"
+        case .displayBrightnessDown: "command.displayBrightnessDown"
+        case .toggleNightShift: "command.toggleNightShift"
         case .workspace(let id): "command." + (id?.uuidString ?? "restoreWorkspace")
         }
     }
@@ -31,6 +35,7 @@ enum ShortcutReviewTarget: Hashable {
         case .recording: "录屏"
         case .actions: "快捷操作"
         case .quickTools: "快捷工具"
+        case .keyLauncher: "键位直达"
         case .clipboardHistory: "剪贴板历史"
         case .imageTranslation: "图片翻译"
         case .recognition: "屏幕 OCR"
@@ -38,6 +43,9 @@ enum ShortcutReviewTarget: Hashable {
         case .frontApp: "当前应用速查"
         case .menuBar: "状态栏图标"
         case .shelf: "暂存架"
+        case .displayBrightnessUp: "屏幕亮度 +"
+        case .displayBrightnessDown: "屏幕亮度 -"
+        case .toggleNightShift: "夜晚护眼"
         case .workspace: "恢复工作区"
         }
     }

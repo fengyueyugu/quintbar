@@ -94,6 +94,8 @@ import AppKit
         check(lookup("图片翻译").contains { $0.operation == .builtinTool(.imageTranslation, []) }, "快捷工具内置图片翻译入口")
         check(lookup("压缩 pdf").contains { $0.operation == .builtinTool(.pdfTools, []) }, "快捷工具内置 PDF 处理入口")
         check(lookup("clipboard").contains { $0.operation == .builtinTool(.clipboardHistory, []) }, "快捷工具内置剪贴板入口")
+        check(lookup("键位直达").contains { $0.operation == .builtinTool(.keyLauncher, []) }, "快捷工具内置键位直达入口")
+        check(lookup("屏幕助手").contains { $0.operation == .builtinTool(.displayAssistant, []) }, "快捷工具内置屏幕助手入口")
         check(lookup("应用卸载").contains { $0.operation == .builtinTool(.appUninstaller, []) }, "快捷工具内置应用卸载入口")
         let sampleImage = URL(fileURLWithPath: "/tmp/photo.png")
         check(QuickOperation.reveal(sampleImage).menu.contains { $0.operation == .builtinTool(.imageTools, [sampleImage]) },

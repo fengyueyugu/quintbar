@@ -159,6 +159,8 @@ struct WorkbenchHome: View {
                 }
             }
             HStack(spacing: 16) {
+                link("键位直达", "square.grid.3x2") { _ = model.dispatch(.keyLauncher, source: .menu) }
+                link("显示器与亮度", "display.2") { model.page = .display }
                 link("当前应用速查", "command.square") { model.onShowFrontAppShortcuts?() }
                 if QuintBarCapabilities.isGesturesBuilt {
                     link("测试手势", "hand.tap") { model.showTest() }

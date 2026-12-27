@@ -32,12 +32,14 @@ extension AppDelegate {
         addMain("PDF 压缩与页面工坊…", #selector(showPDFTools), symbol: "doc.richtext")
         recordingItem = addMain("开始录制", #selector(startShortRecording), symbol: "record.circle")
         addMain("暂存架…", #selector(showShelf), symbol: "tray.full")
+        addMain("键位直达浮窗…", #selector(toggleKeyLauncherPanel), symbol: "square.grid.3x2")
         addMain("剪贴板历史…", #selector(toggleClipboardHistoryPanel), symbol: "doc.on.clipboard")
         commands.addItem(.separator())
         addMain("窗口汇聚…", #selector(showWindowGather), symbol: "macwindow.on.rectangle")
-        addMain("显示器清晰放大…", #selector(showDisplay), symbol: "display")
+        addMain("显示器与屏幕亮度…", #selector(showDisplay), symbol: "display.2")
         addMain(MenuBarLabels.feature, #selector(toggleMenuBar), symbol: "menubar.rectangle")
         addMain(MenuBarLabels.options + "…", #selector(showMenuBarSettings), symbol: "slider.horizontal.3")
+        addMain("键位直达设置…", #selector(showKeyLauncherSettings), symbol: "square.grid.3x2")
         addMain("键盘管理…", #selector(showKeyboard), symbol: "keyboard")
         addMain("当前应用快捷键…", #selector(showFrontAppShortcuts), symbol: "command.square")
         addMain("设备互联…", #selector(showCrossScreen), symbol: "rectangle.connected.to.line.below")
@@ -95,9 +97,11 @@ extension AppDelegate {
         add("图片翻译…", #selector(showImageTranslation), symbol: "character.bubble")
         add("图片压缩与格式转换…", #selector(showImageTools), symbol: "photo.on.rectangle.angled")
         add("PDF 压缩与页面工坊…", #selector(showPDFTools), symbol: "doc.richtext")
+        add("键位直达浮窗…", #selector(toggleKeyLauncherPanel), symbol: "square.grid.3x2")
         add("剪贴板历史…", #selector(toggleClipboardHistoryPanel), symbol: "doc.on.clipboard")
         menu.addItem(.separator())
         add("窗口汇聚…", #selector(showWindowGather), symbol: "macwindow.on.rectangle")
+        add("显示器与屏幕亮度…", #selector(showDisplay), symbol: "display.2")
         add("设备互联…", #selector(showCrossScreen), symbol: "rectangle.connected.to.line.below")
         add(MenuBarLabels.feature, #selector(toggleMenuBar), symbol: "menubar.rectangle")
         add(MenuBarLabels.options + "…", #selector(showMenuBarSettings), symbol: "slider.horizontal.3")
@@ -146,7 +150,43 @@ extension AppDelegate {
 
         section("窗口与桌面")
         add("窗口汇聚…", #selector(showWindowGather), symbol: "macwindow.on.rectangle")
-        add("显示器清晰放大…", #selector(showDisplay), symbol: "display")
+        if model.displayModes.displays.isEmpty {
+            model.displayModes.refresh()
+        }
+        let dispMenu = NSMenu(title: "显示器与屏幕亮度")
+        if let activeDisp = model.displayModes.activeMouseDisplay {
+            let hdr = NSMenuItem(
+                title: "\(activeDisp.name) · \(Int((activeDisp.brightness * 100).rounded()))%（\(activeDisp.brightnessChannel.badgeTitle)）",
+                action: nil,
+                keyEquivalent: ""
+            )
+            hdr.isEnabled = false
+            dispMenu.addItem(hdr)
+            dispMenu.addItem(.separator())
+        }
+        add("当前屏幕亮度 +10%", #selector(stepDisplayBrightnessUpFromMenu), symbol: "sun.max.fill", into: dispMenu)
+        add("当前屏幕亮度 -10%", #selector(stepDisplayBrightnessDownFromMenu), symbol: "sun.min.fill", into: dispMenu)
+        for (pct, label) in [(25, "设为 25% 亮度"), (50, "设为 50% 亮度"), (75, "设为 75% 亮度"), (100, "设为 100% 亮度")] {
+            add(label, #selector(applyDisplayBrightnessPresetFromMenu(_:)), symbol: "sun.max", into: dispMenu).tag = pct
+        }
+        dispMenu.addItem(.separator())
+        let nightOn = model.displayModes.nightShift.isSupported
+            ? model.displayModes.nightShift.isEnabled
+            : model.displayModes.displays.contains(where: { $0.warmth > 0.05 })
+        let nightItem = add("夜晚护眼（夜览）", #selector(toggleNightShiftFromMenu), symbol: "moon.stars.fill", into: dispMenu)
+        nightItem.state = nightOn ? .on : .off
+        dispMenu.addItem(.separator())
+        add("打开显示器与屏幕助手…", #selector(showDisplay), symbol: "display.2", into: dispMenu)
+        let dispRootTitle: String = {
+            if let activeDisp = model.displayModes.activeMouseDisplay {
+                return "显示器（\(Int((activeDisp.brightness * 100).rounded()))%\(nightOn ? " · 夜览" : "")）"
+            }
+            return "显示器与屏幕亮度"
+        }()
+        let dispRoot = NSMenuItem(title: dispRootTitle, action: nil, keyEquivalent: "")
+        QuintBarMenuIcons.applyIcon(to: dispRoot, surface: .statusBar, symbol: "display.2")
+        dispRoot.submenu = dispMenu
+        menu.addItem(dispRoot)
         if !model.windowGather.workspaceTemplates.isEmpty {
             let wsMenu = NSMenu(title: "恢复工作区")
             for template in model.windowGather.workspaceTemplates {
@@ -170,6 +210,23 @@ extension AppDelegate {
         }
 
         section("输入")
+        let klCount = model.keyLauncher.configuration.bindings.count
+        let klMenu = NSMenu(title: "键位直达")
+        add("弹出键位直达浮窗", #selector(toggleKeyLauncherPanel), symbol: "square.grid.3x2", into: klMenu)
+        let klDirect = add(
+            "免弹窗直达（\(model.keyLauncher.configuration.directModifier.symbolPrefix) + 键位）",
+            #selector(toggleKeyLauncherDirectFromMenu),
+            symbol: "bolt.horizontal.circle",
+            into: klMenu
+        )
+        klDirect.state = model.keyLauncher.configuration.directTriggerEnabled ? .on : .off
+        klMenu.addItem(.separator())
+        add("键位直达设置…", #selector(showKeyLauncherSettings), symbol: "gearshape", into: klMenu)
+        let klTitle = klCount > 0 ? "键位直达（\(klCount)）" : "键位直达"
+        let klRoot = NSMenuItem(title: klTitle, action: nil, keyEquivalent: "")
+        QuintBarMenuIcons.applyIcon(to: klRoot, surface: .statusBar, symbol: "square.grid.3x2")
+        klRoot.submenu = klMenu
+        menu.addItem(klRoot)
         let clip = model.clipboard
         let clipMenu = NSMenu(title: "剪贴板历史")
         add("打开剪贴板历史面板", #selector(toggleClipboardHistoryPanel), symbol: "doc.on.clipboard", into: clipMenu)
@@ -392,6 +449,7 @@ extension AppDelegate {
         guard !model.shortcutsSuspended, !model.isMigratingConfiguration, NSApp.modalWindow == nil else { return }
         let screen = currentInteractionScreen()
         actions.close()
+        model.keyLauncher.hidePanel(restorePreviousApp: false)
         menuBarExpansion.close()
         frontAppShortcutPanel.close(restoreFocus: false)
         quickToolsPanel.show(store: model.quickTools, screen: screen, settings: { [weak self] in
@@ -404,6 +462,7 @@ extension AppDelegate {
 
     @objc func quickActions() {
         quickToolsPanel.close()
+        model.keyLauncher.hidePanel(restorePreviousApp: false)
         actions.toggle(model: model, screen: currentInteractionScreen(), external: externalApp,
             navigate: { [weak self] destination in
                 self?.model.navigate(destination)
@@ -448,6 +507,35 @@ extension AppDelegate {
     }
     @objc func showFans() { model.page = .fans; showPanel() }
     @objc func showDisplay() { model.page = .display; showPanel() }
+    @objc func stepDisplayBrightnessUpFromMenu() {
+        if let msg = model.displayModes.stepBrightnessOnMouseDisplay(by: 0.10) {
+            notices.show(msg, on: currentInteractionScreen(), symbol: "sun.max.fill", tint: .accentColor)
+        }
+    }
+    @objc func stepDisplayBrightnessDownFromMenu() {
+        if let msg = model.displayModes.stepBrightnessOnMouseDisplay(by: -0.10) {
+            notices.show(msg, on: currentInteractionScreen(), symbol: "sun.min.fill", tint: .accentColor)
+        }
+    }
+    @objc func applyDisplayBrightnessPresetFromMenu(_ sender: NSMenuItem) {
+        if model.displayModes.displays.isEmpty { model.displayModes.refresh() }
+        guard let disp = model.displayModes.activeMouseDisplay else { return }
+        let pct = min(100, max(0, sender.tag))
+        model.displayModes.setBrightness(Double(pct) / 100.0, for: disp.id)
+        notices.show("\(disp.name) 亮度 \(pct)%", on: currentInteractionScreen(), symbol: "sun.max.fill", tint: .accentColor)
+    }
+    @objc func toggleNightShiftFromMenu() {
+        let on = model.displayModes.toggleNightShift()
+        notices.show(on ? "已开启夜晚护眼" : "已关闭夜晚护眼", on: currentInteractionScreen(),
+                     symbol: on ? "moon.stars.fill" : "moon", tint: .accentColor)
+    }
+    @objc func showKeyLauncherSettings() { model.page = .keyLauncher; showPanel() }
+    @objc func toggleKeyLauncherPanel() { _ = model.dispatch(.keyLauncher, source: .menu) }
+    @objc func toggleKeyLauncherDirectFromMenu() {
+        let next = !model.keyLauncher.configuration.directTriggerEnabled
+        model.keyLauncher.setDirectTriggerEnabled(next)
+        model.objectWillChange.send()
+    }
     @objc func showPower() { model.page = .power; showPanel() }
     @objc func capture() {
         if model.screenshots.busy { model.screenshots.cancel() }

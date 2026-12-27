@@ -52,6 +52,14 @@ struct QuickAction: Identifiable {
                 return ["卸载应用", "残留清理", "应用大小", "uninstall"]
                     .contains { $0.localizedCaseInsensitiveContains(needle) }
             }
+            if action.id == "page.keyLauncher" || action.id == "command.keyLauncher" {
+                return ["键位直达", "键帽", "单键启动", "快捷启动", "keylauncher", "keymap"]
+                    .contains { $0.localizedCaseInsensitiveContains(needle) }
+            }
+            if action.id == "page.display" {
+                return ["屏幕助手", "屏幕亮度", "夜览", "夜晚护眼", "刷新率", "分辨率", "hidpi", "清晰放大"]
+                    .contains { $0.localizedCaseInsensitiveContains(needle) }
+            }
             // Retain the previous search terms without displaying the old name.
             if (action.id == "page.menuBar" || action.target == .menuBar) &&
                 "展开隐藏图标".localizedCaseInsensitiveContains(needle) { return true }
@@ -156,8 +164,10 @@ private struct QuickActionList: View {
             list.append(command(.showFrontAppShortcuts, title: (app.localizedName ?? "前台应用") + " 快捷键速查", icon: "command.square"))
         }
         list.append(QuickAction("shelf", "打开暂存架 · \(model.shelfCount) 项", "tray") { model.onOpenShelf?() })
+        list.append(command(.keyLauncher, title: "呼出键位直达", icon: ToolPage.keyLauncher.icon))
         list.append(command(.clipboardHistory, title: "打开剪贴板历史", icon: ToolPage.clipboard.icon))
         list.append(command(.quickTools, title: "呼出快捷工具", icon: ToolPage.quickTools.icon))
+        list.append(command(.toggleNightShift, title: "切换夜晚护眼", icon: "moon.stars.fill"))
         if !tool.busy {
             if tool.lastRegion != nil { list.append(command(.repeatCapture, title: "重复上次选区", icon: "arrow.counterclockwise")) }
             if state == .idle {
@@ -271,7 +281,13 @@ private struct QuickActionList: View {
     private var panel: NSPanel?
     private var dismissal: Task<Void, Never>?
 
-    func show(_ text: String, on screen: NSScreen?, repair: (() -> Void)? = nil) {
+    func show(
+        _ text: String,
+        on screen: NSScreen?,
+        symbol: String = "exclamationmark.circle",
+        tint: Color = .orange,
+        repair: (() -> Void)? = nil
+    ) {
         close()
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 376, height: 64),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -282,7 +298,7 @@ private struct QuickActionList: View {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         let body = HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+            Image(systemName: symbol).foregroundStyle(tint)
             Text(text).font(.callout).lineLimit(2)
             Spacer(minLength: 5)
             if let repair {

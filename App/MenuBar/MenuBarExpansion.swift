@@ -8,7 +8,8 @@ struct MenuBarMonitorSection {
     let header: AnyView
     let content: AnyView
     let closeDetail: () -> Bool
-    var height: CGFloat { collapsed ? 42 : 496 }
+    var expandedHeight: CGFloat = 496
+    var height: CGFloat { collapsed ? 42 : expandedHeight }
 }
 
 struct MenuBarExpansionLayout {

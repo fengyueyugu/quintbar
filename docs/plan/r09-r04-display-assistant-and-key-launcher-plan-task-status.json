@@ -1,0 +1,259 @@
+{
+  "planId": "r09-r04-display-assistant-and-key-launcher-plan",
+  "title": "QuintBar 显示器屏幕助手融合升级（R09）与双模键位直达（R04）分阶段开发计划",
+  "baselineVersion": "0.2.68",
+  "baselineCommit": "37b1c47",
+  "statusEnums": [
+    "未开始",
+    "进行中",
+    "已完成",
+    "已废弃"
+  ],
+  "updatedAt": "2026-12-27T11:56:09+08:00",
+  "nextTaskPointer": "已完成",
+  "summary": {
+    "priority": "P0",
+    "status": "已完成",
+    "estimatedHours": 4.25,
+    "actualHours": 0.86,
+    "completedTasks": 8,
+    "totalTasks": 8,
+    "progress": "100.0%"
+  },
+  "phases": [
+    {
+      "id": "P1",
+      "title": "阶段一：R09 原位升级「显示器」模块整合屏幕助手（零冗余合并）",
+      "priority": "P0",
+      "status": "已完成",
+      "estimatedHours": 1.65,
+      "actualHours": 0.11,
+      "completedTasks": 3,
+      "totalTasks": 3,
+      "progress": "100.0%",
+      "note": "硬件指纹记忆 + 三层异步调光（DisplayServices / 后台 IOAVService DDC / Gamma 软件调暗）+ 系统夜览 + 全屏 HiDPI/刷新率 15s 回滚 + 无损保留清晰放大覆盖",
+      "tasks": [
+        {
+          "id": "T1.1",
+          "title": "R09 显示器硬件指纹模型、三层异步亮度/暖色引擎与系统夜览桥接",
+          "priority": "P0",
+          "status": "已完成",
+          "estimatedHours": 0.55,
+          "actualHours": 0.04,
+          "completedTasks": 1,
+          "totalTasks": 1,
+          "progress": "100.0%",
+          "note": "PASS: bash Display/Tests/run.sh（硬件指纹稳定性、DisplayServices/后台IOAVService DDC/Gamma三层调光路由、0.22防黑屏下限与DDC校验和通过）",
+          "evidence": "PASS: bash Display/Tests/run.sh（硬件指纹稳定性、DisplayServices/后台IOAVService DDC/Gamma三层调光路由、0.22防黑屏下限与DDC校验和通过）",
+          "timing": {
+            "intervals": [
+              {
+                "startUtc": "2026-12-27T03:13:25.763000+00:00",
+                "endUtc": "2026-12-27T03:15:50+00:00",
+                "startMs": 1798341205763,
+                "endMs": 1798341350000,
+                "hours": 0.04
+              }
+            ]
+          }
+        },
+        {
+          "id": "T1.2",
+          "title": "R09 全显示器 HiDPI/1x 分辨率与刷新率目录及 15 秒超时自动回滚事务控制器",
+          "priority": "P0",
+          "status": "已完成",
+          "estimatedHours": 0.55,
+          "actualHours": 0.04,
+          "completedTasks": 1,
+          "totalTasks": 1,
+          "progress": "100.0%",
+          "note": "PASS: bash Display/Tests/run.sh（全显示器HiDPI/1x分辨率与降序刷新率聚合、15s倒计时超时自动回滚与光标所在屏幕步进调光通过）",
+          "evidence": "PASS: bash Display/Tests/run.sh（全显示器HiDPI/1x分辨率与降序刷新率聚合、15s倒计时超时自动回滚与光标所在屏幕步进调光通过）",
+          "timing": {
+            "intervals": [
+              {
+                "startUtc": "2026-12-27T03:15:50+00:00",
+                "endUtc": "2026-12-27T03:18:00+00:00",
+                "startMs": 1798341350000,
+                "endMs": 1798341480000,
+                "hours": 0.04
+              }
+            ]
+          }
+        },
+        {
+          "id": "T1.3",
+          "title": "R09 统一「显示器」工作台操控界面（多屏切换卡 + 调光护眼 + 模式回滚条 + 按需系统覆盖）与单测",
+          "priority": "P0",
+          "status": "已完成",
+          "estimatedHours": 0.55,
+          "actualHours": 0.03,
+          "completedTasks": 1,
+          "totalTasks": 1,
+          "progress": "100.0%",
+          "note": "PASS: bash Display/Tests/run.sh（统一显示器工作台界面、状态栏快捷调光条组件与全量单测 0 告警通过）",
+          "evidence": "PASS: bash Display/Tests/run.sh（统一显示器工作台界面、状态栏快捷调光条组件与全量单测 0 告警通过）",
+          "timing": {
+            "intervals": [
+              {
+                "startUtc": "2026-12-27T03:18:00+00:00",
+                "endUtc": "2026-12-27T03:19:52.599000+00:00",
+                "startMs": 1798341480000,
+                "endMs": 1798341592599,
+                "hours": 0.03
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "P2",
+      "title": "阶段二：R04 双模键位直达引擎与可视化物理键帽浮窗",
+      "priority": "P0",
+      "status": "已完成",
+      "estimatedHours": 1.65,
+      "actualHours": 0.08,
+      "completedTasks": 3,
+      "totalTasks": 3,
+      "progress": "100.0%",
+      "note": "ANSI 物理键码拓扑 + 应用/内置动作绑定与缺失修复 + 呼出浮窗单键触发 + 可选修饰键后台直达与冲突检测",
+      "tasks": [
+        {
+          "id": "T2.1",
+          "title": "R04 物理 ANSI 键位拓扑建模、应用/内置动作稳定绑定存储与跨模块热键冲突检测器",
+          "priority": "P0",
+          "status": "已完成",
+          "estimatedHours": 0.5,
+          "actualHours": 0.03,
+          "completedTasks": 1,
+          "totalTasks": 1,
+          "progress": "100.0%",
+          "note": "PASS: bash KeyLauncher/Tests/run.sh（5行59键物理ANSI拓扑、JSON持久化归一化、缺失应用降级与热键冲突检测通过）",
+          "evidence": "PASS: bash KeyLauncher/Tests/run.sh（5行59键物理ANSI拓扑、JSON持久化归一化、缺失应用降级与热键冲突检测通过）",
+          "timing": {
+            "intervals": [
+              {
+                "startUtc": "2026-12-27T03:19:52.599000+00:00",
+                "endUtc": "2026-12-27T03:21:30+00:00",
+                "startMs": 1798341592599,
+                "endMs": 1798341690000,
+                "hours": 0.03
+              }
+            ]
+          }
+        },
+        {
+          "id": "T2.2",
+          "title": "R04 双模触发控制器（全局呼出键帽浮窗单键拦截 + 可选修饰键组合直达 + 安全输入自动暂停）",
+          "priority": "P0",
+          "status": "已完成",
+          "estimatedHours": 0.6,
+          "actualHours": 0.03,
+          "completedTasks": 1,
+          "totalTasks": 1,
+          "progress": "100.0%",
+          "note": "PASS: bash KeyLauncher/Tests/run.sh（无边框浮窗单键防漏字/防连发、Carbon KYLN 差分注册注销与 Secure Input 静默保护通过）",
+          "evidence": "PASS: bash KeyLauncher/Tests/run.sh（无边框浮窗单键防漏字/防连发、Carbon KYLN 差分注册注销与 Secure Input 静默保护通过）",
+          "timing": {
+            "intervals": [
+              {
+                "startUtc": "2026-12-27T03:21:30+00:00",
+                "endUtc": "2026-12-27T03:23:00+00:00",
+                "startMs": 1798341690000,
+                "endMs": 1798341780000,
+                "hours": 0.03
+              }
+            ]
+          }
+        },
+        {
+          "id": "T2.3",
+          "title": "R04 可视化物理键帽面板视图（工作台点击绑定弹窗 & 居中悬浮启动面板）与模块单测",
+          "priority": "P0",
+          "status": "已完成",
+          "estimatedHours": 0.55,
+          "actualHours": 0.02,
+          "completedTasks": 1,
+          "totalTasks": 1,
+          "progress": "100.0%",
+          "note": "PASS: bash KeyLauncher/Tests/run.sh（工作台编辑模式与悬浮启动模式双视图离屏挂载及全量断言 0 告警通过）",
+          "evidence": "PASS: bash KeyLauncher/Tests/run.sh（工作台编辑模式与悬浮启动模式双视图离屏挂载及全量断言 0 告警通过）",
+          "timing": {
+            "intervals": [
+              {
+                "startUtc": "2026-12-27T03:23:00+00:00",
+                "endUtc": "2026-12-27T03:24:15.740000+00:00",
+                "startMs": 1798341780000,
+                "endMs": 1798341855740,
+                "hours": 0.02
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "P3",
+      "title": "阶段三：工作台/状态栏快捷调光打通、独立审校与真机双屏验收",
+      "priority": "P0",
+      "status": "已完成",
+      "estimatedHours": 0.95,
+      "actualHours": 0.67,
+      "completedTasks": 2,
+      "totalTasks": 2,
+      "progress": "100.0%",
+      "note": "状态栏扩展面板/右键菜单快捷调光接入（零新增常驻图标）+ 快捷键查询/手势打通 + 5-SDK 门禁 + v0.2.69 真机验收",
+      "tasks": [
+        {
+          "id": "T3.1",
+          "title": "工作台导航、状态栏扩展栏/菜单快捷调光护眼入口、快捷工具与热键冲突查询全链路接入",
+          "priority": "P0",
+          "status": "已完成",
+          "estimatedHours": 0.5,
+          "actualHours": 0.3,
+          "completedTasks": 1,
+          "totalTasks": 1,
+          "progress": "100.0%",
+          "note": "接入 Scripts/sources.sh、ToolModel、ControlCenter、AppDelegate+Menus、DisplayMenuBarQuickStrip、QuickTools、Shortcuts 与 UpdateReadiness，通过 5-SDK (13/14/15/26/27) + 裁剪矩阵 -warnings-as-errors 检查",
+          "evidence": "接入 Scripts/sources.sh、ToolModel、ControlCenter、AppDelegate+Menus、DisplayMenuBarQuickStrip、QuickTools、Shortcuts 与 UpdateReadiness，通过 5-SDK (13/14/15/26/27) + 裁剪矩阵 -warnings-as-errors 检查",
+          "timing": {
+            "intervals": [
+              {
+                "startUtc": "2026-12-27T03:16:14.110000+00:00",
+                "endUtc": "2026-12-27T03:34:14.110000+00:00",
+                "startMs": 1798341374110,
+                "endMs": 1798342454110,
+                "hours": 0.3
+              }
+            ]
+          }
+        },
+        {
+          "id": "T3.2",
+          "title": "独立安全/并发审校、5 档 SDK + 裁剪编译门禁、v0.2.69 签名实装与双屏真机 E2E 验收",
+          "priority": "P0",
+          "status": "已完成",
+          "estimatedHours": 0.45,
+          "actualHours": 0.37,
+          "completedTasks": 1,
+          "totalTasks": 1,
+          "progress": "100.0%",
+          "note": "完成独立 Subagent 安全/并发审计并修复全部 7 项风险（DisplayDDCActor 单消费者最新值合并节流、CBBlueLightClient NSGetSizeAndAlignment 边界校验、升级硬件背光自动清残留 Gamma、分辨率试用期 .forAppOnly 会话保护、KeyLauncher 录制转发与差分热键注册）；通过 5-SDK (13/14/15/26/27) + 裁剪矩阵及全量单测；升级 v0.2.69 安装至 ~/Applications/QuintBar.app 并通过双屏（Mi Monitor 4K + 内建视网膜屏）真机 Retina 实测验收",
+          "evidence": "完成独立 Subagent 安全/并发审计并修复全部 7 项风险（DisplayDDCActor 单消费者最新值合并节流、CBBlueLightClient NSGetSizeAndAlignment 边界校验、升级硬件背光自动清残留 Gamma、分辨率试用期 .forAppOnly 会话保护、KeyLauncher 录制转发与差分热键注册）；通过 5-SDK (13/14/15/26/27) + 裁剪矩阵及全量单测；升级 v0.2.69 安装至 ~/Applications/QuintBar.app 并通过双屏（Mi Monitor 4K + 内建视网膜屏）真机 Retina 实测验收",
+          "timing": {
+            "intervals": [
+              {
+                "startUtc": "2026-12-27T03:34:09.766000+00:00",
+                "endUtc": "2026-12-27T03:56:09.766000+00:00",
+                "startMs": 1798342449766,
+                "endMs": 1798343769766,
+                "hours": 0.37
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

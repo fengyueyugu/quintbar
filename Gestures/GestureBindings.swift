@@ -178,6 +178,7 @@ enum QuintBarCommandKind: String, Codable, CaseIterable, Hashable, Sendable {
     case showFrontAppShortcuts
     case toggleMenuBar
     case captureArea, scrollCapture, toggleRecording, openShelf, quickActions, quickTools, clipboardHistory, translateImage
+    case keyLauncher, displayBrightnessUp, displayBrightnessDown, toggleNightShift
 }
 
 struct QuintBarCommand: Hashable, Codable, Sendable {
@@ -201,6 +202,10 @@ struct QuintBarCommand: Hashable, Codable, Sendable {
     static let quickTools = QuintBarCommand(kind: .quickTools)
     static let clipboardHistory = QuintBarCommand(kind: .clipboardHistory)
     static let translateImage = QuintBarCommand(kind: .translateImage)
+    static let keyLauncher = QuintBarCommand(kind: .keyLauncher)
+    static let displayBrightnessUp = QuintBarCommand(kind: .displayBrightnessUp)
+    static let displayBrightnessDown = QuintBarCommand(kind: .displayBrightnessDown)
+    static let toggleNightShift = QuintBarCommand(kind: .toggleNightShift)
     static func restoreWorkspace(_ id: UUID) -> QuintBarCommand {
         QuintBarCommand(kind: .restoreWorkspace, workspaceID: id)
     }
@@ -210,7 +215,8 @@ struct QuintBarCommand: Hashable, Codable, Sendable {
         case .restoreWorkspace:
             return workspaceID != nil
         case .recognizeRegion, .repeatCapture, .showFrontAppShortcuts, .toggleMenuBar,
-             .captureArea, .scrollCapture, .toggleRecording, .openShelf, .quickActions, .quickTools, .clipboardHistory, .translateImage:
+             .captureArea, .scrollCapture, .toggleRecording, .openShelf, .quickActions, .quickTools, .clipboardHistory, .translateImage,
+             .keyLauncher, .displayBrightnessUp, .displayBrightnessDown, .toggleNightShift:
             return workspaceID == nil
         }
     }
@@ -230,6 +236,10 @@ struct QuintBarCommand: Hashable, Codable, Sendable {
         case .quickTools: return "呼出快捷工具"
         case .clipboardHistory: return "打开剪贴板历史"
         case .translateImage: return "框选图片翻译"
+        case .keyLauncher: return "呼出键位直达"
+        case .displayBrightnessUp: return "当前屏幕亮度 +"
+        case .displayBrightnessDown: return "当前屏幕亮度 -"
+        case .toggleNightShift: return "切换夜晚护眼"
         }
     }
 }

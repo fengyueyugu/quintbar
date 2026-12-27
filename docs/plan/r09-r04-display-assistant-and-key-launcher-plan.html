@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuintBar 显示器屏幕助手融合升级（R09）与双模键位直达（R04）分阶段开发计划</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --indigo: #4f46e5;
+      --indigo-soft: #eef2ff;
+      --green: #059669;
+      --green-soft: #ecfdf5;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --blue: #2563eb;
+      --blue-soft: #eff6ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 14.5px;
+      line-height: 1.7;
+    }
+    .wrap {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 36px 24px 72px;
+    }
+    header {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px 28px;
+      margin-bottom: 20px;
+    }
+    h1 { margin: 0 0 10px; font-size: 23px; }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .pill {
+      font-size: 12.5px;
+      padding: 3px 11px;
+      border-radius: 999px;
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+    .kpi-label { font-size: 12.5px; color: var(--muted); }
+    .kpi-value { font-size: 20px; font-weight: 700; margin-top: 4px; color: var(--indigo); }
+    .table-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow-x: auto;
+      margin-bottom: 24px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { padding: 11px 13px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+    th { background: #f8fafc; color: var(--muted); font-weight: 600; white-space: nowrap; }
+    th:nth-child(n+2):nth-child(-n+7),
+    td:nth-child(n+2):nth-child(-n+7) {
+      white-space: nowrap;
+      word-break: keep-all;
+      overflow-wrap: normal;
+    }
+    tr.row-summary { font-weight: 700; background: #f8fafc; }
+    tr.row-phase { font-weight: 600; background: #fcfcff; }
+    tr.row-completed {
+      background: #ECFDF5 !important;
+    }
+    tr.row-completed td:first-child {
+      box-shadow: inset 4px 0 0 #10B981;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .badge-p0 { color: var(--blue); background: var(--blue-soft); }
+    .badge-p1 { color: var(--amber); background: var(--amber-soft); }
+    .badge-unstarted { color: #64748b; background: #f1f5f9; }
+    .badge-inprogress { color: var(--indigo); background: var(--indigo-soft); }
+    .badge-completed { color: #065f46; background: #d1fae5; }
+    .badge-deprecated { color: #94a3b8; background: #f1f5f9; text-decoration: line-through; }
+    .notes {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 24px;
+    }
+    .notes h2 { margin-top: 0; font-size: 17px; }
+    .notes ul { margin: 0; padding-left: 20px; color: var(--muted); }
+    .notes li { margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>QuintBar 显示器屏幕助手融合升级（R09）与双模键位直达（R04）分阶段开发计划</h1>
+      <div style="color: var(--muted); font-size: 14px;">基于本机双屏硬件实测与用户拍板的 D1–D4 决策制定：原位升级既有 <code>Display/</code> 模块（零冗余合并）并新建 <code>KeyLauncher/</code> 双模键位直达模块。</div>
+      <div class="pills">
+        <span class="pill">基线版本：v0.2.68 (37b1c47)</span>
+        <span class="pill">兼容范围：macOS 13.0 – macOS 27</span>
+        <span class="pill">下一待办指针：已完成</span>
+      </div>
+    </header>
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="kpi-label">当前总状态</div>
+        <div class="kpi-value">已完成</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">预计总 AI 工时</div>
+        <div class="kpi-value">4.25 h</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">实际累计耗时</div>
+        <div class="kpi-value">0.86 h</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">末级叶子任务完成进度</div>
+        <div class="kpi-value">8 / 8 (100.0%)</div>
+      </div>
+    </div>
+
+    <div class="table-card">
+      <table>
+        <thead>
+          <tr>
+            <th>工作项</th>
+            <th>优先级</th>
+            <th>状态</th>
+            <th>预计总耗时（AI 工时）</th>
+            <th>实际耗时</th>
+            <th>已完成/总任务</th>
+            <th>完成进度</th>
+            <th>验收依据或备注</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="row-summary row-completed">
+            <td>总计（全计划汇总）</td>
+            <td><span class="badge badge-p0">P0</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
+            <td>4.25 h</td>
+            <td>0.86 h</td>
+            <td>8/8</td>
+            <td>100.0%</td>
+            <td>仅统计 8 个末级叶子任务；每阶段执行模块单测与 5 档 SDK 编译门禁</td>
+          </tr>
+          <tr class="row-phase row-completed">
+            <td>P1 阶段一：R09 原位升级「显示器」模块整合屏幕助手（零冗余合并）</td>
+            <td><span class="badge badge-p0">P0</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
+            <td>1.65 h</td>
+            <td>0.11 h</td>
+            <td>3/3</td>
+            <td>100.0%</td>
+            <td>硬件指纹记忆 + 三层异步调光（DisplayServices / 后台 IOAVService DDC / Gamma 软件调暗）+ 系统夜览 + 全屏 HiDPI/刷新率 15s 回滚 + 无损保留清晰放大覆盖</td>
+          </tr>
+          <tr class="row-completed">
+            <td>↳ <code>T1.1</code> R09 显示器硬件指纹模型、三层异步亮度/暖色引擎与系统夜览桥接</td>
+            <td><span class="badge badge-p0">P0</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
+            <td>0.55 h</td>
+            <td>0.04 h</td>
+            <td>1/1</td>
+            <td>100.0%</td>
+            <td>PASS: bash Display/Tests/run.sh（硬件指纹稳定性、DisplayServices/后台IOAVService DDC/Gamma三层调光路由、0.22防黑屏下限与DDC校验和通过）</td>
+          </tr>
+          <tr class="row-completed">
+            <td>↳ <code>T1.2</code> R09 全显示器 HiDPI/1x 分辨率与刷新率目录及 15 秒超时自动回滚事务控制器</td>
+            <td><span class="badge badge-p0">P0</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
+            <td>0.55 h</td>
+            <td>0.04 h</td>
+            <td>1/1</td>
+            <td>100.0%</td>
+            <td>PASS: bash Display/Tests/run.sh（全显示器HiDPI/1x分辨率与降序刷新率聚合、15s倒计时超时自动回滚与光标所在屏幕步进调光通过）</td>
+          </tr>
+          <tr class="row-completed">
+            <td>↳ <code>T1.3</code> R09 统一「显示器」工作台操控界面（多屏切换卡 + 调光护眼 + 模式回滚条 + 按需系统覆盖）与单测</td>
+            <td><span class="badge badge-p0">P0</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
+            <td>0.55 h</td>
+            <td>0.03 h</td>
+            <td>1/1</td>
+            <td>100.0%</td>
+            <td>PASS: bash Display/Tests/run.sh（统一显示器工作台界面、状态栏快捷调光条组件与全量单测 0 告警通过）</td>
+          </tr>
+          <tr class="row-phase row-completed">
+            <td>P2 阶段二：R04 双模键位直达引擎与可视化物理键帽浮窗</td>
+            <td><span class="badge badge-p0">P0</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
+            <td>1.65 h</td>
+            <td>0.08 h</td>
+            <td>3/3</td>
+            <td>100.0%</td>
+            <td>ANSI 物理键码拓扑 + 应用/内置动作绑定与缺失修复 + 呼出浮窗单键触发 + 可选修饰键后台直达与冲突检测</td>
+          </tr>
+          <tr class="row-completed">
+            <td>↳ <code>T2.1</code> R04 物理 ANSI 键位拓扑建模、应用/内置动作稳定绑定存储与跨模块热键冲突检测器</td>
+            <td><span class="badge badge-p0">P0</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
+            <td>0.50 h</td>
+            <td>0.03 h</td>
+            <td>1/1</td>
+            <td>100.0%</td>
+            <td>PASS: bash KeyLauncher/Tests/run.sh（5行59键物理ANSI拓扑、JSON持久化归一化、缺失应用降级与热键冲突检测通过）</td>
+          </tr>
+          <tr class="row-completed">
+            <td>↳ <code>T2.2</code> R04 双模触发控制器（全局呼出键帽浮窗单键拦截 + 可选修饰键组合直达 + 安全输入自动暂停）</td>
+            <td><span class="badge badge-p0">P0</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
+            <td>0.60 h</td>
+            <td>0.03 h</td>
+            <td>1/1</td>
+            <td>100.0%</td>
+            <td>PASS: bash KeyLauncher/Tests/run.sh（无边框浮窗单键防漏字/防连发、Carbon KYLN 差分注册注销与 Secure Input 静默保护通过）</td>
+          </tr>
+          <tr class="row-completed">
+            <td>↳ <code>T2.3</code> R04 可视化物理键帽面板视图（工作台点击绑定弹窗 &amp; 居中悬浮启动面板）与模块单测</td>
+            <td><span class="badge badge-p0">P0</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
+            <td>0.55 h</td>
+            <td>0.02 h</td>
+            <td>1/1</td>
+            <td>100.0%</td>
+            <td>PASS: bash KeyLauncher/Tests/run.sh（工作台编辑模式与悬浮启动模式双视图离屏挂载及全量断言 0 告警通过）</td>
+          </tr>
+          <tr class="row-phase row-completed">
+            <td>P3 阶段三：工作台/状态栏快捷调光打通、独立审校与真机双屏验收</td>
+            <td><span class="badge badge-p0">P0</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
+            <td>0.95 h</td>
+            <td>0.67 h</td>
+            <td>2/2</td>
+            <td>100.0%</td>
+            <td>状态栏扩展面板/右键菜单快捷调光接入（零新增常驻图标）+ 快捷键查询/手势打通 + 5-SDK 门禁 + v0.2.69 真机验收</td>
+          </tr>
+          <tr class="row-completed">
+            <td>↳ <code>T3.1</code> 工作台导航、状态栏扩展栏/菜单快捷调光护眼入口、快捷工具与热键冲突查询全链路接入</td>
+            <td><span class="badge badge-p0">P0</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
+            <td>0.50 h</td>
+            <td>0.30 h</td>
+            <td>1/1</td>
+            <td>100.0%</td>
+            <td>接入 Scripts/sources.sh、ToolModel、ControlCenter、AppDelegate+Menus、DisplayMenuBarQuickStrip、QuickTools、Shortcuts 与 UpdateReadiness，通过 5-SDK (13/14/15/26/27) + 裁剪矩阵 -warnings-as-errors 检查</td>
+          </tr>
+          <tr class="row-completed">
+            <td>↳ <code>T3.2</code> 独立安全/并发审校、5 档 SDK + 裁剪编译门禁、v0.2.69 签名实装与双屏真机 E2E 验收</td>
+            <td><span class="badge badge-p0">P0</span></td>
+            <td><span class="badge badge-completed">已完成</span></td>
+            <td>0.45 h</td>
+            <td>0.37 h</td>
+            <td>1/1</td>
+            <td>100.0%</td>
+            <td>完成独立 Subagent 安全/并发审计并修复全部 7 项风险（DisplayDDCActor 单消费者最新值合并节流、CBBlueLightClient NSGetSizeAndAlignment 边界校验、升级硬件背光自动清残留 Gamma、分辨率试用期 .forAppOnly 会话保护、KeyLauncher 录制转发与差分热键注册）；通过 5-SDK (13/14/15/26/27) + 裁剪矩阵及全量单测；升级 v0.2.69 安装至 ~/Applications/QuintBar.app 并通过双屏（Mi Monitor 4K + 内建视网膜屏）真机 Retina 实测验收</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="notes">
+      <h2>核心架构与安全红线摘要</h2>
+      <ul>
+        <li><strong>R09（原位融合进 Display/）：</strong>不新建重复侧栏页；按硬件指纹（Vendor+Model+Serial）独立记忆配置；三层调光路由（<code>DisplayServices</code> 原生背光 → 后台异步 Actor <code>IOAVService</code> DDC/CI → 诚实标注的 <code>CGDisplayTransfer</code> Gamma 软件调暗与退出恢复）+ <code>CoreBrightness</code> 夜览控制 + 全显示器 HiDPI/刷新率切换（带 15 秒超时自动回滚）+ 无损保留既有 <code>MSI MD342CQP</code> 覆盖配置管理。</li>
+        <li><strong>R04（KeyLauncher/）：</strong>按物理 ANSI <code>keyCode</code> 建模 5 行可视化键帽图；支持绑定本机应用（BundleID+路径回退+缺失修复）与 QuintBar 内置高频动作；同时支持「呼出浮窗 → 单键防漏字启动」与可选「修饰键 + 键位免弹窗直达」（含冲突检测与安全输入自动静默）。</li>
+        <li><strong>快捷入口联动：</strong>复用现有状态栏扩展面板与菜单集成当前屏幕快捷调光与夜览开关，不增加第二个常驻状态栏图标。</li>
+      </ul>
+    </div>
+  </div>
+</body>
+</html>
