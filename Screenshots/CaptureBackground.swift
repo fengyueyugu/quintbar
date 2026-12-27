@@ -140,6 +140,21 @@ struct CaptureBackgroundView: View {
                         Image(decorative: preview, scale: 1).resizable().scaledToFit().padding(12)
                     } else if rendering != nil { ProgressView().controlSize(.small) } else { Text("无法生成此尺寸的预览").foregroundStyle(.secondary) }
                 }.frame(width: geometry.size.width, height: geometry.size.height)
+                .contextMenu {
+                    Button { output(.translate) } label: {
+                        Label("翻译图片…", systemImage: "character.bubble")
+                    }
+                    .disabled(currentPreview == nil || exporting != nil)
+                    Divider()
+                    Button { output(.clipboard) } label: {
+                        Label("复制图片", systemImage: "doc.on.doc")
+                    }
+                    .disabled(currentPreview == nil || exporting != nil)
+                    Button { output(.file) } label: {
+                        Label("另存图片…", systemImage: "square.and.arrow.down")
+                    }
+                    .disabled(currentPreview == nil || exporting != nil)
+                }
             }.frame(minHeight: 110).accessibilityLabel("截图背景预览")
             if documentStyle {
                 palettePicker
@@ -162,6 +177,7 @@ struct CaptureBackgroundView: View {
                 if !status.isEmpty { Text(status).font(.callout).foregroundStyle(.secondary) }
                 Spacer()
                 Button("另存") { output(.file) }.disabled(currentPreview == nil)
+                Button("翻译") { output(.translate) }.disabled(currentPreview == nil)
                 Button("复制") { output(.clipboard) }.buttonStyle(.borderedProminent).disabled(currentPreview == nil)
             }
         }
@@ -247,7 +263,11 @@ struct CaptureBackgroundView: View {
                 try Task.checkCancellation()
                 guard source.image === image else { throw CancellationError() }
                 try await deliver(result, destination)
-                status = destination == .file ? "已存入截图目录" : "已复制到剪贴板"
+                switch destination {
+                case .file: status = "已存入截图目录"
+                case .translate: status = "已打开图片翻译"
+                default: status = "已复制到剪贴板"
+                }
             } catch { if !Task.isCancelled { status = error.localizedDescription } }
         }
     }

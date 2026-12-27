@@ -182,10 +182,31 @@ import Combine
                 return item.revision == image.revision && self.shelfPanel.isOpen
             }
         }
+        shelfPanel.onTranslateImage = { [weak self] url in
+            self?.model.imageTranslation.translateFile(url: url, presentFloatingPanel: true)
+        }
+        shelfPanel.onOpenImageTools = { [weak self] url in
+            guard let self else { return }
+            _ = self.model.imageTools.enqueue(urls: [url])
+            self.model.page = .imageTools
+            self.showPanel()
+        }
+        shelfPanel.onOpenPDFTools = { [weak self] url in
+            guard let self else { return }
+            _ = self.model.pdfTools.enqueue(urls: [url])
+            self.model.page = .pdfTools
+            self.showPanel()
+        }
         model.screenshots.onStageCaptureToShelf = { [weak self] result, text in
             guard let self else { throw CancellationError() }
             try await self.shelfPanel.store.stage(result, text: text)
             self.shelfPanel.show(on: self.currentInteractionScreen())
+        }
+        model.screenshots.onTranslateImage = { [weak self] cgImage, title in
+            self?.model.imageTranslation.translateCGImage(cgImage, title: title, presentFloatingPanel: true)
+        }
+        model.imageTools.onTranslateImage = { [weak self] url in
+            self?.model.imageTranslation.translateFile(url: url, presentFloatingPanel: true)
         }
         QuickExecutor.onBuiltinTool = { [weak self] tool, urls in
             guard let self else { return }

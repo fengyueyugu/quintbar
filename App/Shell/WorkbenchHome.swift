@@ -76,9 +76,13 @@ struct WorkbenchHome: View {
                     }
                     if let result = screenshots.recent {
                         row("上次截图", "\(result.image.width) × \(result.image.height) · \(result.isEdited ? "已编辑" : "成品")", "photo", image: showPreview ? preview : nil) {
+                            Button("翻译") { screenshots.translateResult(result) }.disabled(screenshots.busy)
                             Button("取字并校对") { screenshots.recognizeResult(result) }.disabled(screenshots.busy)
                             Button("查看", action: screenshots.showRecentResult).disabled(screenshots.busy)
                             Menu {
+                                Button { screenshots.translateResult(result) } label: {
+                                    QuintBarMenuLabel("翻译图片…", surface: .statusBar, symbol: "character.bubble")
+                                }
                                 Button(action: screenshots.repeatArea) {
                                     QuintBarMenuLabel("重复上次选区", surface: .statusBar, symbol: "arrow.counterclockwise")
                                 }
@@ -89,6 +93,20 @@ struct WorkbenchHome: View {
                             } label: { Image(systemName: "ellipsis.circle") }
                                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(screenshots.busy)
                                 .accessibilityLabel("管理最近截图")
+                        }
+                        .contextMenu {
+                            Button { screenshots.translateResult(result) } label: {
+                                QuintBarMenuLabel("翻译图片…", surface: .statusBar, symbol: "character.bubble")
+                            }
+                            .disabled(screenshots.busy)
+                            Button { screenshots.recognizeResult(result) } label: {
+                                QuintBarMenuLabel("取字并校对", surface: .statusBar, symbol: "text.viewfinder")
+                            }
+                            .disabled(screenshots.busy)
+                            Button(action: screenshots.showRecentResult) {
+                                QuintBarMenuLabel("查看结果卡", surface: .statusBar, symbol: "photo")
+                            }
+                            .disabled(screenshots.busy)
                         }
                         .task(id: showPreview ? result.revision : nil) {
                             preview = nil

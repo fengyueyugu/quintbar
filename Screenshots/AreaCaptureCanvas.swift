@@ -69,7 +69,14 @@ extension AreaCaptureEditor: NSTextFieldDelegate {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     private func global(_ event: NSEvent) -> CGPoint { window?.convertPoint(toScreen: event.locationInWindow) ?? .zero }
-    override func mouseDown(with event: NSEvent) { editor?.beginDrag(global(event), clickCount: event.clickCount); updatePointer(event) }
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let menu = self.menu(for: event) {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+            return
+        }
+        editor?.beginDrag(global(event), clickCount: event.clickCount)
+        updatePointer(event)
+    }
     override func mouseDragged(with event: NSEvent) { editor?.drag(global(event)); updatePointer(event) }
     override func mouseUp(with event: NSEvent) { editor?.endDrag(global(event)); updatePointer(event) }
 
@@ -137,6 +144,7 @@ extension AreaCaptureEditor: NSTextFieldDelegate {
         case "c" where !editor.editsPin: editor.complete(.clipboard)
         case "p" where !editor.editsPin && !editor.choosesScrollRegion: editor.complete(.pin)
         case "j" where !editor.editsPin && !editor.choosesScrollRegion: editor.complete(.shelf)
+        case "t" where !editor.editsPin && !editor.choosesScrollRegion: editor.complete(.translate)
         case "s": editor.complete(.file)
         case "z": editor.undo()
         default: return super.performKeyEquivalent(with: event)
@@ -166,6 +174,39 @@ extension AreaCaptureEditor: NSTextFieldDelegate {
         default: super.keyDown(with: event)
         }
     }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let editor, editor.phase == .editing, !editor.choosesScrollRegion, !editor.editsPin, !editor.exporting else {
+            return nil
+        }
+        let menu = NSMenu(title: "截图操作")
+        menu.autoenablesItems = false
+        func add(_ title: String, symbol: String, action: Selector, key: String = "") {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            if !key.isEmpty { item.keyEquivalentModifierMask = [.command] }
+            item.target = self
+            QuintBarMenuIcons.applyIcon(to: item, surface: .capturePin, symbol: symbol)
+            menu.addItem(item)
+        }
+        add("翻译图片…", symbol: "character.bubble", action: #selector(contextTranslateAction), key: "t")
+        menu.addItem(.separator())
+        add("复制截图", symbol: "doc.on.doc", action: #selector(contextCopyAction), key: "c")
+        add("保存截图", symbol: "square.and.arrow.down", action: #selector(contextSaveAction), key: "s")
+        add("钉图", symbol: "pin", action: #selector(contextPinAction), key: "p")
+        add("放入暂存架", symbol: "tray.and.arrow.down", action: #selector(contextShelfAction), key: "j")
+        menu.addItem(.separator())
+        add("重新框选", symbol: "arrow.counterclockwise", action: #selector(contextReselectAction))
+        add("取消截图", symbol: "xmark.circle", action: #selector(contextCancelAction))
+        return menu
+    }
+
+    @objc private func contextTranslateAction() { editor?.complete(.translate) }
+    @objc private func contextCopyAction() { editor?.complete(.clipboard) }
+    @objc private func contextSaveAction() { editor?.complete(.file) }
+    @objc private func contextPinAction() { editor?.complete(.pin) }
+    @objc private func contextShelfAction() { editor?.complete(.shelf) }
+    @objc private func contextReselectAction() { editor?.reselect() }
+    @objc private func contextCancelAction() { editor?.cancel() }
 
     private func arrowDelta(for key: UInt16, largeStep: Bool) -> CGVector? {
         let step: CGFloat = largeStep ? 10 : 1

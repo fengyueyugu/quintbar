@@ -58,6 +58,9 @@ final class ShelfPanel: NSObject, NSWindowDelegate {
     private var pinTask: Task<Void, Error>?
     private var restoreFrame: CGRect?
     var onPin: ((UUID) async throws -> Void)?
+    var onTranslateImage: ((URL) -> Void)?
+    var onOpenImageTools: ((URL) -> Void)?
+    var onOpenPDFTools: ((URL) -> Void)?
 
     var isOpen: Bool { panel?.isVisible == true || tab?.isVisible == true }
 
@@ -96,7 +99,10 @@ final class ShelfPanel: NSObject, NSWindowDelegate {
                     defer { if self.transition == ticket { self.pinTask = nil } }
                     try await task.value
                     guard ticket == self.transition else { throw CancellationError() }
-                }))
+                },
+                onTranslateImage: { [weak self] url in self?.onTranslateImage?(url) },
+                onOpenImageTools: { [weak self] url in self?.onOpenImageTools?(url) },
+                onOpenPDFTools: { [weak self] url in self?.onOpenPDFTools?(url) }))
             p.contentView?.wantsLayer = true
             panel = p
         }
@@ -368,6 +374,10 @@ private final class ShelfRowDragNSView: NSView, NSDraggingSource {
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) {
+            super.mouseDown(with: event)
+            return
+        }
         mouseDownEvent = event
         didStartDrag = false
     }
@@ -469,6 +479,9 @@ private struct ShelfPanelView: View {
     let drag: ShelfFileDrag
     let onCollapse: () -> Void
     let onPin: (UUID) async throws -> Void
+    var onTranslateImage: ((URL) -> Void)? = nil
+    var onOpenImageTools: ((URL) -> Void)? = nil
+    var onOpenPDFTools: ((URL) -> Void)? = nil
     @State private var pinning: UUID?
     @State private var selectedIDs: Set<UUID> = []
     @State private var notice: String?
@@ -484,6 +497,13 @@ private struct ShelfPanelView: View {
                 Spacer()
                 if selectedIDs.count == 1, let id = selectedIDs.first {
                     if let item = store.items.first(where: { $0.id == id }), ShelfThumbnailCache.isImageItem(item) {
+                        if let onTranslateImage {
+                            Button { onTranslateImage(item.fileURL) } label: { Image(systemName: "character.bubble") }
+                                .disabled(item.isInvalid || item.superseded)
+                                .accessibilityLabel("翻译图片")
+                                .help("翻译图片")
+                                .controlSize(.small)
+                        }
                         Button { pin(id) } label: { Image(systemName: "pin") }
                             .disabled(item.isInvalid || pinning != nil)
                             .accessibilityLabel("钉图")
@@ -689,10 +709,27 @@ private struct ShelfPanelView: View {
         )
         .contextMenu {
             if ShelfThumbnailCache.isImageItem(item) {
+                if let onTranslateImage {
+                    Button { onTranslateImage(item.fileURL) } label: {
+                        QuintBarMenuLabel("翻译图片…", surface: .shelf, symbol: "character.bubble")
+                    }
+                    .disabled(item.isInvalid || item.superseded)
+                }
+                if let onOpenImageTools {
+                    Button { onOpenImageTools(item.fileURL) } label: {
+                        QuintBarMenuLabel("压缩与转换图片…", surface: .shelf, symbol: "photo.on.rectangle.angled")
+                    }
+                    .disabled(item.isInvalid || item.superseded)
+                }
                 Button { pin(item.id) } label: {
                     QuintBarMenuLabel("钉图", surface: .shelf, symbol: "pin")
                 }
                 .disabled(item.isInvalid || pinning != nil)
+            } else if item.fileURL.pathExtension.lowercased() == "pdf", let onOpenPDFTools {
+                Button { onOpenPDFTools(item.fileURL) } label: {
+                    QuintBarMenuLabel("压缩与处理 PDF…", surface: .shelf, symbol: "doc.richtext")
+                }
+                .disabled(item.isInvalid || item.superseded)
             }
             Button { previewSelected(item.id) } label: {
                 QuintBarMenuLabel("快速查看", surface: .shelf, symbol: "eye")

@@ -128,6 +128,22 @@ enum ScrollAreaError: LocalizedError {
     }
 }
 
+@MainActor private final class ScrollingPreviewImageView: NSImageView {
+    var menuProvider: (() -> NSMenu?)?
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let menu = self.menu(for: event) {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        menuProvider?()
+    }
+}
+
 @MainActor final class ScrollingCaptureSession: NSObject {
     private let region: CaptureRegion
     private let snapshot: (CGRect) async throws -> CGImage
@@ -137,7 +153,7 @@ enum ScrollAreaError: LocalizedError {
     private var completion: CheckedContinuation<Void, Error>?
     private var work: Task<Void, Never>?
     private let state = NSTextField(wrappingLabelWithString: "")
-    private let preview = NSImageView()
+    private let preview = ScrollingPreviewImageView()
     private var nextButton: NSButton?
     private var undoButton: NSButton?
     private let seam = NSBox()
@@ -218,6 +234,26 @@ enum ScrollAreaError: LocalizedError {
     @objc private func saveComposite() { output(.file) }
     @objc private func pinComposite() { output(.pin) }
     @objc private func stageComposite() { output(.shelf) }
+    @objc private func translateComposite() { output(.translate) }
+
+    private func previewContextMenu() -> NSMenu? {
+        guard work == nil else { return nil }
+        let menu = NSMenu(title: "长截图预览操作")
+        menu.autoenablesItems = false
+        func add(_ title: String, symbol: String, action: Selector) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            QuintBarMenuIcons.applyIcon(to: item, surface: .capturePin, symbol: symbol)
+            menu.addItem(item)
+        }
+        add("翻译图片…", symbol: "character.bubble", action: #selector(translateComposite))
+        menu.addItem(.separator())
+        add("复制长图", symbol: "doc.on.doc", action: #selector(copyComposite))
+        add("保存长图", symbol: "square.and.arrow.down", action: #selector(saveComposite))
+        add("钉图", symbol: "pin", action: #selector(pinComposite))
+        add("放到暂存架", symbol: "tray.and.arrow.down", action: #selector(stageComposite))
+        return menu
+    }
 
     private func output(_ destination: CaptureDestination) {
         guard work == nil else { return }
@@ -292,6 +328,7 @@ enum ScrollAreaError: LocalizedError {
         preview.frame = CGRect(x: 14, y: 105, width: 250, height: 140)
         preview.imageScaling = .scaleProportionallyUpOrDown
         preview.setAccessibilityLabel("长截图拼接预览")
+        preview.menuProvider = { [weak self] in self?.previewContextMenu() }
         view.addSubview(preview)
         seam.boxType = .custom
         seam.borderWidth = 0
@@ -310,8 +347,9 @@ enum ScrollAreaError: LocalizedError {
         for subview in view.subviews { subview.frame.origin.y += 38 }
         let actions: [(String, Selector, CGFloat, CGFloat, CGFloat)] = [
             ("采集下一段", #selector(next), 10, 146, 52), ("取消", #selector(cancel), 160, 108, 52),
-            ("保存", #selector(saveComposite), 10, 58, 14), ("钉图", #selector(pinComposite), 68, 58, 14),
-            ("暂存架", #selector(stageComposite), 126, 77, 14), ("复制", #selector(copyComposite), 203, 65, 14)
+            ("保存", #selector(saveComposite), 8, 50, 14), ("钉图", #selector(pinComposite), 58, 50, 14),
+            ("暂存架", #selector(stageComposite), 108, 62, 14), ("翻译", #selector(translateComposite), 170, 50, 14),
+            ("复制", #selector(copyComposite), 220, 50, 14)
         ]
         for (name, action, x, width, y) in actions {
             let button = NSButton(title: name, target: self, action: action)

@@ -24,6 +24,12 @@ extension QuickToolsTests {
         for name in slides + ["XX PPT 讲稿.pdf", "XX 预算明细.xlsx", "其他汇报.pptx"] {
             try Data().write(to: files.appendingPathComponent(name))
         }
+        let previewImage = files.appendingPathComponent("外文截图预览测试.png")
+        let tinyRep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 8, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )!
+        try tinyRep.representation(using: .png, properties: [:])!.write(to: previewImage)
         let store = QuickToolsStore(defaults: defaults, workspace: workspace, cache: cache, loadApplications: { _ in apps })
         let panel = QuickToolsPanel()
         var settings = 0, requests: [QuickOperation] = []
@@ -139,13 +145,40 @@ extension QuickToolsTests {
         check(fileWindow.previewing, "菜单操作显示预览")
         key(53)
         check(!fileWindow.previewing && panel.window != nil, "Esc 从菜单预览返回搜索")
-        type("\\说明")
+        type("\\外文截图预览测试")
+        try await wait { panel.results.first?.operation == .reveal(previewImage) }
         key(16, text: "y", modifiers: .command)
         try await wait { fileWindow.previewing }
+        var previewMenuTitles: [String] = []
+        panel.presentMenu = { menu, _, _ in
+            previewMenuTitles = menu.items.filter { !$0.isSeparatorItem }.map(\.title)
+            if let translateIndex = menu.items.firstIndex(where: { $0.title == "翻译图片…" }) {
+                menu.performActionForItem(at: translateIndex)
+            }
+        }
+        let rightClickInPreview = NSEvent.mouseEvent(
+            with: .rightMouseDown,
+            location: NSPoint(x: fileWindow.frame.width / 2, y: 120),
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: fileWindow.windowNumber,
+            context: nil,
+            eventNumber: 9,
+            clickCount: 1,
+            pressure: 1
+        )!
+        fileWindow.sendEvent(rightClickInPreview)
+        check(previewMenuTitles.first == "翻译图片…", "快速预览右键菜单置顶提供【翻译图片…】")
+        check(previewMenuTitles.contains("关闭预览"), "快速预览右键菜单提供【关闭预览】")
+        try await wait { requests.last == .builtinTool(.imageTranslation, [previewImage]) }
+        let fileWindowAfterTranslate = try await start()
+        type("\\说明")
+        key(16, text: "y", modifiers: .command)
+        try await wait { fileWindowAfterTranslate.previewing }
         key(49)
         type("\\使用 quint txt")
         key(36)
-        try await wait { requests.count == 5 }
+        try await wait { requests.count == 6 }
         check(requests.last == .reveal(document), "快速输入后回车仅定位当前文件")
         let commandWindow = try await start()
         type("restart")
@@ -155,12 +188,12 @@ extension QuickToolsTests {
         check(panel.confirmation == .system(.restart), "显示二次确认")
         try snapshot(commandWindow.contentView!, name: "confirmation")
         key(36)
-        check(requests.count == 5 && panel.confirmation != nil, "普通回车不能绕过确认")
+        check(requests.count == 6 && panel.confirmation != nil, "普通回车不能绕过确认")
         key(53)
         check(panel.confirmation == nil && panel.window != nil, "Esc 取消确认")
         key(36)
         key(36, modifiers: .command)
-        try await wait { requests.count == 6 }
+        try await wait { requests.count == 7 }
         check(requests.last == .system(.restart) && panel.window == nil, "确认后只交给模拟执行器一次")
         _ = try await start()
         key(43, text: ",", modifiers: .command)
@@ -172,7 +205,7 @@ extension QuickToolsTests {
         editor.setMarkedText("pin", selectedRange: NSRange(location: 3, length: 0), replacementRange: NSRange(location: 0, length: 8))
         check(editor.hasMarkedText(), "模拟中文输入法组字")
         key(49, text: " ")
-        check(panel.window != nil && requests.count == 6, "候选词期间空格不打开项目")
+        check(panel.window != nil && requests.count == 7, "候选词期间空格不打开项目")
         editor.unmarkText()
         key(53)
         check(panel.window == nil, "Esc 退出")

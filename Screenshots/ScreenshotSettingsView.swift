@@ -11,7 +11,7 @@ struct ScreenshotSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             SettingsHero(symbol: "camera.viewfinder", tint: FeatureTint.capture, title: "屏幕截图",
-                         caption: "选区模式下，单击选中高亮范围，拖动自由框选。选好后可标注、复制、保存、钉图或放入暂存架。",
+                         caption: "选区模式下，单击选中高亮范围，拖动自由框选。选好后可标注、复制、保存、钉图、翻译或放入暂存架。",
                          shortcut: tool.hotKey?.displayName) {
                 Button(action: tool.capture) {
                     Label("开始截图", systemImage: "camera.viewfinder").padding(.horizontal, 4)
@@ -78,7 +78,7 @@ struct ScreenshotSettingsView: View {
                 SettingsDivider()
                 if tool.mode.usesSelection {
                     SettingsRow(title: "完成后",
-                                caption: tool.mode == .scroll ? "手动滚动并自动拼接，再复制或保存。" : "进入标注，再选择复制、保存或钉图。") {
+                                caption: tool.mode == .scroll ? "手动滚动并自动拼接，再复制、翻译或保存。" : "进入标注，再选择复制、保存、钉图或翻译。") {
                         EmptyView()
                     }
                 } else {
@@ -129,7 +129,7 @@ struct ScreenshotSettingsView: View {
                 }
             }
             SettingsCard(title: "反馈") {
-                SettingsRow(title: "截图后显示结果卡", caption: "可拖动缩略图到其他应用，或继续钉图、放入暂存架。") {
+                SettingsRow(title: "截图后显示结果卡", caption: "可拖动缩略图到其他应用，或继续钉图、取字、翻译与放入暂存架。") {
                     Toggle("", isOn: $tool.showsResultCard).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
                 SettingsDivider()
@@ -163,6 +163,10 @@ struct ScreenshotSettingsView: View {
                 if tool.recent != nil {
                     Button(action: tool.showRecentResult) { Label("上次截图", systemImage: "photo") }
                         .disabled(tool.busy)
+                    if tool.onTranslateImage != nil {
+                        Button(action: tool.translateRecentResult) { Label("翻译上次截图", systemImage: "character.bubble") }
+                            .disabled(tool.busy)
+                    }
                 }
                 if tool.recent?.availableFile != nil {
                     Button(action: tool.showSavedCapture) { Label("在 Finder 中显示", systemImage: "folder") }

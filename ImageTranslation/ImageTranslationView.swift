@@ -190,6 +190,39 @@ struct ImageTranslationComparisonWorkspace: View {
                     .allowsHitTesting(false)
             }
             .contentShape(stageShape)
+            .contextMenu {
+                if controller.renderedImage != nil {
+                    Button {
+                        controller.copyRenderedImage()
+                    } label: {
+                        Label("复制译图", systemImage: "doc.on.doc")
+                    }
+                    Button {
+                        do {
+                            _ = try controller.saveTranslatedImageCopy()
+                        } catch {
+                            controller.errorMessage = error.localizedDescription
+                        }
+                    } label: {
+                        Label("另存译图副本…", systemImage: "square.and.arrow.down")
+                    }
+                }
+                if !controller.blocks.isEmpty {
+                    Button {
+                        controller.copyAllTranslations()
+                    } label: {
+                        Label("复制译文文本", systemImage: "doc.plaintext")
+                    }
+                }
+                if controller.sourceImage != nil && !controller.isTranslating {
+                    Divider()
+                    Button {
+                        controller.retranslateCurrentImage()
+                    } label: {
+                        Label("重新翻译", systemImage: "arrow.clockwise")
+                    }
+                }
+            }
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in

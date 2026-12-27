@@ -29,6 +29,7 @@ import Quartz
 
     private let screenFrame: NSRect
     var keyHandler: ((NSEvent) -> Bool)?
+    var previewContextMenuHandler: ((NSPoint, NSView) -> Void)?
     var previewing: Bool { preview != nil }
 
     init(on screen: NSScreen?) {
@@ -210,11 +211,11 @@ import Quartz
         previewedURL = url
         previewTitle.frame = NSRect(x: 14, y: 69, width: frame.width - 28, height: 20)
         if QuickOperation.isSupportedImageFile(url) {
-            previewTitle.stringValue = url.lastPathComponent + "   ·   ⌘T 翻译图片   ·   空格关闭预览"
+            previewTitle.stringValue = url.lastPathComponent + "   ·   ⌘T 翻译图片   ·   右键更多   ·   空格关闭预览"
         } else if QuickOperation.isSupportedPDFFile(url) {
-            previewTitle.stringValue = url.lastPathComponent + "   ·   ⌘T 处理 PDF   ·   空格关闭预览"
+            previewTitle.stringValue = url.lastPathComponent + "   ·   ⌘T 处理 PDF   ·   右键更多   ·   空格关闭预览"
         } else {
-            previewTitle.stringValue = url.lastPathComponent + "   ·   空格关闭预览"
+            previewTitle.stringValue = url.lastPathComponent + "   ·   右键更多   ·   空格关闭预览"
         }
         previewTitle.isHidden = false
         if preview == nil {
@@ -250,7 +251,23 @@ import Quartz
 
     private var composing: Bool { (input.currentEditor() as? NSTextView)?.hasMarkedText() == true }
 
+    func triggerPreviewContextMenu(at point: NSPoint? = nil) -> Bool {
+        guard previewing, let previewContextMenuHandler else { return false }
+        let target = point ?? NSPoint(x: backdrop.bounds.midX, y: backdrop.bounds.midY)
+        previewContextMenuHandler(target, backdrop)
+        return true
+    }
+
     override func sendEvent(_ event: NSEvent) {
+        if previewing,
+           event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) {
+            let point = backdrop.convert(event.locationInWindow, from: nil)
+            if preview?.frame.contains(point) == true || previewTitle.frame.contains(point) == true,
+               let previewContextMenuHandler {
+                previewContextMenuHandler(point, backdrop)
+                return
+            }
+        }
         if event.type == .keyDown, !composing, keyHandler?(event) == true { return }
         super.sendEvent(event)
     }

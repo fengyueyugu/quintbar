@@ -18,6 +18,7 @@ import AppKit
     private let closeButton = PinButton()
     var requestClose: (() -> Void)?
     var requestOCR: (() -> Void)?
+    var requestTranslate: (() -> Void)? { didSet { refreshAccessibilityCustomActions() } }
     var requestStageToShelf: (() -> Void)?
     var isOnShelfProvider: (() -> Bool)?
     var requestSave: (() -> Void)?
@@ -56,19 +57,31 @@ import AppKit
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         setAccessibilityLabel("钉住的截图")
-        setAccessibilityCustomActions([
+        refreshAccessibilityCustomActions()
+    }
+
+    private func refreshAccessibilityCustomActions() {
+        var actions = [
             NSAccessibilityCustomAction(name: "编辑钉图", handler: { [weak self] in
                 guard let self else { return false }
                 self.editAction()
                 return true
             }),
             NSAccessibilityCustomAction(name: "复制钉图", handler: { [weak self] in self?.copyAction() ?? false }),
-            NSAccessibilityCustomAction(name: "关闭钉图", handler: { [weak self] in
-                guard let self else { return false }
-                self.closeAction()
+        ]
+        if requestTranslate != nil {
+            actions.append(NSAccessibilityCustomAction(name: "翻译钉图", handler: { [weak self] in
+                guard let self, let translate = self.requestTranslate else { return false }
+                translate()
                 return true
-            })
-        ])
+            }))
+        }
+        actions.append(NSAccessibilityCustomAction(name: "关闭钉图", handler: { [weak self] in
+            guard let self else { return false }
+            self.closeAction()
+            return true
+        }))
+        setAccessibilityCustomActions(actions)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -160,6 +173,9 @@ import AppKit
         }
         add("复制钉图", symbol: "doc.on.doc", action: #selector(copyMenuAction))
         add("编辑标注…", symbol: "pencil.tip.crop.circle", action: #selector(editAction))
+        if requestTranslate != nil {
+            add("翻译图片…", symbol: "character.bubble", action: #selector(translateMenuAction))
+        }
         if requestOCR != nil {
             add("识别图中文字 (OCR)", symbol: "text.viewfinder", action: #selector(ocrMenuAction))
         }
@@ -226,6 +242,7 @@ import AppKit
     }
     @objc private func editAction() { editImage() }
     @objc private func copyMenuAction() { _ = copyAction() }
+    @objc private func translateMenuAction() { requestTranslate?() }
     @objc private func ocrMenuAction() { requestOCR?() }
     @objc private func stageToShelfMenuAction() { requestStageToShelf?() }
     @objc private func backgroundMenuAction() { requestBackground?() }

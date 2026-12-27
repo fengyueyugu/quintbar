@@ -175,6 +175,7 @@ enum CaptureOutput {
     var isOnShelf: ((CaptureResult) -> Bool)?
     var onRevision: ((CaptureResult) -> Void)?
     var onStageCaptureToShelf: ((CaptureResult, String?) async throws -> Void)?
+    var onTranslateImage: ((CGImage, String) -> Void)?
     let ocrController = CaptureOCRController()
     let shortRecording = ShortRecordingController()
     var canUseDirectHotKey: () -> Bool = { true }
@@ -198,6 +199,7 @@ enum CaptureOutput {
         reportError: { [weak self] in self?.status = $0 },
         edit: { [weak self] result, screen in self?.editPin(result, on: screen) },
         recognizeText: { [weak self] in self?.recognizeResult($0) },
+        translate: { [weak self] in self?.translateResult($0) },
         isOnShelf: { [weak self] result in self?.isOnShelf?(result) ?? false },
         stageToShelf: { [weak self] result in
             guard let stage = self?.onStageCaptureToShelf else { throw CancellationError() }
@@ -451,6 +453,12 @@ enum CaptureOutput {
     private func editBackground(of result: CaptureResult) {
         presentation.showBackground(of: result) { [weak self] image, destination in
             guard let self else { return }
+            if destination == .translate {
+                guard let translate = self.onTranslateImage else { throw CocoaError(.featureUnsupported) }
+                self.status = "已打开图片翻译"
+                translate(image, "排版截图 (\(image.width)×\(image.height))")
+                return
+            }
             let folder = try destination == .file ? self.verifiedDirectory() : self.directory
             let (file, _) = try await CaptureOutput.deliverAsync(image, format: result.format,
                 folder: folder, board: destination == .clipboard ? self.pasteboard() : nil)
@@ -678,6 +686,20 @@ enum CaptureOutput {
         ocrPreview?.attach(result, near: NSScreen.screens.first { CaptureDisplay.id(of: $0) == result.displayID })
     }
 
+    func translateResult(_ result: CaptureResult) {
+        guard let onTranslateImage else {
+            status = "当前环境未启用图片翻译。"
+            return
+        }
+        status = "已打开图片翻译"
+        onTranslateImage(result.image, "屏幕截图 (\(result.image.width)×\(result.image.height))")
+    }
+
+    func translateRecentResult() {
+        guard !busy, let recent else { return }
+        translateResult(recent)
+    }
+
     private func ensureOCRPreviewWired(previousApp: NSRunningApplication?) {
         if ocrPreview == nil {
             ocrPreview = CaptureOCRPreview(
@@ -690,6 +712,10 @@ enum CaptureOutput {
             self?.status = "已关闭取字"
         }
         ocrPreview?.onStage = onStageCaptureToShelf
+        ocrPreview?.onTranslate = { [weak self] result in
+            self?.ocrController.cancel()
+            self?.translateResult(result)
+        }
         ocrPreview?.onFinished = { [weak self] in
             self?.ocrController.cancel()
             self?.status = "取字操作已完成"
@@ -776,7 +802,7 @@ enum CaptureOutput {
                 if returnToPreviousApp, previousApp?.processIdentifier != ProcessInfo.processInfo.processIdentifier, NSApp.isActive {
                     previousApp?.activate()
                 }
-                let direct = destinationUsed == .pin || destinationUsed == .shelf
+                let direct = destinationUsed == .pin || destinationUsed == .shelf || destinationUsed == .translate
                 presentation.resumeAfterCapture(showing: showsResultCard && !direct ? delivered : nil, replaced: delivered != nil)
             }
             do {
@@ -823,6 +849,11 @@ enum CaptureOutput {
                             let prepared = try await result.preparingTransfer(forStaging: true)
                             try await stage(prepared, nil)
                             delivered = prepared.afterStaging()
+                        case .translate:
+                            guard let translate = self.onTranslateImage else { throw CocoaError(.featureUnsupported) }
+                            returnToPreviousApp = false
+                            translate(image, "屏幕截图 (\(image.width)×\(image.height))")
+                            delivered = result
                         case .clipboard, .file:
                             let board = destination == .clipboard ? self.pasteboard() : nil
                             let (file, png) = try await CaptureOutput.deliverAsync(image, format: format, folder: folder, board: board)
@@ -867,6 +898,7 @@ enum CaptureOutput {
                         accept(delivered)
                         if destinationUsed == .pin { status = "已钉图" }
                         if destinationUsed == .shelf { status = "已放入暂存架" }
+                        if destinationUsed == .translate { status = "已打开图片翻译" }
                     }
                     return
                 }

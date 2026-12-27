@@ -142,6 +142,7 @@ private struct QuickActionList: View {
             list.append(QuickAction("files", "选择文件放入暂存架…", "folder.badge.plus", run: selectFiles))
         }
         if !tool.busy, let recent = tool.recent {
+            list.append(QuickAction("translate-recent", "翻译上次截图", "character.bubble") { tool.translateResult(recent) })
             list.append(QuickAction("proof", "上次截图取字并校对", "doc.text.viewfinder") { tool.recognizeResult(recent) })
             list.append(QuickAction("recent", "打开上次截图", "photo", run: tool.showRecentResult))
         }

@@ -36,6 +36,22 @@ private final class DynamicOCREditorBox: NSView {
     }
 }
 
+private final class OCRSourcePreviewImageView: NSImageView {
+    var menuProvider: (() -> NSMenu?)?
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let menu = self.menu(for: event) {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        menuProvider?()
+    }
+}
+
 @MainActor
 final class CaptureOCRPreview: NSObject, NSWindowDelegate {
     private var panel: NSPanel?
@@ -52,6 +68,7 @@ final class CaptureOCRPreview: NSObject, NSWindowDelegate {
     private var dismissedGeneration: UInt64?
     var onUserCancel: (() -> Void)?
     var onStage: ((CaptureResult, String?) async throws -> Void)?
+    var onTranslate: ((CaptureResult) -> Void)?
     var onFinished: (() -> Void)?
     private var source: CaptureResult?
     private weak var sourceView: NSImageView?
@@ -102,7 +119,17 @@ final class CaptureOCRPreview: NSObject, NSWindowDelegate {
         let enabled = hasText && exportTask == nil && (textView?.isEditable ?? true)
         copyButton?.isEnabled = enabled
         stageButton?.isEnabled = enabled && source != nil && onStage != nil
-        extraButton?.isEnabled = enabled
+        let canTranslate = source != nil && onTranslate != nil && exportTask == nil
+        extraButton?.isEnabled = enabled || canTranslate
+        if let items = extraButton?.menu?.items {
+            for item in items where item.action != nil {
+                if item.action == #selector(translateSource) {
+                    item.isEnabled = canTranslate
+                } else {
+                    item.isEnabled = enabled
+                }
+            }
+        }
     }
     private var loadingHint: Task<Void, Never>?
     private var draftText: String = ""
@@ -245,13 +272,14 @@ final class CaptureOCRPreview: NSObject, NSWindowDelegate {
             root.wantsLayer = true
             root.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
         }
-        let picture = NSImageView()
+        let picture = OCRSourcePreviewImageView()
         picture.imageScaling = .scaleProportionallyUpOrDown
         picture.setAccessibilityLabel("本次识别的成品截图")
         picture.wantsLayer = true
         picture.layer?.cornerRadius = 11
         picture.layer?.masksToBounds = true
         picture.layer?.backgroundColor = NSColor.secondaryLabelColor.withAlphaComponent(0.08).cgColor
+        picture.menuProvider = { [weak self] in self?.sourceContextMenu() }
         root.addSubview(picture)
         sourceView = picture
 
@@ -362,8 +390,13 @@ final class CaptureOCRPreview: NSObject, NSWindowDelegate {
         stageButton = stage
 
         let extra = NSPopUpButton(frame: NSRect(x: 14, y: 14, width: 100, height: 28), pullsDown: true)
+        extra.autoenablesItems = false
         extra.addItem(withTitle: "更多操作")
-        for (title, action) in [("复制图文", #selector(copyPair)), ("复制为 Markdown", #selector(copyMarkdown))] {
+        for (title, action) in [
+            ("翻译图片…", #selector(translateSource)),
+            ("复制图文", #selector(copyPair)),
+            ("复制为 Markdown", #selector(copyMarkdown))
+        ] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
             extra.menu?.addItem(item)
@@ -429,6 +462,45 @@ final class CaptureOCRPreview: NSObject, NSWindowDelegate {
 
     @objc private func stageBoth() { exportPair(stage: true) }
     @objc private func copyPair() { exportPair(stage: false) }
+
+    @objc private func translateSource() {
+        guard exportTask == nil, let source, let onTranslate else { return }
+        dismiss(restoreFocus: false)
+        onTranslate(source)
+    }
+
+    @objc private func copySourceImage() {
+        guard exportTask == nil, let source else { return }
+        let board = pasteboardProvider()
+        do {
+            if let png = source.encodedPNG {
+                try CaptureTransfer.writePNG(png, to: board)
+            } else {
+                try CaptureOutput.copy(source.image, to: board)
+            }
+            statusLabel?.stringValue = "已复制截图到剪贴板"
+        } catch {
+            statusLabel?.stringValue = error.localizedDescription
+        }
+    }
+
+    private func sourceContextMenu() -> NSMenu? {
+        guard source != nil, exportTask == nil else { return nil }
+        let menu = NSMenu(title: "截图预览操作")
+        menu.autoenablesItems = false
+        if onTranslate != nil {
+            let translateItem = NSMenuItem(title: "翻译图片…", action: #selector(translateSource), keyEquivalent: "")
+            translateItem.target = self
+            QuintBarMenuIcons.applyIcon(to: translateItem, surface: .capturePin, symbol: "character.bubble")
+            menu.addItem(translateItem)
+            menu.addItem(.separator())
+        }
+        let copyItem = NSMenuItem(title: "复制截图", action: #selector(copySourceImage), keyEquivalent: "")
+        copyItem.target = self
+        QuintBarMenuIcons.applyIcon(to: copyItem, surface: .capturePin, symbol: "doc.on.doc")
+        menu.addItem(copyItem)
+        return menu
+    }
 
     func exportPair(stage: Bool) {
         guard exportTask == nil, let source, let generation = activeGeneration,

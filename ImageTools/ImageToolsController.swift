@@ -57,6 +57,7 @@ final class ImageToolsController: ObservableObject {
     @Published private(set) var completedCount: Int = 0
     @Published private(set) var batchTotalCount: Int = 0
     @Published var statusSummary: String?
+    var onTranslateImage: ((URL) -> Void)?
 
     private let defaults: UserDefaults
     private let destinationTypes: Set<String>

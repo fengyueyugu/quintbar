@@ -221,12 +221,14 @@ enum QuickSearch {
                                 QuickResult(title: title, subtitle: keyword + " · " + hint + confirmation,
                                             icon: command.label.icon, operation: action)))
             }
-            for tool in QuickBuiltinTool.allCases {
-                let rank = tool.searchTerms.map(fold).compactMap { score($0, needle) }.min()
-                guard let rank else { continue }
-                matches.append((rank == 0 ? 0 : rank + 2,
-                                QuickResult(title: tool.title, subtitle: tool.subtitle,
-                                            icon: tool.icon, operation: .builtinTool(tool, []))))
+            if !needle.allSatisfy(\.isASCII) || needle.count >= 3 {
+                for tool in QuickBuiltinTool.allCases {
+                    let rank = tool.searchTerms.map(fold).compactMap { score($0, needle) }.min()
+                    guard let rank else { continue }
+                    matches.append((rank == 0 ? 0 : rank + 2,
+                                    QuickResult(title: tool.title, subtitle: tool.subtitle,
+                                                icon: tool.icon, operation: .builtinTool(tool, []))))
+                }
             }
         }
         let fileQuery = query.fileQuery

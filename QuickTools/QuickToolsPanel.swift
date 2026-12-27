@@ -44,6 +44,9 @@ import Combine
         panel.table.delegate = self
         panel.table.dataSource = self
         panel.keyHandler = { [weak self] in self?.handle($0) == true }
+        panel.previewContextMenuHandler = { [weak self] point, view in
+            self?.showPreviewContextMenu(at: point, in: view)
+        }
         panel.table.clicked = { [weak self] row, menu in
             guard let self, self.results.indices.contains(row) else { return }
             self.select(row)
@@ -364,6 +367,48 @@ import Combine
         menu = nil
         menuOperations = []
         if self.window === window && wasKey && !window.isKeyWindow { close() }
+    }
+
+    private func showPreviewContextMenu(at point: NSPoint, in view: NSView) {
+        guard let window, window.previewing, let url = window.previewedURL else { return }
+        var prioritized: [(title: String, icon: String, operation: QuickOperation)] = []
+        var standard: [(title: String, icon: String, operation: QuickOperation)] = []
+        for entry in QuickOperation.reveal(url).menu {
+            if case .preview = entry.operation { continue }
+            if case .builtinTool = entry.operation {
+                prioritized.append(entry)
+            } else {
+                standard.append(entry)
+            }
+        }
+        let popup = NSMenu(title: "预览操作")
+        menu = popup
+        menuOperations = []
+        func append(_ entry: (title: String, icon: String, operation: QuickOperation)) {
+            let index = menuOperations.count
+            menuOperations.append(entry.operation)
+            let item = popup.addItem(withTitle: entry.title, action: #selector(menuItemPressed(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = index
+            item.image = NSImage(systemSymbolName: entry.icon, accessibilityDescription: nil)
+        }
+        for entry in prioritized { append(entry) }
+        if !prioritized.isEmpty && !standard.isEmpty { popup.addItem(.separator()) }
+        for entry in standard { append(entry) }
+        if popup.numberOfItems > 0 { popup.addItem(.separator()) }
+        let closeItem = popup.addItem(withTitle: "关闭预览", action: #selector(closePreviewFromMenu), keyEquivalent: "")
+        closeItem.target = self
+        closeItem.image = NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: nil)
+
+        let wasKey = window.isKeyWindow
+        presentMenu(popup, point, view)
+        menu = nil
+        menuOperations = []
+        if self.window === window && wasKey && !window.isKeyWindow { close() }
+    }
+
+    @objc private func closePreviewFromMenu() {
+        dismissPreview()
     }
 
     @objc private func menuItemPressed(_ sender: NSMenuItem) {

@@ -262,6 +262,7 @@ struct ImageToolsView: View {
                             accent: accent,
                             onSelect: { controller.selectedItemID = item.id },
                             onReveal: { controller.revealItemInFinder(item) },
+                            onTranslate: controller.onTranslateImage.map { handler in { handler(item.sourceURL) } },
                             onRemove: { controller.removeItem(id: item.id) },
                             isBusy: controller.isRunningBatch
                         )
@@ -310,6 +311,21 @@ struct ImageToolsView: View {
                     splitComparisonStage(for: item)
                         .frame(height: 214)
                         .frame(maxWidth: .infinity)
+                        .contextMenu {
+                            if let onTranslate = controller.onTranslateImage {
+                                Button {
+                                    onTranslate(item.sourceURL)
+                                } label: {
+                                    Label("翻译图片…", systemImage: "character.bubble")
+                                }
+                                Divider()
+                            }
+                            Button {
+                                controller.revealItemInFinder(item)
+                            } label: {
+                                Label("在 Finder 中显示", systemImage: "folder")
+                            }
+                        }
 
                     if let err = controller.estimateError {
                         SettingsNotice(text: err, tone: WorkbenchColors.attention(for: scheme), symbol: "exclamationmark.triangle.fill")
@@ -705,6 +721,7 @@ private struct ImageQueueRow: View {
     let accent: Color
     let onSelect: () -> Void
     let onReveal: () -> Void
+    var onTranslate: (() -> Void)? = nil
     let onRemove: () -> Void
     let isBusy: Bool
 
@@ -771,6 +788,23 @@ private struct ImageQueueRow: View {
         .contentShape(shape)
         .onHover { hovered = $0 }
         .onTapGesture(perform: onSelect)
+        .contextMenu {
+            if let onTranslate {
+                Button(action: onTranslate) {
+                    Label("翻译图片…", systemImage: "character.bubble")
+                }
+                Divider()
+            }
+            Button(action: onReveal) {
+                Label("在 Finder 中显示", systemImage: "folder")
+            }
+            if !isBusy {
+                Divider()
+                Button(role: .destructive, action: onRemove) {
+                    Label("从队列移除", systemImage: "trash")
+                }
+            }
+        }
         .task(id: item.sourceURL) {
             thumbnail = await ImageQueueThumbnailCache.load(for: item.sourceURL)
         }

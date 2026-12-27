@@ -1,6 +1,6 @@
 import AppKit
 
-enum CaptureDestination { case clipboard, file, pin, shelf }
+enum CaptureDestination { case clipboard, file, pin, shelf, translate }
 
 @MainActor private final class CaptureScreenPanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -803,7 +803,7 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
         message = nil
         refresh()
     }
-    @objc private func reselect() {
+    @objc func reselect() {
         guard !editsPin, phase == .editing, resizeDrag == nil, !draggingMark else { return }
         finishText(commit: false)
         phase = .fetching
@@ -830,6 +830,7 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
     @objc private func saveButton() { complete(.file) }
     @objc private func pinButton() { complete(.pin) }
     @objc private func shelfButton() { complete(.shelf) }
+    @objc private func translateButton() { complete(.translate) }
 
     func escape() {
         if exporting { cancel(); return }
@@ -1116,12 +1117,12 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
             })
         guard let panel, let canvas = panel.contentView else { return }
         let stack = NSStackView()
-        let compact = panel.frame.width < 720
-        let iconSize: CGFloat = compact ? 26 : 30
+        let compact = panel.frame.width < 800
+        let iconSize: CGFloat = compact ? 24 : 30
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = compact ? 1 : 4
-        stack.edgeInsets = NSEdgeInsets(top: 7, left: compact ? 6 : 8, bottom: 7, right: compact ? 6 : 8)
+        stack.edgeInsets = NSEdgeInsets(top: 7, left: compact ? 5 : 8, bottom: 7, right: compact ? 5 : 8)
         func control(_ label: String, _ glyph: CaptureGlyph?, _ selector: Selector, text: String = "", width: CGFloat? = nil) -> CaptureHUDButton {
             let button = hudButton(label, glyph: glyph, action: selector, title: text)
             NSLayoutConstraint.activate([button.widthAnchor.constraint(equalToConstant: width ?? iconSize),
@@ -1140,8 +1141,8 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
         if !choosesScrollRegion {
             toolButtons[.arrow] = control("画箭头 (A)", .arrow, #selector(arrow))
 
-            let groupWidth: CGFloat = compact ? 40 : 45
-            let mainWidth: CGFloat = compact ? 26 : 29
+            let groupWidth: CGFloat = compact ? 38 : 45
+            let mainWidth: CGFloat = compact ? 24 : 29
             let chevWidth: CGFloat = groupWidth - mainWidth - 1
             let group = NSView()
             group.wantsLayer = true
@@ -1192,17 +1193,19 @@ enum CaptureDestination { case clipboard, file, pin, shelf }
             let done = control("完成编辑 (Return)", nil, #selector(saveButton), text: "完成", width: 54)
             stylePrimary(done)
         } else {
-            let format = control("保存格式", .disclosure, #selector(selectFileFormat), text: formatTitle, width: compact ? 52 : 60)
+            let format = control("保存格式", .disclosure, #selector(selectFileFormat), text: formatTitle, width: compact ? 48 : 60)
             format.imagePosition = .imageTrailing
             format.fill = NSColor.white.withAlphaComponent(0.07)
             format.setAccessibilityValue(formatTitle)
             formatButton = format
-            _ = control("保存到设置的目录 (⌘S)", nil, #selector(saveButton), text: "保存", width: compact ? 38 : 42)
+            _ = control("保存到设置的目录 (⌘S)", nil, #selector(saveButton), text: "保存", width: compact ? 36 : 42)
             let pin = control("钉图 (⌘P)", nil, #selector(pinButton), text: compact ? "" : "钉图", width: compact ? iconSize : 58)
             pin.image = NSImage(systemSymbolName: "pin", accessibilityDescription: nil)
             let shelf = control("放入暂存架 (⌘J)", nil, #selector(shelfButton), text: compact ? "" : "暂存架", width: compact ? iconSize : 72)
             shelf.image = NSImage(systemSymbolName: "tray.and.arrow.down", accessibilityDescription: nil)
-            let copy = control("复制到剪贴板 (Return)", nil, #selector(copyButton), text: "复制", width: compact ? 42 : 48)
+            let translate = control("翻译截图文字 (⌘T)", nil, #selector(translateButton), text: compact ? "" : "翻译", width: compact ? iconSize : 58)
+            translate.image = NSImage(systemSymbolName: "character.bubble", accessibilityDescription: nil)
+            let copy = control("复制到剪贴板 (Return)", nil, #selector(copyButton), text: "复制", width: compact ? 40 : 48)
             stylePrimary(copy)
         }
         divider()

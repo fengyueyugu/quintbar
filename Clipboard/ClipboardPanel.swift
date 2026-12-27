@@ -137,9 +137,92 @@ final class ClipboardPanelWindowController: NSObject, NSWindowDelegate {
                 return true
             }
             return false
+        case 17 where flags == .command: // Cmd + T -> translate selected image / image file
+            if let selected = controller.selectedItem,
+               ClipboardPanelActions.canTranslate(item: selected, controller: controller) {
+                if !event.isARepeat {
+                    ClipboardPanelActions.translate(item: selected, controller: controller)
+                }
+                return true
+            }
+            return false
         default:
             return false
         }
+    }
+}
+
+@MainActor
+enum ClipboardPanelActions {
+    private static let supportedImageExts: Set<String> = [
+        "jpg", "jpeg", "png", "heic", "heif", "webp", "tif", "tiff", "bmp", "gif"
+    ]
+
+    static func firstExistingImageURL(in paths: [String]?) -> URL? {
+        guard let paths else { return nil }
+        for path in paths {
+            let url = URL(fileURLWithPath: path)
+            guard supportedImageExts.contains(url.pathExtension.lowercased()) else { continue }
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue {
+                return url
+            }
+        }
+        return nil
+    }
+
+    static func existingPDFURLs(in paths: [String]?) -> [URL] {
+        guard let paths else { return [] }
+        var out: [URL] = []
+        for path in paths {
+            let url = URL(fileURLWithPath: path)
+            guard url.pathExtension.lowercased() == "pdf" else { continue }
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue {
+                out.append(url)
+            }
+        }
+        return out
+    }
+
+    static func canTranslate(item: ClipboardItemSummary, controller: ClipboardController) -> Bool {
+        switch item.kind {
+        case .image:
+            return controller.onTranslateImageData != nil
+        case .fileURLs:
+            return controller.onTranslateImageFileURL != nil && firstExistingImageURL(in: item.filePaths) != nil
+        case .text:
+            return false
+        }
+    }
+
+    static func translate(item: ClipboardItemSummary, controller: ClipboardController) {
+        switch item.kind {
+        case .image:
+            guard let onTranslate = controller.onTranslateImageData,
+                  let png = controller.loadPreviewPayload(for: item.id)?.pngData
+                    ?? controller.loadThumbnailImage(for: item.id)?.tiffRepresentation else { return }
+            controller.hidePanel(restorePreviousApp: false)
+            onTranslate(png, item.previewText)
+        case .fileURLs:
+            guard let onTranslateURL = controller.onTranslateImageFileURL,
+                  let firstImageURL = firstExistingImageURL(in: item.filePaths) else { return }
+            controller.hidePanel(restorePreviousApp: false)
+            onTranslateURL(firstImageURL)
+        case .text:
+            break
+        }
+    }
+
+    static func canOpenPDFs(item: ClipboardItemSummary, controller: ClipboardController) -> Bool {
+        item.kind == .fileURLs && controller.onOpenPDFFileURLs != nil && !existingPDFURLs(in: item.filePaths).isEmpty
+    }
+
+    static func openPDFs(item: ClipboardItemSummary, controller: ClipboardController) {
+        let pdfs = existingPDFURLs(in: item.filePaths)
+        guard !pdfs.isEmpty, let onOpenPDFs = controller.onOpenPDFFileURLs else { return }
+        controller.hidePanel(restorePreviousApp: false)
+        onOpenPDFs(pdfs)
     }
 }
 
@@ -316,7 +399,13 @@ struct ClipboardPanelView: View {
                                     onSelect: { controller.selectedID = item.id },
                                     onActivate: { _ = controller.activateItem(id: item.id, plainTextOnly: false) },
                                     onTogglePin: { controller.togglePin(id: item.id) },
-                                    onDelete: { controller.deleteItem(id: item.id) }
+                                    onDelete: { controller.deleteItem(id: item.id) },
+                                    onTranslate: ClipboardPanelActions.canTranslate(item: item, controller: controller)
+                                        ? { ClipboardPanelActions.translate(item: item, controller: controller) }
+                                        : nil,
+                                    onOpenPDFs: ClipboardPanelActions.canOpenPDFs(item: item, controller: controller)
+                                        ? { ClipboardPanelActions.openPDFs(item: item, controller: controller) }
+                                        : nil
                                 )
                                 .id(item.id)
                             }
@@ -410,6 +499,8 @@ private struct ClipboardRowView: View {
     let onActivate: () -> Void
     let onTogglePin: () -> Void
     let onDelete: () -> Void
+    var onTranslate: (() -> Void)? = nil
+    var onOpenPDFs: (() -> Void)? = nil
 
     @State private var hovered = false
     @Environment(\.colorScheme) private var scheme
@@ -479,6 +570,21 @@ private struct ClipboardRowView: View {
         .onTapGesture(count: 2, perform: onActivate)
         .onTapGesture(count: 1, perform: onSelect)
         .contextMenu {
+            if let onTranslate {
+                Button {
+                    onTranslate()
+                } label: {
+                    Label("翻译图片… (⌘T)", systemImage: "character.bubble")
+                }
+                Divider()
+            } else if let onOpenPDFs {
+                Button {
+                    onOpenPDFs()
+                } label: {
+                    Label("处理 PDF…", systemImage: "doc.richtext")
+                }
+                Divider()
+            }
             Button(controllerActionTitle) { onActivate() }
             Button(item.isPinned ? "取消固定 (⌘P)" : "固定在历史中 (⌘P)", action: onTogglePin)
             Divider()
@@ -586,32 +692,15 @@ private struct ClipboardPreviewPane: View {
                         .workbenchGlassButton()
                     }
 
-                    if item.kind == .image, let onTranslate = controller.onTranslateImageData {
+                    if ClipboardPanelActions.canTranslate(item: item, controller: controller) {
                         Button("翻译图片") {
-                            if let png = controller.loadPreviewPayload(for: item.id)?.pngData
-                                ?? controller.loadThumbnailImage(for: item.id)?.tiffRepresentation {
-                                controller.hidePanel(restorePreviousApp: false)
-                                onTranslate(png, item.previewText)
-                            }
+                            ClipboardPanelActions.translate(item: item, controller: controller)
                         }
                         .controlSize(.small)
                         .workbenchGlassButton()
-                    } else if item.kind == .fileURLs,
-                              let onTranslateURL = controller.onTranslateImageFileURL,
-                              let firstImageURL = firstExistingImageURL(in: item.filePaths) {
-                        Button("翻译图片") {
-                            controller.hidePanel(restorePreviousApp: false)
-                            onTranslateURL(firstImageURL)
-                        }
-                        .controlSize(.small)
-                        .workbenchGlassButton()
-                    } else if item.kind == .fileURLs,
-                              let onOpenPDFs = controller.onOpenPDFFileURLs,
-                              !existingPDFURLs(in: item.filePaths).isEmpty {
+                    } else if ClipboardPanelActions.canOpenPDFs(item: item, controller: controller) {
                         Button("处理 PDF") {
-                            let pdfs = existingPDFURLs(in: item.filePaths)
-                            controller.hidePanel(restorePreviousApp: false)
-                            onOpenPDFs(pdfs)
+                            ClipboardPanelActions.openPDFs(item: item, controller: controller)
                         }
                         .controlSize(.small)
                         .workbenchGlassButton()
@@ -724,6 +813,27 @@ private struct ClipboardPreviewPane: View {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .strokeBorder(.primary.opacity(0.10), lineWidth: 1)
                         }
+                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .contextMenu {
+                            if ClipboardPanelActions.canTranslate(item: item, controller: controller) {
+                                Button {
+                                    ClipboardPanelActions.translate(item: item, controller: controller)
+                                } label: {
+                                    Label("翻译图片…", systemImage: "character.bubble")
+                                }
+                                Divider()
+                            }
+                            Button {
+                                _ = controller.activateItem(id: item.id, plainTextOnly: false)
+                            } label: {
+                                Label(controller.settings.autoPaste ? "写回并粘贴" : "写回系统剪贴板", systemImage: "doc.on.clipboard")
+                            }
+                            Button {
+                                controller.togglePin(id: item.id)
+                            } label: {
+                                Label(item.isPinned ? "取消固定" : "固定在历史中", systemImage: item.isPinned ? "pin.slash" : "pin")
+                            }
+                        }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -735,6 +845,8 @@ private struct ClipboardPreviewPane: View {
                     ForEach(paths, id: \.self) { path in
                         let url = URL(fileURLWithPath: path)
                         let exists = FileManager.default.fileExists(atPath: path)
+                        let isImageFile = exists && ClipboardPanelActions.firstExistingImageURL(in: [path]) != nil
+                        let isPDFFile = exists && !ClipboardPanelActions.existingPDFURLs(in: [path]).isEmpty
                         HStack(spacing: 10) {
                             Image(nsImage: NSWorkspace.shared.icon(forFile: path))
                                 .resizable()
@@ -771,6 +883,33 @@ private struct ClipboardPreviewPane: View {
                             RoundedRectangle(cornerRadius: 9, style: .continuous)
                                 .fill(Color.primary.opacity(scheme == .dark ? 0.045 : 0.03))
                         )
+                        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .contextMenu {
+                            if isImageFile, let onTranslateURL = controller.onTranslateImageFileURL {
+                                Button {
+                                    controller.hidePanel(restorePreviousApp: false)
+                                    onTranslateURL(url)
+                                } label: {
+                                    Label("翻译图片…", systemImage: "character.bubble")
+                                }
+                                Divider()
+                            } else if isPDFFile, let onOpenPDFs = controller.onOpenPDFFileURLs {
+                                Button {
+                                    controller.hidePanel(restorePreviousApp: false)
+                                    onOpenPDFs([url])
+                                } label: {
+                                    Label("处理 PDF…", systemImage: "doc.richtext")
+                                }
+                                Divider()
+                            }
+                            if exists {
+                                Button {
+                                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                                } label: {
+                                    Label("在 Finder 中显示", systemImage: "folder")
+                                }
+                            }
+                        }
                     }
                 }
             }

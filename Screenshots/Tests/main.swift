@@ -834,6 +834,22 @@ try checkRepeatedAndScrollingCapture()
     precondition(editor.selection == initialRect && editor.image?.width == Int(initialRect.width * 2))
     let border = button("边框形状", in: canvas)!
     let shapePicker = button("选择其他形状", in: canvas)!
+    let translateToolbarBtn = button("翻译截图文字 (⌘T)", in: canvas)!
+    precondition(translateToolbarBtn.image != nil, "Translate button must be present in area capture toolbar")
+    let rightClickEvent = NSEvent.mouseEvent(
+        with: .rightMouseDown,
+        location: panel.convertPoint(fromScreen: CGPoint(x: initialRect.midX, y: initialRect.midY)),
+        modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: panel.windowNumber,
+        context: nil,
+        eventNumber: 2,
+        clickCount: 1,
+        pressure: 1
+    )!
+    let editingContextMenu = canvas.menu(for: rightClickEvent)
+    precondition(editingContextMenu?.items.contains(where: { $0.title == "翻译图片…" }) == true,
+                 "Area capture editing preview right-click menu must include 翻译图片…")
     let firstCopy = button("复制到剪贴板 (Return)", in: canvas)!
     let firstCancel = button("取消 (Esc)", in: canvas)!
     let toolbarRect = panel.convertToScreen(canvas.convert(firstCopy.bounds, from: firstCopy))
@@ -1095,14 +1111,35 @@ try checkRepeatedAndScrollingCapture()
     precondition(originalMarks?.map(\.tool) == [.rectangle])
     let originallyCopied = board.data(forType: .png)
     let secondID = tool.recent?.id
+    var translatedCaptures: [(Int, Int, String)] = []
+    tool.onTranslateImage = { image, title in
+        translatedCaptures.append((image.width, image.height, title))
+    }
     let card = activeWindow("截图结果")!
     precondition(!card.canBecomeKey && !card.canBecomeMain)
+    precondition(find("翻译", in: card.contentView!) != nil, "Capture result card must show bottom 翻译 button")
+    let cardRightClick = NSEvent.mouseEvent(with: .rightMouseDown, location: CGPoint(x: 32, y: 72), modifierFlags: [],
+                                            timestamp: 0, windowNumber: card.windowNumber, context: nil,
+                                            eventNumber: 3, clickCount: 1, pressure: 1)!
+    let cardMenu = card.contentView!.menu(for: cardRightClick)
+    precondition(cardMenu?.items.contains(where: { $0.title == "翻译图片…" }) == true,
+                 "Capture result card right-click menu must include 翻译图片…")
     try await press("钉图", in: card.contentView!)
     let pin = activeWindow("截图参考")!
     let originalFrame = pin.frame
     precondition(tool.pinnedCount == 1 && !pin.canBecomeKey && !pin.styleMask.contains(.titled))
     precondition(pin.contentView is CapturePinView)
     let pinView = pin.contentView!
+    let pinRightClick = NSEvent.mouseEvent(with: .rightMouseDown, location: CGPoint(x: 20, y: 20), modifierFlags: [],
+                                           timestamp: 0, windowNumber: pin.windowNumber, context: nil,
+                                           eventNumber: 4, clickCount: 1, pressure: 1)!
+    let pinMenu = pinView.menu(for: pinRightClick)
+    guard let pinTranslateIdx = pinMenu?.items.firstIndex(where: { $0.title == "翻译图片…" }) else {
+        throw NSError(domain: "CaptureIntegration", code: 91,
+                      userInfo: [NSLocalizedDescriptionKey: "Pinned screenshot right-click menu missing 翻译图片…"])
+    }
+    pinMenu?.performActionForItem(at: pinTranslateIdx)
+    precondition(translatedCaptures.count == 1, "Pinned screenshot 翻译图片… menu item must trigger onTranslateImage")
     func pinEvent(_ type: NSEvent.EventType, _ point: CGPoint, clickCount: Int = 1) -> NSEvent {
         NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                            timestamp: 0, windowNumber: pin.windowNumber, context: nil, eventNumber: 1, clickCount: clickCount, pressure: 1)!
@@ -1215,7 +1252,17 @@ try checkRepeatedAndScrollingCapture()
     staged = tool.recent
     tool.closePins(asking: true)
     precondition(tool.pinnedCount == 0)
-    print("Direct pin, direct shelf, unchanged pasteboard and no duplicate close prompt passed")
+    tool.captureArea()
+    let translateCanvas = try await selectArea()
+    let beforeDirectTranslate = translatedCaptures.count
+    try await press("翻译截图文字 (⌘T)", in: translateCanvas)
+    try await wait("Direct translate did not complete") { !tool.busy }
+    precondition(translatedCaptures.count == beforeDirectTranslate + 1,
+                 "Area capture bottom toolbar 翻译 must invoke onTranslateImage")
+    precondition(activeWindow("截图结果") == nil,
+                 "Direct translate from area capture toolbar must not leave duplicate result card open")
+    precondition(board.changeCount == unchanged, "Direct translate must not overwrite pasteboard")
+    print("Direct pin, direct shelf, direct translate, unchanged pasteboard and no duplicate close prompt passed")
 
     long = true
     frameIndex = 0
@@ -1225,6 +1272,7 @@ try checkRepeatedAndScrollingCapture()
     try await press("开始长截图 (Return)", in: picker)
     try await wait("Scrolling session did not show") { activeWindow("滚动长截图") != nil }
     let scrolling = activeWindow("滚动长截图")!.contentView!
+    precondition(find("翻译", in: scrolling) != nil, "Scrolling capture panel must show bottom 翻译 button")
     try await press("采集下一段", in: scrolling)
     try await wait("Second segment was not captured") { frameIndex == 2 }
     let beforeFailedSave = board.changeCount

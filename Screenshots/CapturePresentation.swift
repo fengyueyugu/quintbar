@@ -19,6 +19,7 @@ import SwiftUI
     private let background: (CaptureResult) -> Void
     private let edit: (CaptureResult, NSScreen?) -> Void
     private let recognizeText: ((CaptureResult) -> Void)?
+    private let translate: ((CaptureResult) -> Void)?
     private let stageToShelf: ((CaptureResult) async throws -> Void)?
     private let isOnShelf: ((CaptureResult) -> Bool)?
     private var closingPins = Set<UUID>()
@@ -47,6 +48,7 @@ import SwiftUI
          pinnedChanged: @escaping (Int) -> Void, reportError: @escaping (String) -> Void,
          edit: @escaping (CaptureResult, NSScreen?) -> Void = { _, _ in },
          recognizeText: ((CaptureResult) -> Void)? = nil,
+         translate: ((CaptureResult) -> Void)? = nil,
          isOnShelf: ((CaptureResult) -> Bool)? = nil,
          stageToShelf: ((CaptureResult) async throws -> Void)? = nil) {
         self.copy = copy
@@ -56,6 +58,7 @@ import SwiftUI
         self.background = background
         self.edit = edit
         self.recognizeText = recognizeText
+        self.translate = translate
         self.stageToShelf = stageToShelf
         self.isOnShelf = isOnShelf
         self.pinnedChanged = pinnedChanged
@@ -169,7 +172,15 @@ import SwiftUI
                 }
             }
             cardView.background = { [weak self] in self?.background(result) }
-            cardView.recognizeText = { [weak self] in self?.recognizeText?(result) }
+            cardView.recognizeText = recognizeText.map { handler in
+                { handler(result) }
+            }
+            cardView.translate = translate.map { handler in
+                { [weak self] in
+                    self?.dismissCard()
+                    handler(result)
+                }
+            }
             cardView.stageToShelf = { [weak self, weak cardView] in
                 guard let self, let cardView, let stage = self.stageToShelf else { return }
                 self.perform(result, view: cardView, progress: "正在放入暂存架…") {
@@ -302,6 +313,12 @@ import SwiftUI
             view.requestOCR = { [weak self] in
                 guard let self, let pin = self.pins.first(where: { $0.result.id == id }) else { return }
                 self.recognizeText?(pin.result)
+            }
+        }
+        if translate != nil {
+            view.requestTranslate = { [weak self] in
+                guard let self, let pin = self.pins.first(where: { $0.result.id == id }) else { return }
+                self.translate?(pin.result)
             }
         }
         if stageToShelf != nil {
@@ -506,39 +523,43 @@ import SwiftUI
     var pin: (() -> Void)?
     var background: (() -> Void)?
     var recognizeText: (() -> Void)?
+    var translate: (() -> Void)?
     var stageToShelf: (() -> Void)?
     var dismiss: (() -> Void)?
     private(set) var offersFinder: Bool
     private let detail = NSTextField(labelWithString: "")
     private var fileButton: NSButton?
     private var area: NSTrackingArea?
+    private var menuTrackingToken: NSObjectProtocol?
 
     init(result: CaptureResult, thumb: CGImage) {
         dragView = CaptureDragView(result: result, thumb: thumb)
         offersFinder = result.availableFile != nil
-        super.init(frame: CGRect(x: 0, y: 0, width: 416, height: 125))
+        super.init(frame: CGRect(x: 0, y: 0, width: 480, height: 125))
         let material = QuintBarAppKitCompat.makeSurfaceBackdrop(frame: bounds, cornerRadius: 15, tintAlpha: 0.32)
         addSubview(material)
         let content = NSView(frame: bounds)
         QuintBarAppKitCompat.attachContent(content, toSurface: material)
         dragView.frame = CGRect(x: 11, y: 48, width: 85, height: 64)
+        dragView.contextMenuProvider = { [weak self] event in self?.menu(for: event) }
         content.addSubview(dragView)
         let delivery = result.file != nil ? "已保存" : result.isEdited ? "已编辑" : result.isStagedOnly ? "截图成品" : "已复制"
         let title = NSTextField(labelWithString: result.mode.rawValue + " · " + delivery)
         title.font = .systemFont(ofSize: 14, weight: .semibold)
-        title.frame = CGRect(x: 106, y: 87, width: 163, height: 21)
+        title.frame = CGRect(x: 106, y: 87, width: 227, height: 21)
         content.addSubview(title)
         detail.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
         detail.textColor = NSColor.labelColor.withAlphaComponent(0.76)
         detail.lineBreakMode = .byTruncatingTail
-        detail.frame = CGRect(x: 106, y: 57, width: 198, height: 22)
+        detail.frame = CGRect(x: 106, y: 57, width: 262, height: 22)
         detail.stringValue = "\(result.image.width) × \(result.image.height) · 拖动缩略图"
         content.addSubview(detail)
         let actions: [(String, Selector, CGFloat)] = [
             ("复制", #selector(copyClick), 56), (offersFinder ? "Finder" : "保存", #selector(saveClick), 60),
-            ("背景…", #selector(backgroundClick), 66),
+            ("背景…", #selector(backgroundClick), 78),
             ("钉图", #selector(pinClick), 53), ("取字", #selector(recognizeTextClick), 53),
-            ("暂存架", #selector(stageToShelfClick), 64)
+            ("翻译", #selector(translateClick), 53),
+            ("暂存架", #selector(stageToShelfClick), 66)
         ]
         var left: CGFloat = 12
         for (label, selector, width) in actions {
@@ -556,11 +577,17 @@ import SwiftUI
         let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "关闭截图结果")!,
                              target: self, action: #selector(dismissClick))
         close.bezelStyle = .accessoryBarAction
-        close.frame = CGRect(x: 380, y: 85, width: 23, height: 24)
+        close.frame = CGRect(x: 444, y: 85, width: 23, height: 24)
         content.addSubview(close)
     }
 
     required init?(coder: NSCoder) { nil }
+
+    deinit {
+        if let menuTrackingToken {
+            NotificationCenter.default.removeObserver(menuTrackingToken)
+        }
+    }
 
     func show(_ message: String) { detail.stringValue = message; detail.toolTip = message }
 
@@ -577,6 +604,67 @@ import SwiftUI
         addTrackingArea(tracking)
     }
 
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let menu = self.menu(for: event) {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu(title: "截图预览操作")
+        menu.autoenablesItems = false
+        func add(_ title: String, symbol: String, action: Selector, enabled: Bool = true) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.isEnabled = enabled
+            QuintBarMenuIcons.applyIcon(to: item, surface: .capturePin, symbol: symbol)
+            menu.addItem(item)
+        }
+        if translate != nil {
+            add("翻译图片…", symbol: "character.bubble", action: #selector(translateClick))
+        }
+        if recognizeText != nil {
+            add("识别图中文字 (OCR)", symbol: "text.viewfinder", action: #selector(recognizeTextClick))
+        }
+        if menu.numberOfItems > 0 {
+            menu.addItem(.separator())
+        }
+        add("复制截图", symbol: "doc.on.doc", action: #selector(copyClick))
+        add("钉图", symbol: "pin", action: #selector(pinClick))
+        if stageToShelf != nil {
+            add("放到暂存架", symbol: "tray.and.arrow.down", action: #selector(stageToShelfClick))
+        }
+        add("背景美化…", symbol: "sparkles.rectangle.stack", action: #selector(backgroundClick))
+        add(offersFinder ? "在 Finder 中显示" : "保存截图",
+            symbol: offersFinder ? "folder" : "square.and.arrow.down",
+            action: #selector(saveClick))
+        menu.addItem(.separator())
+        add("关闭预览卡", symbol: "xmark.circle", action: #selector(dismissClick))
+
+        hoverChanged?(true)
+        if let menuTrackingToken {
+            NotificationCenter.default.removeObserver(menuTrackingToken)
+        }
+        menuTrackingToken = NotificationCenter.default.addObserver(
+            forName: NSMenu.didEndTrackingNotification,
+            object: menu,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let token = self.menuTrackingToken {
+                    NotificationCenter.default.removeObserver(token)
+                    self.menuTrackingToken = nil
+                }
+                let inside = self.window?.frame.contains(NSEvent.mouseLocation) == true
+                self.hoverChanged?(inside)
+            }
+        }
+        return menu
+    }
+
     override func mouseEntered(with event: NSEvent) { hoverChanged?(true) }
     override func mouseExited(with event: NSEvent) { hoverChanged?(false) }
     @objc private func copyClick() { copy?() }
@@ -584,6 +672,7 @@ import SwiftUI
     @objc private func pinClick() { pin?() }
     @objc private func backgroundClick() { background?() }
     @objc private func recognizeTextClick() { recognizeText?() }
+    @objc private func translateClick() { translate?() }
     @objc private func stageToShelfClick() { stageToShelf?() }
     @objc private func dismissClick() { dismiss?() }
 }
@@ -595,6 +684,7 @@ import SwiftUI
     var onBegin: ((CaptureDragView) -> Void)?
     var onEnd: ((CaptureDragView) -> Void)?
     var onError: ((String) -> Void)?
+    var contextMenuProvider: ((NSEvent) -> NSMenu?)?
 
     init(result: CaptureResult, thumb: CGImage) {
         self.result = result
@@ -611,7 +701,15 @@ import SwiftUI
     private var prepared: CaptureDragFile?
     private var pendingEvent: NSEvent?
 
+    override func menu(for event: NSEvent) -> NSMenu? {
+        contextMenuProvider?(event)
+    }
+
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let menu = self.menu(for: event) {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+            return
+        }
         cancelPreparation()
         start = event.locationInWindow
         preparation = Task { [weak self, result] in
