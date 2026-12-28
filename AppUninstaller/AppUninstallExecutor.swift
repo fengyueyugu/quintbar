@@ -14,6 +14,7 @@ struct RunningProcessSnapshot: Equatable, Sendable {
 struct AppUninstallExecutor {
     let scanner: AppInventoryScanner
     let userHomeDirectory: URL
+    let backgroundServiceInspector: AppBackgroundServiceInspector
     let runningProcessesProvider: () -> [RunningProcessSnapshot]
     let gracefulTerminateHandler: (InstalledAppRecord) async -> Bool
     let trashItemHandler: (URL) throws -> URL
@@ -21,12 +22,15 @@ struct AppUninstallExecutor {
     init(
         scanner: AppInventoryScanner = AppInventoryScanner(),
         userHomeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        backgroundServiceInspector: AppBackgroundServiceInspector? = nil,
         runningProcessesProvider: @escaping () -> [RunningProcessSnapshot] = AppUninstallExecutor.liveRunningProcesses,
         gracefulTerminateHandler: @escaping (InstalledAppRecord) async -> Bool = AppUninstallExecutor.liveGracefulTerminate,
         trashItemHandler: @escaping (URL) throws -> URL = AppUninstallExecutor.liveTrashItem
     ) {
         self.scanner = scanner
         self.userHomeDirectory = userHomeDirectory.standardizedFileURL
+        self.backgroundServiceInspector = backgroundServiceInspector
+            ?? AppBackgroundServiceInspector(userHomeDirectory: userHomeDirectory)
         self.runningProcessesProvider = runningProcessesProvider
         self.gracefulTerminateHandler = gracefulTerminateHandler
         self.trashItemHandler = trashItemHandler
@@ -47,11 +51,16 @@ struct AppUninstallExecutor {
     func uninstall(
         app: InstalledAppRecord,
         residuals: [AppResidualItem],
+        backgroundServices: [AppBackgroundServiceItem]? = nil,
         requestQuitIfRunning: Bool = false
     ) async throws -> AppUninstallReceipt {
         if let protection = app.protection {
             throw AppUninstallError.protectedApplication(protection.explanation)
         }
+
+        let detectedServices = backgroundServices ?? backgroundServiceInspector.inspectServices(for: app)
+        var backgroundStopReport = BackgroundServiceStopReport()
+        var didStopUserServices = false
 
         // 1. Check running state (never force-kill silently).
         var runningPIDs = activeProcessIDs(for: app)
@@ -59,6 +68,16 @@ struct AppUninstallExecutor {
             if requestQuitIfRunning {
                 let exited = await gracefulTerminateHandler(app)
                 runningPIDs = activeProcessIDs(for: app)
+                if !runningPIDs.isEmpty && !detectedServices.filter({ !$0.requiresAdministrator }).isEmpty {
+                    // Stop user launchd/SMAppService KeepAlive helpers so they do not respawn.
+                    backgroundStopReport = await backgroundServiceInspector.stopUserBackgroundServices(
+                        for: app,
+                        services: detectedServices
+                    )
+                    didStopUserServices = true
+                    _ = await gracefulTerminateHandler(app)
+                    runningPIDs = activeProcessIDs(for: app)
+                }
                 if !exited || !runningPIDs.isEmpty {
                     throw AppUninstallError.runningProcessesActive(appName: app.name, pids: runningPIDs)
                 }
@@ -97,6 +116,15 @@ struct AppUninstallExecutor {
                   verified.inode == item.inode else {
                 throw AppUninstallError.unsafeResidualPath(item.relativeDisplayPath)
             }
+        }
+
+        // 3.5. Disable and stop user-domain SMAppService / launchd agents BEFORE moving the `.app` to Trash
+        // so orphaned background agents cannot keep running and trigger repeated LaunchServices fnfErr alerts.
+        if !didStopUserServices && !detectedServices.filter({ !$0.requiresAdministrator }).isEmpty {
+            backgroundStopReport = await backgroundServiceInspector.stopUserBackgroundServices(
+                for: app,
+                services: detectedServices
+            )
         }
 
         // 4. Move `.app` bundle to Trash FIRST. If moving the `.app` fails, stop immediately
@@ -145,7 +173,10 @@ struct AppUninstallExecutor {
             appBundleID: app.bundleID,
             appRecycled: appRecycled,
             residualsRecycled: recycledResiduals,
-            failedResiduals: failedResiduals
+            failedResiduals: failedResiduals,
+            stoppedBackgroundServices: backgroundStopReport.stoppedLabels,
+            failedBackgroundServices: backgroundStopReport.failed,
+            remainingAdminServices: detectedServices.filter(\.requiresAdministrator)
         )
     }
 

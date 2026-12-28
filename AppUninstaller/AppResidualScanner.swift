@@ -11,7 +11,8 @@ enum AppResidualPathGuard {
         ("Saved Application State", .savedState),
         ("HTTPStorages", .httpStorages),
         ("WebKit", .webKit),
-        ("Logs", .logs)
+        ("Logs", .logs),
+        ("LaunchAgents", .launchAgents)
     ]
 
     /// Shared vendor parent directories or generic tokens that must NEVER be offered for removal.
@@ -279,6 +280,27 @@ struct AppResidualScanner: Sendable {
                         tryAdd(entry, category: category, confidence: .needsManualReview)
                     } else if allowNameReviewMatch && lowerName == cleanAppName.lowercased() {
                         tryAdd(entry, category: category, confidence: .needsManualReview)
+                    }
+
+                case .launchAgents:
+                    guard lowerName.hasSuffix(".plist") else { continue }
+                    let appPath = app.url.standardizedFileURL.path
+                    let appPrefix = appPath + "/"
+                    let parsed = AppBackgroundServiceInspector.parseLaunchdPlist(at: entry)
+                    let programMatchesApp: Bool = {
+                        guard let prog = parsed?.program, prog.hasPrefix("/") else { return false }
+                        let stdProg = URL(fileURLWithPath: prog).standardizedFileURL.path
+                        return stdProg == appPath || stdProg.hasPrefix(appPrefix)
+                    }()
+                    let associatedMatchesApp = parsed?.associatedBundleIDs.contains {
+                        $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == bundleLower
+                    } ?? false
+                    let exactLabelMatchesApp = (parsed?.label?.lowercased() == bundleLower)
+
+                    if lowerName == "\(bundleLower).plist" || programMatchesApp || associatedMatchesApp || exactLabelMatchesApp {
+                        tryAdd(entry, category: .launchAgents, confidence: .exactBundleID)
+                    } else if lowerName.hasPrefix("\(bundleLower).") {
+                        tryAdd(entry, category: .launchAgents, confidence: .needsManualReview)
                     }
                 }
             }

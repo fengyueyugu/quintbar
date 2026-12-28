@@ -74,6 +74,7 @@ enum AppResidualCategory: String, CaseIterable, Identifiable, Sendable {
     case httpStorages = "网络存储"
     case webKit = "WebKit 数据"
     case logs = "日志"
+    case launchAgents = "用户登录代理"
 
     var id: String { rawValue }
 
@@ -86,6 +87,7 @@ enum AppResidualCategory: String, CaseIterable, Identifiable, Sendable {
         case .savedState: return "macwindow"
         case .httpStorages, .webKit: return "globe"
         case .logs: return "doc.text"
+        case .launchAgents: return "gearshape.2"
         }
     }
 }
@@ -115,9 +117,49 @@ struct AppResidualItem: Identifiable, Equatable, Sendable {
     var isSelected: Bool = false
 }
 
+enum AppBackgroundServiceKind: String, Equatable, Sendable {
+    case userLaunchAgent = "用户态后台服务"
+    case systemLaunchDaemon = "系统级守护进程"
+    case systemExtension = "系统扩展 / 驱动"
+    case backgroundProcess = "无界面后台进程"
+
+    var symbol: String {
+        switch self {
+        case .userLaunchAgent: return "gearshape.2"
+        case .systemLaunchDaemon: return "lock.shield"
+        case .systemExtension: return "cpu"
+        case .backgroundProcess: return "terminal"
+        }
+    }
+}
+
+struct AppBackgroundServiceItem: Identifiable, Equatable, Sendable {
+    let id: String
+    let label: String
+    let kind: AppBackgroundServiceKind
+    let domainTarget: String?
+    let plistURL: URL?
+    let executablePath: String?
+    let runningPIDs: [pid_t]
+    let isActiveInLaunchd: Bool
+    let requiresAdministrator: Bool
+
+    var isUserStoppable: Bool {
+        !requiresAdministrator && (domainTarget != nil || !runningPIDs.isEmpty)
+    }
+
+    var adminCleanupCommand: String? {
+        guard requiresAdministrator, let target = domainTarget, !target.isEmpty else {
+            return nil
+        }
+        return "sudo launchctl disable \(target) && sudo launchctl bootout \(target)"
+    }
+}
+
 struct AppResidualScanResult: Equatable, Sendable {
     var items: [AppResidualItem]
     var tccSkippedCount: Int
+    var backgroundServices: [AppBackgroundServiceItem] = []
 
     var exactItems: [AppResidualItem] {
         items.filter { $0.confidence == .exactBundleID }
@@ -129,6 +171,24 @@ struct AppResidualScanResult: Equatable, Sendable {
 
     var selectedTotalBytes: Int64 {
         items.filter(\.isSelected).reduce(0) { $0 + max(0, $1.allocatedBytes) }
+    }
+
+    var userBackgroundServices: [AppBackgroundServiceItem] {
+        backgroundServices.filter { !$0.requiresAdministrator }
+    }
+
+    var adminBackgroundServices: [AppBackgroundServiceItem] {
+        backgroundServices.filter(\.requiresAdministrator)
+    }
+
+    var hasAnyBackgroundServices: Bool {
+        !backgroundServices.isEmpty
+    }
+
+    var combinedAdminCleanupCommands: String? {
+        let commands = adminBackgroundServices.compactMap(\.adminCleanupCommand)
+        guard !commands.isEmpty else { return nil }
+        return commands.joined(separator: "\n")
     }
 }
 
@@ -149,9 +209,18 @@ struct AppUninstallReceipt: Equatable, Sendable {
     let appRecycled: RecycledItemRecord
     let residualsRecycled: [RecycledItemRecord]
     let failedResiduals: [FailedRecycleRecord]
+    var stoppedBackgroundServices: [String] = []
+    var failedBackgroundServices: [FailedRecycleRecord] = []
+    var remainingAdminServices: [AppBackgroundServiceItem] = []
 
     var totalEstimatedBytesMovedToTrash: Int64 {
         appRecycled.allocatedBytes + residualsRecycled.reduce(0) { $0 + max(0, $1.allocatedBytes) }
+    }
+
+    var remainingAdminCleanupCommands: String? {
+        let commands = remainingAdminServices.compactMap(\.adminCleanupCommand)
+        guard !commands.isEmpty else { return nil }
+        return commands.joined(separator: "\n")
     }
 }
 

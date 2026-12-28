@@ -2,6 +2,13 @@
 
 All notable changes to QuintBar are documented in this file.
 
+## [0.2.70](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.70) - 2026-12-28
+
+- 强化「文件与设备 → 应用卸载」（`AppUninstaller`）后台服务残留检测与卸载前自动停用保护：
+  - 新增 `AppBackgroundServiceInspector`：扫描目标应用内嵌的 `SMAppService` `Contents/Library/LaunchAgents` / `LaunchDaemons` / `SystemExtensions`、外部 `~/Library/LaunchAgents` 及 `/Library/Launch*` 关联 plist，并结合 BSD 全进程表（`proc_listallpids` / `proc_pidpath`）与 `launchctl list` 反查无界面后台进程（补齐 `NSWorkspace.runningApplications` 的后台守护进程盲区），同时将 `~/Library/LaunchAgents` 纳入安全白名单关联数据检索（保持默认不勾选）。
+  - 卸载前自动防弹窗保护：在将 `.app` 移入废纸篓前，自动对匹配到的用户态 `SMAppService` / `launchd` 服务执行 `launchctl disable` + `launchctl bootout` 并温和退出用户态无界面后台进程（带 label 字符白名单防注入校验，且支持打断 `KeepAlive` 拉起循环），杜绝应用删除后后台残留服务反复触发系统 `CoreServicesUIAgent`「找不到该文件。」模态弹窗。
+  - 系统级服务透明指引（零静默提权）：对检测到需管理员权限的 root `LaunchDaemon` 与 `DriverKit` / `SystemExtension`，在应用详情页、卸载确认弹窗与卸载后顶部提示条中醒目展示，提供一键复制精确 `sudo launchctl disable/bootout` 清理命令与直达「系统设置 → 通用 → 登录项与扩展」入口。
+
 ## [0.2.69](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.69) - 2026-12-27
 
 - 原位融合升级「窗口与桌面 → 显示器」（`R09 屏幕助手`，零重复侧栏页面、零新增常驻状态栏图标）：

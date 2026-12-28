@@ -15,6 +15,9 @@ struct AppUninstallerView: View {
             if let error = controller.errorMessage, !error.isEmpty {
                 SettingsNotice(text: error, tone: WorkbenchColors.attention(for: scheme), symbol: "exclamationmark.triangle.fill")
             }
+            if let receipt = controller.lastReceipt, !receipt.remainingAdminServices.isEmpty {
+                postUninstallAdminNotice(for: receipt)
+            }
             filterBarCard
             mainSplitArea
         }
@@ -37,7 +40,19 @@ struct AppUninstallerView: View {
                 let extra = resCount > 0
                     ? "\n同时移入已手动勾选的 \(resCount) 项关联数据（约 \(resBytes)）。"
                     : "\n未勾选任何关联数据，仅移入应用本体。"
-                Text("将把「\(app.name)」（\(app.url.path)）移入系统废纸篓。\(extra)\n\n移入后仍可在废纸篓中右键「放回原处」恢复；清空废纸篓后磁盘空间才会实际释放（受 APFS 快照影响）。")
+                let userSvcCount = controller.residualScan.userBackgroundServices.count
+                let adminSvcCount = controller.residualScan.adminBackgroundServices.count
+                let svcNote: String = {
+                    var note = ""
+                    if userSvcCount > 0 {
+                        note += "\n\n卸载前将自动停用 \(userSvcCount) 项用户态后台服务（SMAppService / LaunchAgent），避免卸载后系统反复弹出「找不到该文件」。"
+                    }
+                    if adminSvcCount > 0 {
+                        note += "\n检测到 \(adminSvcCount) 项系统级守护进程或系统扩展（需管理员权限），移入废纸篓后请在「登录项与扩展」中关闭或使用终端命令清理。"
+                    }
+                    return note
+                }()
+                Text("将把「\(app.name)」（\(app.url.path)）移入系统废纸篓。\(extra)\(svcNote)\n\n移入后仍可在废纸篓中右键「放回原处」恢复；清空废纸篓后磁盘空间才会实际释放（受 APFS 快照影响）。")
             }
         }
         .alert(
@@ -58,6 +73,58 @@ struct AppUninstallerView: View {
         } message: {
             let name = controller.pendingRunningAppToQuit?.name ?? "目标应用"
             Text("「\(name)」当前正在运行。QuintBar 不会强制杀死进程以免丢失未保存文档；点击继续将请求该应用正常退出，若退出成功再将其移入废纸篓。")
+        }
+    }
+
+    // MARK: - Post-Uninstall Admin Follow-Up Notice
+
+    private func postUninstallAdminNotice(for receipt: AppUninstallReceipt) -> some View {
+        let attention = WorkbenchColors.attention(for: scheme)
+        let labels = receipt.remainingAdminServices.map(\.label).joined(separator: "、")
+        return SettingsCard {
+            HStack(spacing: 10) {
+                Image(systemName: "lock.shield.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(attention)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("「\(receipt.appName)」包含 \(receipt.remainingAdminServices.count) 项系统级后台服务/扩展，QuintBar 不会静默提权")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(labels)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .workbenchSecondaryText()
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+
+                Spacer(minLength: 6)
+
+                if let commands = receipt.remainingAdminCleanupCommands {
+                    Button("复制 sudo 命令") {
+                        controller.copyAdminCleanupCommands(commands)
+                    }
+                    .controlSize(.small)
+                    .workbenchSecondaryButton()
+                }
+
+                Button("登录项与扩展…") {
+                    controller.openLoginItemsSettings()
+                }
+                .controlSize(.small)
+                .workbenchSecondaryButton()
+
+                Button {
+                    controller.dismissReceiptAdminNotice()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .workbenchTertiaryText()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭系统服务提示")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
         }
     }
 
@@ -418,6 +485,10 @@ struct AppUninstallerView: View {
                 }
             }
 
+            if controller.residualScan.hasAnyBackgroundServices {
+                backgroundServicesBanner
+            }
+
             // Scrollable residual list filling flexible middle space
             Group {
                 if controller.isScanningResiduals {
@@ -486,6 +557,76 @@ struct AppUninstallerView: View {
 
             recycleFooter(for: app)
         }
+    }
+
+    private var backgroundServicesBanner: some View {
+        let userServices = controller.residualScan.userBackgroundServices
+        let adminServices = controller.residualScan.adminBackgroundServices
+        let hasAdmin = !adminServices.isEmpty
+        let tone = hasAdmin ? WorkbenchColors.attention(for: scheme) : accent
+        let serviceLabelsTooltip = controller.residualScan.backgroundServices
+            .map { "\($0.kind.rawValue)：\($0.label)" }
+            .joined(separator: "\n")
+
+        return HStack(spacing: 8) {
+            Image(systemName: hasAdmin ? "lock.shield.fill" : "gearshape.2.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(tone)
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                HStack(spacing: 6) {
+                    if !userServices.isEmpty {
+                        Text("检测到 \(userServices.count) 项用户态后台服务（卸载前自动停用）")
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    if !adminServices.isEmpty {
+                        Text(userServices.isEmpty
+                             ? "检测到 \(adminServices.count) 项系统级守护进程/扩展（需管理员清理）"
+                             : "· 另有 \(adminServices.count) 项系统级服务需管理员清理")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(WorkbenchColors.attention(for: scheme))
+                            .lineLimit(1)
+                    }
+                }
+                Text(controller.residualScan.backgroundServices.map(\.label).joined(separator: " · "))
+                    .font(.system(size: 10, design: .monospaced))
+                    .workbenchSecondaryText()
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            Spacer(minLength: 4)
+
+            if let cmds = controller.residualScan.combinedAdminCleanupCommands {
+                Button("复制命令") {
+                    controller.copyAdminCleanupCommands(cmds)
+                }
+                .controlSize(.mini)
+                .workbenchSecondaryButton()
+                .help("复制停用系统级守护进程的 sudo launchctl 命令")
+            }
+
+            if hasAdmin {
+                Button("登录项…") {
+                    controller.openLoginItemsSettings()
+                }
+                .controlSize(.mini)
+                .workbenchSecondaryButton()
+                .help("打开「系统设置 → 通用 → 登录项与扩展」")
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(tone.opacity(scheme == .dark ? 0.13 : 0.08))
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(tone.opacity(0.28), lineWidth: 0.85)
+        }
+        .help(serviceLabelsTooltip)
     }
 
     private func recycleFooter(for app: InstalledAppRecord) -> some View {

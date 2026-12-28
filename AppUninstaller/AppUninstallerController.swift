@@ -39,6 +39,7 @@ final class AppUninstallerController: ObservableObject {
 
     private let inventoryScanner: AppInventoryScanner
     private let residualScanner: AppResidualScanner
+    private let backgroundServiceInspector: AppBackgroundServiceInspector
     private let executor: AppUninstallExecutor
     private let lastUsedDateProvider: @Sendable (URL) -> Date?
 
@@ -48,14 +49,19 @@ final class AppUninstallerController: ObservableObject {
     init(
         inventoryScanner: AppInventoryScanner = AppInventoryScanner(),
         residualScanner: AppResidualScanner = AppResidualScanner(),
+        backgroundServiceInspector: AppBackgroundServiceInspector? = nil,
         executor: AppUninstallExecutor? = nil,
         lastUsedDateProvider: @escaping @Sendable (URL) -> Date? = { AppInventoryScanner.spotlightLastUsedDate(for: $0) }
     ) {
         self.inventoryScanner = inventoryScanner
         self.residualScanner = residualScanner
+        let inspector = backgroundServiceInspector
+            ?? AppBackgroundServiceInspector(userHomeDirectory: residualScanner.userHomeDirectory)
+        self.backgroundServiceInspector = inspector
         self.executor = executor ?? AppUninstallExecutor(
             scanner: inventoryScanner,
-            userHomeDirectory: residualScanner.userHomeDirectory
+            userHomeDirectory: residualScanner.userHomeDirectory,
+            backgroundServiceInspector: inspector
         )
         self.lastUsedDateProvider = lastUsedDateProvider
     }
@@ -193,6 +199,7 @@ final class AppUninstallerController: ObservableObject {
         }
         isScanningResiduals = true
         let scanner = residualScanner
+        let serviceInspector = backgroundServiceInspector
         let targetID = target.id
         let otherBundleIDs = Set(
             apps.map { $0.bundleID.lowercased() }
@@ -201,7 +208,12 @@ final class AppUninstallerController: ObservableObject {
 
         residualTask = Task { [weak self] in
             let scanResult = await Task.detached(priority: .userInitiated) {
-                scanner.scanResiduals(for: target, otherInstalledBundleIDs: otherBundleIDs)
+                var result = scanner.scanResiduals(for: target, otherInstalledBundleIDs: otherBundleIDs)
+                result.backgroundServices = serviceInspector.inspectServices(
+                    for: target,
+                    otherInstalledBundleIDs: otherBundleIDs
+                )
+                return result
             }.value
             guard !Task.isCancelled, let self, self.selectedApp?.id == targetID else { return }
             self.residualScan = scanResult
@@ -240,6 +252,7 @@ final class AppUninstallerController: ObservableObject {
             let receipt = try await executor.uninstall(
                 app: target,
                 residuals: residualScan.items,
+                backgroundServices: residualScan.backgroundServices,
                 requestQuitIfRunning: requestQuitIfRunning
             )
             lastReceipt = receipt
@@ -252,6 +265,15 @@ final class AppUninstallerController: ObservableObject {
                 countStyle: .file
             )
             var note = "已将「\(receipt.appName)」及 \(receipt.residualsRecycled.count) 项关联数据移入废纸篓（估算 \(movedBytes)，可在废纸篓右键「放回原处」恢复）"
+            if !receipt.stoppedBackgroundServices.isEmpty {
+                note += "；已自动停用 \(receipt.stoppedBackgroundServices.count) 项用户态后台服务。"
+            }
+            if !receipt.failedBackgroundServices.isEmpty {
+                note += "；\(receipt.failedBackgroundServices.count) 项后台服务未能停用。"
+            }
+            if !receipt.remainingAdminServices.isEmpty {
+                note += "；另有 \(receipt.remainingAdminServices.count) 项系统级守护进程/扩展需管理员清理。"
+            }
             if !receipt.failedResiduals.isEmpty {
                 note += "；\(receipt.failedResiduals.count) 项残留因权限或占用未能移入。"
             }
@@ -279,5 +301,22 @@ final class AppUninstallerController: ObservableObject {
         ) {
             NSWorkspace.shared.open(trashURL)
         }
+    }
+
+    func copyAdminCleanupCommands(_ commands: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(commands, forType: .string)
+        statusMessage = "已复制管理员清理命令到剪贴板，可在终端粘贴执行"
+    }
+
+    func openLoginItemsSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func dismissReceiptAdminNotice() {
+        lastReceipt = nil
     }
 }

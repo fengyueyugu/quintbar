@@ -395,6 +395,216 @@ private func testControllerSortingSelectionAndUI() async throws {
     expect(host.fittingSize.height > 150, "AppUninstallerView must lay out cleanly")
 }
 
+private func testBackgroundServiceDetectionAndStopBeforeTrash() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("qb-uninstaller-bgsvc-\(UUID().uuidString)")
+    let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+    let fakeHome = root.appendingPathComponent("Home", isDirectory: true)
+    let fakeTrash = root.appendingPathComponent("SimulatedTrash", isDirectory: true)
+    let userAgentsDir = fakeHome.appendingPathComponent("Library/LaunchAgents", isDirectory: true)
+    let sysDaemonsDir = root.appendingPathComponent("SystemLaunchDaemons", isDirectory: true)
+    let sysAgentsDir = root.appendingPathComponent("SystemLaunchAgents", isDirectory: true)
+    for dir in [appsDir, fakeTrash, userAgentsDir, sysDaemonsDir, sysAgentsDir] {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    // Create Karabiner-style app bundle with embedded SMAppService LaunchAgents, LaunchDaemons, and SystemExtension
+    let appURL = try createMockAppBundle(
+        in: appsDir,
+        folderName: "KarabinerMock.app",
+        bundleID: "org.pqrs.Karabiner-Elements",
+        displayName: "Karabiner-Elements"
+    )
+    let embeddedAgents = appURL.appendingPathComponent("Contents/Library/LaunchAgents", isDirectory: true)
+    let embeddedDaemons = appURL.appendingPathComponent("Contents/Library/LaunchDaemons", isDirectory: true)
+    let embeddedSysExt = appURL.appendingPathComponent("Contents/Library/SystemExtensions/org.pqrs.Driver.systemextension/Contents", isDirectory: true)
+    for dir in [embeddedAgents, embeddedDaemons, embeddedSysExt] {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+
+    let agentPlist: [String: Any] = [
+        "Label": "org.pqrs.service.agent.Karabiner-Core-Service-v3",
+        "BundleProgram": "Contents/Helpers/Karabiner-Core-Service.app/Contents/MacOS/Karabiner-Core-Service"
+    ]
+    try PropertyListSerialization.data(fromPropertyList: agentPlist, format: .xml, options: 0)
+        .write(to: embeddedAgents.appendingPathComponent("org.pqrs.service.agent.Karabiner-Core-Service-v3.plist"))
+
+    // Malicious label injection attempt MUST be ignored by `isSafeLaunchdLabel`
+    let maliciousPlist: [String: Any] = [
+        "Label": "org.evil;rm -rf /",
+        "BundleProgram": "Contents/MacOS/MockBin"
+    ]
+    try PropertyListSerialization.data(fromPropertyList: maliciousPlist, format: .xml, options: 0)
+        .write(to: embeddedAgents.appendingPathComponent("malicious.plist"))
+
+    let daemonPlist: [String: Any] = [
+        "Label": "org.pqrs.service.daemon.Karabiner-Core-Service-v3",
+        "BundleProgram": "Contents/Helpers/Karabiner-Core-Service.app/Contents/MacOS/Karabiner-Core-Service"
+    ]
+    try PropertyListSerialization.data(fromPropertyList: daemonPlist, format: .xml, options: 0)
+        .write(to: embeddedDaemons.appendingPathComponent("org.pqrs.service.daemon.Karabiner-Core-Service-v3.plist"))
+
+    let sysExtInfo: [String: Any] = [
+        "CFBundleIdentifier": "org.pqrs.Karabiner-DriverKit-VirtualHIDDevice"
+    ]
+    try PropertyListSerialization.data(fromPropertyList: sysExtInfo, format: .xml, options: 0)
+        .write(to: embeddedSysExt.appendingPathComponent("Info.plist"))
+
+    // Legacy external ~/Library/LaunchAgents plist pointing into the `.app` bundle
+    let legacyAgentPlist: [String: Any] = [
+        "Label": "org.pqrs.legacy.helper",
+        "ProgramArguments": [appURL.appendingPathComponent("Contents/Helpers/LegacyHelper").path]
+    ]
+    let legacyPlistURL = userAgentsDir.appendingPathComponent("org.pqrs.legacy.helper.plist")
+    try PropertyListSerialization.data(fromPropertyList: legacyAgentPlist, format: .xml, options: 0)
+        .write(to: legacyPlistURL)
+
+    let invScanner = AppInventoryScanner(
+        searchRoots: [appsDir],
+        selfBundleURL: URL(fileURLWithPath: "/Applications/QuintBar.app"),
+        selfBundleID: "local.quintbar.app"
+    )
+    let appRecord = invScanner.discoverApplications().first { $0.bundleID == "org.pqrs.Karabiner-Elements" }!
+
+    // Residual scanner must also discover the matching ~/Library/LaunchAgents plist (default unselected!)
+    let resScanner = AppResidualScanner(userHomeDirectory: fakeHome)
+    let residualResult = resScanner.scanResiduals(for: appRecord)
+    expect(residualResult.exactItems.contains { $0.category == .launchAgents && $0.url.lastPathComponent == "org.pqrs.legacy.helper.plist" },
+           "Residual scanner must detect matching ~/Library/LaunchAgents plist as exact match")
+    expect(residualResult.items.allSatisfy { !$0.isSelected },
+           "LaunchAgents residual must still default to unselected")
+
+    // Mock launchctl + BSD process table (including reverse-mapped PID and standalone headless helper)
+    final class MockState: @unchecked Sendable {
+        let lock = NSLock()
+        var events: [String] = []
+        var alivePIDs: Set<pid_t> = [1003, 999, 7777, 547]
+
+        func record(_ event: String) {
+            lock.lock()
+            events.append(event)
+            lock.unlock()
+        }
+
+        func killPID(_ pid: pid_t, sig: Int32) {
+            lock.lock()
+            events.append("signal:\(pid):\(sig)")
+            alivePIDs.remove(pid)
+            lock.unlock()
+        }
+
+        func isAlive(_ pid: pid_t) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return alivePIDs.contains(pid)
+        }
+
+        func snapshotEvents() -> [String] {
+            lock.lock()
+            defer { lock.unlock() }
+            return events
+        }
+    }
+    let state = MockState()
+
+    let mockInspector = AppBackgroundServiceInspector(
+        currentUID: 501,
+        userHomeDirectory: fakeHome,
+        systemLaunchDaemonsDirectory: sysDaemonsDir,
+        systemLaunchAgentsDirectory: sysAgentsDir,
+        launchctlRunner: { args in
+            if args == ["list"] {
+                return LaunchctlCommandResult(exitCode: 0, output: """
+                PID\tStatus\tLabel
+                1003\t0\torg.pqrs.service.agent.Karabiner-Core-Service-v3
+                999\t0\torg.pqrs.service.agent.Karabiner-Console-User-Server-v3
+                -\t0\torg.pqrs.legacy.helper
+                """)
+            }
+            state.record("launchctl:" + args.joined(separator: " "))
+            return LaunchctlCommandResult(exitCode: 0, output: "")
+        },
+        bsdProcessProvider: {
+            [
+                BSDProcessEntry(pid: 1003, uid: 501, executablePath: appURL.appendingPathComponent("Contents/Helpers/Karabiner-Core-Service.app/Contents/MacOS/Karabiner-Core-Service").path),
+                BSDProcessEntry(pid: 999, uid: 501, executablePath: appURL.appendingPathComponent("Contents/Helpers/Karabiner-Console-User-Server.app/Contents/MacOS/Karabiner-Console-User-Server").path),
+                BSDProcessEntry(pid: 7777, uid: 501, executablePath: appURL.appendingPathComponent("Contents/Helpers/HeadlessDaemon").path),
+                BSDProcessEntry(pid: 547, uid: 0, executablePath: appURL.appendingPathComponent("Contents/Helpers/Karabiner-Core-Service.app/Contents/MacOS/Karabiner-Core-Service").path)
+            ]
+        },
+        signalHandler: { pid, sig in
+            state.killPID(pid, sig: sig)
+            return 0
+        },
+        processAliveCheck: { pid in
+            state.isAlive(pid)
+        }
+    )
+
+    let services = mockInspector.inspectServices(for: appRecord)
+    let userLabels = Set(services.filter { !$0.requiresAdministrator }.map(\.label))
+    let adminLabels = Set(services.filter(\.requiresAdministrator).map(\.label))
+
+    expect(userLabels.contains("org.pqrs.service.agent.Karabiner-Core-Service-v3"),
+           "Must detect embedded SMAppService user LaunchAgent")
+    expect(userLabels.contains("org.pqrs.service.agent.Karabiner-Console-User-Server-v3"),
+           "Must reverse-map running user SMAppService PID via launchctl list")
+    expect(userLabels.contains("org.pqrs.legacy.helper"),
+           "Must detect external ~/Library/LaunchAgents plist referencing bundle")
+    expect(userLabels.contains("HeadlessDaemon"),
+           "Must detect standalone user headless helper running from inside bundle")
+    expect(!userLabels.contains("org.evil;rm -rf /"),
+           "Malicious launchd label must be rejected")
+    expect(adminLabels.contains("org.pqrs.service.daemon.Karabiner-Core-Service-v3"),
+           "Must detect embedded root LaunchDaemon as administrator-required")
+    expect(adminLabels.contains("org.pqrs.Karabiner-DriverKit-VirtualHIDDevice"),
+           "Must detect embedded SystemExtension as administrator-required")
+
+    let executor = AppUninstallExecutor(
+        scanner: invScanner,
+        userHomeDirectory: fakeHome,
+        backgroundServiceInspector: mockInspector,
+        runningProcessesProvider: { [] },
+        gracefulTerminateHandler: { _ in true },
+        trashItemHandler: { url in
+            state.record("trash:\(url.lastPathComponent)")
+            let dest = fakeTrash.appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent)
+            try FileManager.default.moveItem(at: url, to: dest)
+            return dest
+        }
+    )
+
+    let receipt = try await executor.uninstall(
+        app: appRecord,
+        residuals: residualResult.items,
+        backgroundServices: services,
+        requestQuitIfRunning: false
+    )
+
+    // Verify disable + bootout happened BEFORE `.app` was trashed!
+    let recordedEvents = state.snapshotEvents()
+    let trashIndex = recordedEvents.firstIndex(of: "trash:KarabinerMock.app")
+    let disableCoreIdx = recordedEvents.firstIndex(of: "launchctl:disable gui/501/org.pqrs.service.agent.Karabiner-Core-Service-v3")
+    let bootoutCoreIdx = recordedEvents.firstIndex(of: "launchctl:bootout gui/501/org.pqrs.service.agent.Karabiner-Core-Service-v3")
+    let disableConsoleIdx = recordedEvents.firstIndex(of: "launchctl:disable gui/501/org.pqrs.service.agent.Karabiner-Console-User-Server-v3")
+    let signalHeadlessIdx = recordedEvents.firstIndex(of: "signal:7777:\(SIGTERM)")
+
+    expect(trashIndex != nil && disableCoreIdx != nil && bootoutCoreIdx != nil && disableConsoleIdx != nil && signalHeadlessIdx != nil,
+           "Expected disable/bootout/signal and trash events, got \(recordedEvents)")
+    expect(disableCoreIdx! < trashIndex! && bootoutCoreIdx! < trashIndex! && disableConsoleIdx! < trashIndex! && signalHeadlessIdx! < trashIndex!,
+           "All user background services MUST be disabled/stopped BEFORE moving .app to Trash!")
+    expect(!recordedEvents.contains { $0.contains("system/org.pqrs.service.daemon") },
+           "Must NEVER run launchctl against root system daemons without admin escalation")
+    expect(!recordedEvents.contains { $0.contains("signal:547:") },
+           "Must NEVER signal root-owned PIDs")
+    expect(receipt.stoppedBackgroundServices.count == 4,
+           "Expected 4 stopped user background services, got \(receipt.stoppedBackgroundServices)")
+    expect(receipt.remainingAdminServices.count == 2,
+           "Expected 2 remaining admin services (root daemon + SystemExtension), got \(receipt.remainingAdminServices.count)")
+    expect(receipt.remainingAdminCleanupCommands?.contains("sudo launchctl disable system/org.pqrs.service.daemon.Karabiner-Core-Service-v3") == true,
+           "Receipt must include exact sudo cleanup command for root daemon")
+}
+
 do {
     try testInventoryProtectionAndResidualGuardrails()
     let sem = DispatchSemaphore(value: 0)
@@ -404,6 +614,7 @@ do {
         do {
             try await testExecutorRunningCheckTOCTOUAndTrashOnly()
             try await testControllerSortingSelectionAndUI()
+            try await testBackgroundServiceDetectionAndStopBeforeTrash()
         } catch {
             asyncError = error
         }
