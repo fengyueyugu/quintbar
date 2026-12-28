@@ -2,6 +2,21 @@
 
 All notable changes to QuintBar are documented in this file.
 
+## [0.3.4](https://github.com/fengyueyugu/quintbar/releases/tag/v0.3.4) - 2026-12-28
+
+- **修复「测试手势」窗口唤起层级、合盖误判与通用控制雷雳跨屏触控板接力**：
+  - 修复 `Gestures/GestureController.swift` 中「测试手势」窗口缺少 `.moveToActiveSpace`、未确保 `.regular` 激活策略及可能被工作台主窗口在 `applicationDidBecomeActive` 时抢回前台遮挡的问题；点击「测试手势」现在始终在当前空间与当前显示器置顶激活，画布点击亦给出即时交互指引。
+  - 修复 `Gestures/Capture/main.c` 在 MacBook 合盖外接显示器（`AppleClamshellState = Yes`）且未直连外接触控板时，仍将机身内建触控板误判为 `ready` 的问题，并监听 `IOPMrootDomain` 开合盖事件自动重枚举设备。
+  - 在 `CrossScreen` 雷雳加密伴侣通道上新增零轮询跨屏触控板手势与 30 FPS 实时触点预览接力（`CrossScreenGestureRouting`）：当通过 macOS 通用控制使用主控端（如 Mac mini）的妙控板操作合盖/副屏被控端（如 MacBook）时，自动将手势动作与「测试手势」实时触点精准路由至当前光标所在的 Mac。
+
+## [0.3.3](https://github.com/fengyueyugu/quintbar/releases/tag/v0.3.3) - 2026-12-28
+
+- **修复触控板手势投递可靠性与静默失败问题**：
+  - 将 `Gestures/GestureActions.swift` 快捷键投递从 `postToPid(pid)` 统一升级为与键盘回放一致的 `post(tap: .cghidEventTap)` 并打上共享标记 `ShortcutChord.syntheticMarker`（`KeyboardPlayback.marker` 复用同一常量），避免被自有 `KeyboardEventTap` 误改写，同时确保 Safari / Chrome / Electron 等应用完整接收标签页切换与关闭快捷键。
+  - 在 `Gestures/GestureController.swift` 中收到 `ready` 后重置重试计数 `failures = 0`，避免长时间运行后累计瞬时退出导致永久停止监听。
+  - 在「输入与手势 → 手势」页面直接展示实时识别状态（连接中 / 等待触控板 / 连接中断 / 已启用等）及 TipTap 提示文案，并在安全输入、前台为 QuintBar 自身、双击未配对到首击时输出明确的「最近触发」诊断反馈。
+  - 补充 `Scripts/RecentTests/Input.swift` 回归断言，并修复两处过期的测试脚本依赖（`CrossScreen/Tests/UI/run.sh` 与 `Gestures/Tests/ClickLifecycle/Window/run.sh` 缺少 `Core/DesignSystem/GlassAppearance.swift`）。
+
 ## [0.3.2](https://github.com/fengyueyugu/quintbar/releases/tag/v0.3.2) - 2026-12-28
 
 - **修复 macOS 26.x（如 Mac mini `26.7.3`）快捷工具四角黑色边框问题**：

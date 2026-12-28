@@ -52,7 +52,31 @@ static bool preview;
 static pthread_mutex_t frameLock = PTHREAD_MUTEX_INITIALIZER;
 static CFArrayRef retainedDevices;
 static io_iterator_t arrivalIterator, removalIterator;
+static io_object_t clamshellNotifier;
+static bool initialClamshellClosed;
 static dispatch_source_t parentPipe;
+
+static bool isClamshellClosed(void) {
+    io_service_t root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"));
+    if (!root) return false;
+    CFTypeRef prop = IORegistryEntryCreateCFProperty(root, CFSTR("AppleClamshellState"), kCFAllocatorDefault, 0);
+    bool closed = prop && CFGetTypeID(prop) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)prop);
+    if (prop) CFRelease(prop);
+    IOObjectRelease(root);
+    return closed;
+}
+
+static bool isBuiltInTrackpad(const void *device, io_service_t service, bool (*builtInFn)(const void *)) {
+    if (service) {
+        CFTypeRef prop = IORegistryEntryCreateCFProperty(service, CFSTR("MT Built-In"), kCFAllocatorDefault, 0);
+        if (prop) {
+            bool builtIn = CFGetTypeID(prop) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)prop);
+            CFRelease(prop);
+            return builtIn;
+        }
+    }
+    return builtInFn ? builtInFn(device) : false;
+}
 
 static void emit(const char *line, size_t bytes) {
     // Each message fits in PIPE_BUF and is atomic. A slow UI cannot stall the hardware callback.
@@ -100,15 +124,17 @@ static void observe(Device *d, size_t index, const MTContact *raw, int32_t count
     d->lastTime = time;
     for (int32_t i = 0; valid && i < count; i++) {
         const MTContact *p = &raw[i];
-        if (p->phase < 0 || p->phase > 7) { valid = false; break; }
+        if (p->phase < 0 || p->phase > 15) { valid = false; break; }
         // End-of-contact and hover positions are not down samples. A break record
         // can coexist with a new make record or carry a sentinel position.
         if (p->phase != 3 && p->phase != 4) continue;
-        if (!isfinite(p->x) || !isfinite(p->y) || p->x < -0.02 || p->x > 1.02 || p->y < -0.02 || p->y > 1.02) {
+        if (!isfinite(p->x) || !isfinite(p->y) || p->x < -0.10f || p->x > 1.10f || p->y < -0.10f || p->y > 1.10f) {
             valid = false;
             break;
         }
-        contacts[samples++] = (PadContact){ (uint32_t)p->pathID, 1, p->x, p->y };
+        float cx = p->x < 0.0f ? 0.0f : (p->x > 1.0f ? 1.0f : p->x);
+        float cy = p->y < 0.0f ? 0.0f : (p->y > 1.0f ? 1.0f : p->y);
+        contacts[samples++] = (PadContact){ (uint32_t)p->pathID, 1, cx, cy };
         if (p->phase == 4) allNew = false;
         down++;
     }
@@ -182,6 +208,13 @@ static void topologyChanged(void *context, io_iterator_t iterator) {
     (void)context;
     if (drain(iterator)) _exit(75); // parent starts a fresh device session
 }
+static void powerDomainChanged(void *context, io_service_t service, uint32_t messageType, void *messageArgument) {
+    (void)context;
+    (void)service;
+    (void)messageType;
+    (void)messageArgument;
+    if (isClamshellClosed() != initialClamshellClosed) _exit(75);
+}
 
 int main(int argc, const char *argv[]) {
     double interval = 0.5;
@@ -215,19 +248,33 @@ int main(int argc, const char *argv[]) {
     if (IOServiceAddMatchingNotification(port, kIOTerminatedNotification, IOServiceMatching("AppleMultitouchDevice"),
         topologyChanged, NULL, &removalIterator) != KERN_SUCCESS) return 70;
     drain(removalIterator);
+    initialClamshellClosed = isClamshellClosed();
+    io_service_t rootDomain = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"));
+    if (rootDomain) {
+        IOServiceAddInterestNotification(port, rootDomain, kIOGeneralInterest, powerDomainChanged, NULL, &clamshellNotifier);
+        IOObjectRelease(rootDomain);
+    }
 
     void *library = dlopen("/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_LOCAL | RTLD_NOW);
     if (!library) return 69;
     CFArrayRef (*list)(void) = dlsym(library, "MTDeviceCreateList");
     io_service_t (*serviceFor)(const void *) = dlsym(library, "MTDeviceGetService");
+    bool (*isBuiltIn)(const void *) = dlsym(library, "MTDeviceIsBuiltIn");
     void (*registerFrame)(const void *, FrameCallback) = dlsym(library, "MTRegisterContactFrameCallback");
     int32_t (*start)(const void *, int32_t) = dlsym(library, "MTDeviceStart");
     if (!list || !serviceFor || !registerFrame || !start) return 69;
     retainedDevices = list();
     CFIndex count = retainedDevices ? CFArrayGetCount(retainedDevices) : 0;
+    bool skippedClamshellBuiltIn = false;
     for (CFIndex i = 0; i < count && deviceCount < 16; i++) {
         const void *device = CFArrayGetValueAtIndex(retainedDevices, i);
-        if (device && isTrackpad(serviceFor(device))) {
+        if (!device) continue;
+        io_service_t service = serviceFor(device);
+        if (isTrackpad(service)) {
+            if (initialClamshellClosed && isBuiltInTrackpad(device, service, isBuiltIn)) {
+                skippedClamshellBuiltIn = true;
+                continue;
+            }
             PadRecognizer *r = pad_recognizer_create();
             pad_set_double_tap_interval(r, interval);
             pad_set_multifinger_mask(r, mask);
@@ -238,7 +285,7 @@ int main(int argc, const char *argv[]) {
         registerFrame(devices[i].device, frameCallback);
         if (start(devices[i].device, 0) != 0) return 74;
     }
-    const char *state = deviceCount ? "ready\n" : "waiting\n";
+    const char *state = deviceCount ? "ready\n" : (skippedClamshellBuiltIn ? "clamshell\n" : "waiting\n");
     emit(state, strlen(state));
     CFRunLoopRun();
     return 0;

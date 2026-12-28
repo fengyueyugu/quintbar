@@ -15,6 +15,8 @@ struct VersionUpdatePanel: View {
     }
 
     private static let releases = [
+        Release(id: "0.3.4", title: "跨屏触控板手势接力与测试窗口修复", detail: "修复「测试手势」跨桌面空间唤起与前台遮挡问题，并补充画布点击提示；修复 MacBook 合盖状态下误将机身内建触控板标为就绪的问题；支持在通用控制跨机操作时通过雷雳「设备互联」自动复用主控端触控板完成手势触发与实时触点测试。"),
+        Release(id: "0.3.3", title: "修复触控板手势投递与状态反馈", detail: "手势快捷键改为通过系统级 .cghidEventTap 并携带防改写标记发送，与键盘回放保持一致；修复辅助进程重连计数未清零的问题；在手势设置页直接展示实时识别状态、TipTap 操作说明与未触发诊断原因。"),
         Release(id: "0.3.2", title: "修复快捷工具 macOS 26 圆角黑边", detail: "改用稳定的多倍率圆角遮罩毛玻璃（NSVisualEffectView）并显式同步应用深浅外观，以透明留白与镂空 CoreAnimation 投影取代系统矩形窗口阴影，彻底消除 Mac mini 等 macOS 26 设备上的四角黑边。"),
         Release(id: "0.3.1", title: "快捷工具全面升级", detail: "参考 Alfred 重塑宽松半透明浮窗并消除圆角白边（macOS 26+ 原生 Liquid Glass，旧版圆角遮罩回退）；新增离线汉语拼音全拼/简拼/混拼与多音字修正；支持指令前缀提示（如 quit 首项为 quitall）与 Tab 补全；文件搜索默认覆盖用户目录 ~ 并升级为含拼音与修改时间的 v2 索引。"),
         Release(id: "0.2.77", title: "侧栏与子标签对齐精修", detail: "修复侧栏底部「通用设置」与版本号挤占截断的问题，统一多标签分组顶栏高度消除切换时的垂直跳动。"),

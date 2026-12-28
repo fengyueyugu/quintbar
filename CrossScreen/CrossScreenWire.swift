@@ -42,6 +42,8 @@ struct CrossScreenWireMessage: Codable, Equatable, Sendable {
         case peerStatus
         case wake
         case wakeResult
+        case gestureControl
+        case gestureFrame
     }
 
     var kind: Kind
@@ -50,6 +52,8 @@ struct CrossScreenWireMessage: Codable, Equatable, Sendable {
     var timestamp: Double?
     var status: CrossScreenPeerStatus?
     var wake: CrossScreenWakeResult?
+    var gestureControl: CrossScreenGestureControl?
+    var gestureFrame: CrossScreenGestureFrame?
 
     static func ping(_ sequence: UInt64, timestamp: Double) -> Self {
         Self(kind: .ping, sequence: sequence, timestamp: timestamp)
@@ -70,11 +74,19 @@ struct CrossScreenWireMessage: Codable, Equatable, Sendable {
     static func wakeResult(_ result: CrossScreenWakeResult) -> Self {
         Self(kind: .wakeResult, wake: result)
     }
+
+    static func gestureControl(_ control: CrossScreenGestureControl) -> Self {
+        Self(kind: .gestureControl, gestureControl: control)
+    }
+
+    static func gestureFrame(_ frame: CrossScreenGestureFrame) -> Self {
+        Self(kind: .gestureFrame, gestureFrame: frame)
+    }
 }
 
 /// Ephemeral X25519 + HKDF-SHA256 + ChaCha20-Poly1305 channel for the Thunderbolt
-/// companion link. Only carries harmless status/heartbeat/wake signals — never
-/// keyboard, mouse, clipboard, or screen content.
+/// companion link. Carries status/heartbeat/wake and recognized trackpad gesture metadata
+/// — never keyboard text, clipboard, or screen content.
 final class CrossScreenSecureChannel {
     private let transport: CrossScreenByteChannel
     private let sendKey: SymmetricKey
@@ -281,5 +293,23 @@ enum CrossScreenRuntimeInspector {
             screenOn: !isScreenAsleep(), locked: isLocked(),
             clamshell: isClamshellClosed(), universalControlEnabled: universalControlEnabled
         )
+    }
+
+    /// Minimum seconds elapsed since any local WindowServer pointer/scroll/keyboard event on this Mac.
+    /// When Universal Control redirects the host's trackpad to a controlled Mac, this counter stops
+    /// resetting on the host while resetting continuously on the controlled Mac.
+    static func minLocalInputIdleSeconds() -> Double {
+        let types: [CGEventType] = [
+            .mouseMoved, .leftMouseDown, .rightMouseDown,
+            .leftMouseDragged, .rightMouseDragged, .scrollWheel, .keyDown
+        ]
+        var best = Double.greatestFiniteMagnitude
+        for type in types {
+            let value = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: type)
+            if value.isFinite && value >= 0 && value < best {
+                best = value
+            }
+        }
+        return best.isFinite ? best : 3_600
     }
 }

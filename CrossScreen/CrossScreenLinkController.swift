@@ -43,10 +43,27 @@ final class CrossScreenLinkController: NSObject, ObservableObject, @unchecked Se
     private let ble: CrossScreenBLEKeepAlive
     private let displayMonitor: CrossScreenDisplayMonitor
     private let localStateProvider: () -> (screenAsleep: Bool, locked: Bool)
+    private let localInputIdleProvider: () -> Double
     private let universalControl: CrossScreenUniversalControlBridge
     private let savedUniversalControlKey = "crossScreen.savedUniversalControl.v1"
     private let wakeTTL: TimeInterval = 60
     private var pendingWakeAt: Date?
+
+    // Cross-screen trackpad gesture & live preview relay (host trackpad -> controlled Mac under Universal Control)
+    var onPeerGestureDemandChanged: ((CrossScreenGestureControl?) -> Void)?
+    var onHostTrackpadAvailabilityChanged: ((Bool) -> Void)?
+    var onRelayedGestureFrame: ((CrossScreenGestureFrame) -> Void)?
+
+    private let gestureSendQueue = DispatchQueue(label: "local.quintbar.crossscreen.gesture-send", qos: .userInteractive)
+    private let previewFrameLock = NSLock()
+    private var previewSendInFlight = false
+    private var hostTrackpadAvailable = false
+    private var controlledGestureDemand = CrossScreenGestureControl()
+    private var peerGestureControl: CrossScreenGestureControl?
+    private var peerInputAtHostUptime: Double?
+    private var globalPointerMonitor: Any?
+    private var localPointerMonitor: Any?
+    private var lastControlledInputPingAt: Double = -Double.infinity
 
     init(defaults: UserDefaults = .standard,
          secretBackend: CrossScreenSecretBackend? = nil,
@@ -54,7 +71,8 @@ final class CrossScreenLinkController: NSObject, ObservableObject, @unchecked Se
          discoveryPort: UInt16 = CrossScreenProtocolConstants.discoveryPort,
          displayMonitor: CrossScreenDisplayMonitor? = nil,
          localStateProvider: (() -> (screenAsleep: Bool, locked: Bool))? = nil,
-         universalControl: CrossScreenUniversalControlBridge = .live) {
+         universalControl: CrossScreenUniversalControlBridge = .live,
+         localInputIdleProvider: (() -> Double)? = nil) {
         self.identityStore = CrossScreenIdentityStore(backend: secretBackend ?? CrossScreenFileSecretBackend())
         self.settingsStore = CrossScreenSettingsStore(defaults: defaults)
         self.settings = settingsStore.load()
@@ -62,6 +80,9 @@ final class CrossScreenLinkController: NSObject, ObservableObject, @unchecked Se
         self.policy = policy
         self.discoveryPort = discoveryPort
         self.universalControl = universalControl
+        self.localInputIdleProvider = localInputIdleProvider ?? {
+            CrossScreenRuntimeInspector.minLocalInputIdleSeconds()
+        }
         let stateProvider = localStateProvider ?? {
             (CrossScreenRuntimeInspector.isScreenAsleep(), CrossScreenRuntimeInspector.isLocked())
         }
@@ -257,6 +278,7 @@ final class CrossScreenLinkController: NSObject, ObservableObject, @unchecked Se
         discovery = nil
         session?.close()
         session = nil
+        clearGestureRelaySessionState()
         releaseSlot()
         ble.stop()
         snapshot.transport.connected = false
@@ -648,6 +670,7 @@ final class CrossScreenLinkController: NSObject, ObservableObject, @unchecked Se
         }
         session.start()
         sendPeerStatus(force: true)
+        syncInitialGestureControl(on: session)
         flushPendingWakeIfNeeded(on: session)
         startStatusTimer()
         diagnostics.log("transport", snapshot.role == .host ? "connected_as_host" : "connected_as_controlled")
@@ -682,6 +705,18 @@ final class CrossScreenLinkController: NSObject, ObservableObject, @unchecked Se
                 self.snapshot.errorText = result.acknowledged ? nil : result.detail
                 self.diagnostics.log("wake", result.acknowledged ? "peer_wake_ok" : "peer_wake_failed")
             }
+        case .gestureControl:
+            guard let ctrl = message.gestureControl else { return }
+            DispatchQueue.main.async { [weak self, weak session] in
+                guard let self, self.session === session else { return }
+                self.handleIncomingGestureControl(ctrl)
+            }
+        case .gestureFrame:
+            guard let frame = message.gestureFrame else { return }
+            DispatchQueue.main.async { [weak self, weak session] in
+                guard let self, self.session === session, self.snapshot.role == .controlled else { return }
+                self.onRelayedGestureFrame?(frame)
+            }
         default:
             break
         }
@@ -692,6 +727,7 @@ final class CrossScreenLinkController: NSObject, ObservableObject, @unchecked Se
         session = nil
         statusTimer?.invalidate()
         statusTimer = nil
+        clearGestureRelaySessionState()
         metrics.disconnected()
         snapshot.transport.connected = false
         snapshot.transport.connectedSince = nil
@@ -847,6 +883,7 @@ final class CrossScreenLinkController: NSObject, ObservableObject, @unchecked Se
         listenerRetryLogged = false
         session?.close()
         session = nil
+        clearGestureRelaySessionState()
         releaseSlot()
         metrics.disconnected()
         snapshot.transport = CrossScreenTransportSnapshot()
@@ -877,5 +914,161 @@ final class CrossScreenLinkController: NSObject, ObservableObject, @unchecked Se
         slotLock.lock()
         slotBusy = false
         slotLock.unlock()
+    }
+
+    // MARK: - Universal Control Trackpad Gesture & Preview Relay
+
+    func updateHostTrackpadAvailable(_ available: Bool) {
+        guard hostTrackpadAvailable != available else { return }
+        hostTrackpadAvailable = available
+        guard snapshot.enabled, !paused, snapshot.role == .host, snapshot.phase == .connected, let session else { return }
+        let ctrl = CrossScreenGestureControl(trackpadAvailable: available)
+        enqueueControlSend(ctrl, on: session)
+    }
+
+    func updateControlledGestureDemand(wantsGestures: Bool, previewActive: Bool, extraMask: UInt32) {
+        let changed = controlledGestureDemand.wantsGestures != wantsGestures
+            || controlledGestureDemand.previewActive != previewActive
+            || controlledGestureDemand.extraMask != extraMask
+        controlledGestureDemand.wantsGestures = wantsGestures
+        controlledGestureDemand.previewActive = previewActive
+        controlledGestureDemand.extraMask = extraMask
+        guard changed || previewActive,
+              snapshot.enabled, !paused, snapshot.role == .controlled, snapshot.phase == .connected,
+              let session else { return }
+        var payload = controlledGestureDemand
+        payload.inputActive = previewActive
+        payload.localInputIdleSeconds = localInputIdleProvider()
+        enqueueControlSend(payload, on: session)
+    }
+
+    func shouldRouteGestureToControlledPeer(hostLocalPreviewFocused: Bool) -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        return CrossScreenGestureRouting.shouldRouteToControlled(
+            sessionConnected: snapshot.enabled && !paused && snapshot.role == .host && snapshot.phase == .connected && session != nil,
+            peerStatus: snapshot.peerStatus,
+            peerControl: peerGestureControl,
+            peerInputAtHostUptime: peerInputAtHostUptime,
+            hostNow: now,
+            hostLocalIdleSeconds: localInputIdleProvider(),
+            hostLocalPreviewFocused: hostLocalPreviewFocused
+        )
+    }
+
+    func sendRelayedGestureFrame(_ frame: CrossScreenGestureFrame) {
+        guard snapshot.enabled, !paused, snapshot.role == .host, snapshot.phase == .connected, let session else { return }
+        let isPurePreview = frame.kind == 0
+        if isPurePreview {
+            previewFrameLock.lock()
+            if previewSendInFlight {
+                previewFrameLock.unlock()
+                return
+            }
+            previewSendInFlight = true
+            previewFrameLock.unlock()
+        }
+        var sanitized = frame
+        if sanitized.points.count > 32 {
+            sanitized.points = Array(sanitized.points.prefix(32))
+        }
+        gestureSendQueue.async { [weak self, weak session] in
+            defer {
+                if isPurePreview, let self {
+                    self.previewFrameLock.lock()
+                    self.previewSendInFlight = false
+                    self.previewFrameLock.unlock()
+                }
+            }
+            guard let session else { return }
+            _ = try? session.send(.gestureFrame(sanitized))
+        }
+    }
+
+    private func enqueueControlSend(_ control: CrossScreenGestureControl, on session: CrossScreenSession) {
+        gestureSendQueue.async { [weak session] in
+            _ = try? session?.send(.gestureControl(control))
+        }
+    }
+
+    private func syncInitialGestureControl(on session: CrossScreenSession) {
+        if snapshot.role == .controlled {
+            startControlledPointerActivityMonitor()
+            var payload = controlledGestureDemand
+            payload.inputActive = payload.previewActive
+            payload.localInputIdleSeconds = localInputIdleProvider()
+            enqueueControlSend(payload, on: session)
+        } else {
+            stopControlledPointerActivityMonitor()
+            let payload = CrossScreenGestureControl(trackpadAvailable: hostTrackpadAvailable)
+            enqueueControlSend(payload, on: session)
+        }
+    }
+
+    private func handleIncomingGestureControl(_ ctrl: CrossScreenGestureControl) {
+        if snapshot.role == .host {
+            let now = ProcessInfo.processInfo.systemUptime
+            let previousDemand = peerGestureControl
+            peerGestureControl = ctrl
+            if let seeded = CrossScreenGestureRouting.seedPeerInputUptime(
+                hostNow: now,
+                hostLocalIdleSeconds: localInputIdleProvider(),
+                control: ctrl
+            ) {
+                peerInputAtHostUptime = max(peerInputAtHostUptime ?? -Double.infinity, seeded)
+            }
+            if previousDemand?.wantsGestures != ctrl.wantsGestures
+                || previousDemand?.previewActive != ctrl.previewActive
+                || previousDemand?.extraMask != ctrl.extraMask {
+                onPeerGestureDemandChanged?(ctrl)
+            }
+        } else {
+            onHostTrackpadAvailabilityChanged?(ctrl.trackpadAvailable)
+        }
+    }
+
+    private func startControlledPointerActivityMonitor() {
+        stopControlledPointerActivityMonitor()
+        lastControlledInputPingAt = -Double.infinity
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .rightMouseDown, .scrollWheel]
+        globalPointerMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
+            self?.noteControlledPointerActivity()
+        }
+        localPointerMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            self?.noteControlledPointerActivity()
+            return event
+        }
+    }
+
+    private func stopControlledPointerActivityMonitor() {
+        if let globalPointerMonitor { NSEvent.removeMonitor(globalPointerMonitor) }
+        if let localPointerMonitor { NSEvent.removeMonitor(localPointerMonitor) }
+        globalPointerMonitor = nil
+        localPointerMonitor = nil
+    }
+
+    private func noteControlledPointerActivity() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastControlledInputPingAt >= 0.85 else { return }
+        guard snapshot.enabled, !paused, snapshot.role == .controlled, snapshot.phase == .connected,
+              let session else { return }
+        guard controlledGestureDemand.wantsGestures || controlledGestureDemand.previewActive else { return }
+        lastControlledInputPingAt = now
+        var payload = controlledGestureDemand
+        payload.inputActive = true
+        payload.localInputIdleSeconds = 0
+        enqueueControlSend(payload, on: session)
+    }
+
+    private func clearGestureRelaySessionState() {
+        stopControlledPointerActivityMonitor()
+        let hadPeerDemand = peerGestureControl != nil
+        peerGestureControl = nil
+        peerInputAtHostUptime = nil
+        if hadPeerDemand {
+            onPeerGestureDemandChanged?(nil)
+        }
+        if snapshot.role == .controlled {
+            onHostTrackpadAvailabilityChanged?(false)
+        }
     }
 }

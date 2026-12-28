@@ -470,7 +470,8 @@ import SwiftUI
             guard NSApp.activationPolicy() == .regular else { return }
             if !self.workbenchDismissedForCapture && !wasUsingTool && !self.actions.visible && !self.quickToolsPanel.visible &&
                 !self.model.keyLauncher.isPanelVisible && !self.model.clipboard.isPanelVisible &&
-                !self.frontAppShortcutPanel.isOpen && NSApp.modalWindow == nil && !self.model.showingPermissions {
+                !self.frontAppShortcutPanel.isOpen && !self.model.isGestureTestVisible &&
+                NSApp.modalWindow == nil && !self.model.showingPermissions {
                 self.restoreWindow()
             }
         }
@@ -522,7 +523,12 @@ import SwiftUI
         window = nil
         updateMonitorVisibility()
         model.windowGather.closeStagePreview()
-        NSApp.setActivationPolicy(.accessory)
+        let hasOtherMainWindows = NSApp.windows.contains {
+            $0 !== closed && $0.isVisible && $0.styleMask.contains(.titled) && $0.canBecomeMain
+        }
+        if !hasOtherMainWindows {
+            NSApp.setActivationPolicy(.accessory)
+        }
         // AppKit or an accessibility client can keep a closed NSWindow alive.
         // Detach the old view hierarchy after the current close event unwinds.
         DispatchQueue.main.async {

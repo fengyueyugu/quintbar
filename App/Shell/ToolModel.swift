@@ -296,6 +296,7 @@ enum WorkbenchRoute: Equatable {
 
     private let gestureController = GestureController()
     private let selectionController = SelectionCopyController()
+    var isGestureTestVisible: Bool { gestureController.isTestWindowVisible }
     func cancelWindowDragSelection() { selectionController.cancelWindowDrag() }
     private let settings = UserDefaults.standard
     private var gesturesRunning = false
@@ -327,6 +328,36 @@ enum WorkbenchRoute: Equatable {
             guard let self else { return }
             let outcome = self.dispatch(command, source: .gesture)
             self.lastGestureAction = desc + " · " + Self.describe(outcome)
+        }
+        gestureController.onLocalTrackpadReadyChange = { [weak self] ready in
+            self?.crossScreen.updateHostTrackpadAvailable(ready)
+        }
+        gestureController.onControlledDemandChange = { [weak self] wantsActions, wantsPreview, extraMask in
+            self?.crossScreen.updateControlledGestureDemand(
+                wantsGestures: wantsActions, previewActive: wantsPreview, extraMask: extraMask)
+        }
+        gestureController.shouldRouteToRemotePeer = { [weak self] localPreviewFocused in
+            self?.crossScreen.shouldRouteGestureToControlledPeer(hostLocalPreviewFocused: localPreviewFocused) == true
+        }
+        gestureController.onRelayFrameToPeer = { [weak self] device, kind, duration, progress, interval, points in
+            self?.crossScreen.sendRelayedGestureFrame(CrossScreenGestureFrame(
+                device: device, kind: kind, duration: duration, progress: progress, interval: interval, points: points))
+        }
+        crossScreen.onPeerGestureDemandChanged = { [weak self] demand in
+            guard let self else { return }
+            self.gestureController.setRemotePeerDemand(
+                wantsActions: demand?.wantsGestures == true,
+                wantsPreview: demand?.previewActive == true,
+                extraMask: demand?.extraMask ?? 0
+            )
+        }
+        crossScreen.onHostTrackpadAvailabilityChanged = { [weak self] available in
+            self?.gestureController.setRemoteTrackpadAvailable(available)
+        }
+        crossScreen.onRelayedGestureFrame = { [weak self] frame in
+            self?.gestureController.receiveRelayedFrame(
+                device: frame.device, kind: frame.kind, duration: frame.duration,
+                progress: frame.progress, interval: frame.interval, points: frame.points)
         }
         toolCommandDispatcher.onRecognizeRegion = { [weak self] in
             guard let self else { return .blocked("应用未就绪") }
@@ -684,11 +715,15 @@ enum WorkbenchRoute: Equatable {
     }
 
     func showTest() {
+        showTest(on: nil)
+    }
+
+    func showTest(on screen: NSScreen?) {
         guard QuintBarCapabilities.isGesturesBuilt else {
             feedback = QuintBarCapabilities.disabledReason(for: .gestures)
             return
         }
-        gestureController.showTestWindow()
+        gestureController.showTestWindow(on: screen)
     }
 
     func requestAccessibility() {

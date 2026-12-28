@@ -591,18 +591,45 @@ struct ControlCenter: View {
             KeyboardSettingsView(controller: model.keyboard, authorize: model.requestAccessibility)
         case .gestures:
             if QuintBarCapabilities.isGesturesBuilt {
+                let gestureStatus = model.status(for: .gestures)
+                let gestureReady = gestureStatus.hasPrefix("已启用") || gestureStatus.hasPrefix("手势测试中")
+                let gestureTone: Color = !model.wantsGestures ? .secondary
+                    : (gestureReady ? WorkbenchColors.success(for: scheme) : WorkbenchColors.attention(for: scheme))
                 SettingsCard {
                     SettingsRow(title: "触控板手势测试", caption: "实时检测多指轻点与滑动识别状态", symbol: "hand.tap") {
-                        Button(action: model.showTest) { Label("测试手势", systemImage: "hand.tap") }
+                        Button { model.showTest() } label: { Label("测试手势", systemImage: "hand.tap") }
                             .workbenchSecondaryButton()
                             .controlSize(.small)
                     }
+                    SettingsDivider()
+                    HStack(spacing: 8) {
+                        Circle().fill(gestureTone).frame(width: 7, height: 7).accessibilityHidden(true)
+                        Text("识别状态").font(.callout.weight(.medium))
+                        Text(gestureStatus).font(.callout).foregroundStyle(gestureReady || !model.wantsGestures ? Color.secondary : gestureTone)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
                 }
                 SettingsCard {
-                    GestureBindingsView(adoption: $model.pendingGestureAdoption).padding(16)
+                    VStack(alignment: .leading, spacing: 8) {
+                        GestureBindingsView(adoption: $model.pendingGestureAdoption)
+                        Text("TipTap（双指·左侧/右侧轻点）：一指按住触控板，另一指在其左侧或右侧轻点。通过通用控制跨机操作时，保持「设备互联」连通即可自动复用主控端触控板。")
+                            .font(.caption)
+                            .workbenchSecondaryText()
+                    }
+                    .padding(16)
                 }
                 if let last = model.lastGestureAction {
-                    LabeledContent("最近触发", value: last).font(.callout).workbenchSecondaryText()
+                    SettingsCard {
+                        HStack(spacing: 10) {
+                            Text("最近触发").font(.callout.weight(.medium)).workbenchSecondaryText()
+                            Spacer(minLength: 8)
+                            Text(last).font(.callout).lineLimit(2).multilineTextAlignment(.trailing)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                    }
                 }
                 permissionBar
             } else {

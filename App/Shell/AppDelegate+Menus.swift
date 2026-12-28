@@ -352,7 +352,7 @@ extension AppDelegate {
     }
     @objc func toggleGestures() { model.enable(.gestures, !model.wantsGestures) }
     @objc func toggleSelection() { model.enable(.selection, !model.wantsSelection) }
-    @objc func showTest() { model.showTest() }
+    @objc func showTest() { model.showTest(on: currentInteractionScreen()) }
     @objc func openPermissions() { model.openAccessibilitySettings() }
     @objc func showPermissions() { showPanel(); model.showingPermissions = true }
     @objc func showUpdatesFromMenu() {

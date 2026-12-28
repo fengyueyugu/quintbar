@@ -20,5 +20,17 @@ extension RecentTests {
         let normal = GestureActions.resolve(.threeTap, bundle: "other.app", store: rules)
         let next = GestureActions.resolve(.threeDoubleTap, bundle: "other.app", store: rules)
         check(normal.pair == nil && next.trigger == .threeTap, "no extra delay or suppression outside excluded app")
+        let pair = ShortcutChord(keyCode: 13, modifiers: [.command]).makeKeyEvents()!
+        GestureActions.stampSyntheticEvents(pair)
+        for event in [pair.down, pair.up] {
+            check(event.getIntegerValueField(.eventSourceUserData) == ShortcutChord.syntheticMarker,
+                  "gesture shortcuts must carry the shared synthetic marker so KeyboardEventTap skips them")
+        }
+        check(GestureActions.shouldReportSkippedDoubleTap(trigger: .fourDoubleTap)
+              && !GestureActions.shouldReportSkippedDoubleTap(trigger: .leftTap),
+              "unpaired double taps should report a diagnostic message instead of failing silently")
+        check(GestureActions.failureResetEligible(for: "ready")
+              && !GestureActions.failureResetEligible(for: "waiting"),
+              "helper retry budget must reset once MultitouchSupport reports ready")
     }
 }

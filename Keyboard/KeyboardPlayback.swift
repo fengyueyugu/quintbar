@@ -11,7 +11,7 @@ protocol KeyboardOutput {
 }
 
 enum KeyboardPlayback {
-    static let marker: Int64 = 0x51424B455953 // QBKEYS
+    static let marker: Int64 = ShortcutChord.syntheticMarker
     static let sample = "QuintBar-Test"
 
     static func run<Output: KeyboardOutput>(_ macro: KeyboardMacro, vault: KeyboardVault,

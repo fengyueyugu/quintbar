@@ -30,6 +30,8 @@ final class GesturePreview: ObservableObject {
     @Published var last: TrackpadGesture = .none
     @Published var status = "正在连接触控板"
     @Published var paused = false
+    @Published var remoteSourceActive = false
+    @Published var clickFeedback: String?
     @Published private(set) var lesson: GestureLesson?
     var onAdopt: ((GestureAdoptionRequest) -> Void)?
 
@@ -82,8 +84,27 @@ final class GesturePreview: ObservableObject {
     private var stage = -1
     private var deadline = 0.0
     private var hintTimeout: DispatchWorkItem?
+    private var clickFeedbackTimeout: DispatchWorkItem?
+
+    func noteCanvasClick() {
+        clickFeedbackTimeout?.cancel()
+        if status.contains("合盖") || status.contains("等待触控板") {
+            clickFeedback = "当前未检测到本机触控板；若正在使用通用控制跨机操作，保持两端 QuintBar「设备互联」连通即可直接使用主控端触控板。"
+        } else {
+            clickFeedback = "无需鼠标点击画布：请直接在触控板上轻放多指、做双指侧点（一指按住另一指轻点）或四指轻点双击。"
+        }
+        let work = DispatchWorkItem { [weak self] in
+            self?.clickFeedback = nil
+        }
+        clickFeedbackTimeout = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5, execute: work)
+    }
 
     func update(_ gesture: TrackpadGesture, progress: Int, stamp: Double, interval: Double, began: Double? = nil) {
+        if !points.isEmpty || gesture != .none {
+            clickFeedbackTimeout?.cancel()
+            clickFeedback = nil
+        }
         if gesture == .firstFourTap { deadline = stamp + interval }
         if gesture.isFinal, lesson?.phase != .demonstrating { last = gesture }
         if gesture != .none, lesson?.phase == .practicing {
@@ -120,6 +141,8 @@ final class GesturePreview: ObservableObject {
     func cancelHint() {
         hintTimeout?.cancel()
         hintTimeout = nil
+        clickFeedbackTimeout?.cancel()
+        clickFeedback = nil
         progressText = "等待四指轻点"
         stage = -1
         deadline = 0
@@ -179,8 +202,16 @@ struct GestureTestView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("手势测试").font(.system(size: 26, weight: .semibold))
-                    Text("在此窗口试做手势，或选择示范后跟练。").workbenchSecondaryText()
+                    HStack(spacing: 8) {
+                        Text("手势测试").font(.system(size: 26, weight: .semibold))
+                        if model.remoteSourceActive {
+                            Label("雷雳跨屏触控板", systemImage: "rectangle.connected.to.line.below")
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(ink.opacity(0.16), in: Capsule())
+                        }
+                    }
+                    Text("无需鼠标点击下方区域，直接在触控板上试做多指手势，或选择示范后跟练。").workbenchSecondaryText()
                 }
                 Spacer()
                 Button(model.paused ? "继续测试" : "暂停测试") { model.togglePause?() }
@@ -215,12 +246,18 @@ struct GestureTestView: View {
                         .modifier(WorkbenchSurface(radius: 17)).padding(10)
                 }
             }.frame(minHeight:100,maxHeight:.infinity)
+            .contentShape(RoundedRectangle(cornerRadius: 22))
+            .onTapGesture { model.noteCanvasClick() }
             .accessibilityLabel(model.lesson?.phase == .demonstrating ? "手势示范，" + (model.lesson?.target.instruction ?? "") : "触控板上的实时触点")
             .task(id: model.lesson?.id) {
                 guard let lesson = model.lesson, lesson.phase == .demonstrating else { return }
                 do { try await Task.sleep(nanoseconds: UInt64(GestureLesson.demonstrationDuration * 1_000_000_000)) }
                 catch { return }
                 model.finishDemo(lesson.id)
+            }
+            if let tip = model.clickFeedback {
+                Text(tip).font(.caption).foregroundStyle(ink)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let lesson = model.lesson {
                 HStack(spacing:8) {

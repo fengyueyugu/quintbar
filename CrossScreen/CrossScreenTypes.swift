@@ -132,6 +132,76 @@ struct CrossScreenWakeResult: Codable, Equatable, Sendable {
     var timestamp: Double
 }
 
+struct CrossScreenGestureControl: Codable, Equatable, Sendable {
+    var wantsGestures = false
+    var previewActive = false
+    var extraMask: UInt32 = 0
+    var inputActive = false
+    var localInputIdleSeconds: Double = 0
+    var trackpadAvailable = false
+}
+
+struct CrossScreenGestureFrame: Codable, Equatable, Sendable {
+    var device: Int
+    var kind: Int
+    var duration: Double
+    var progress: Int
+    var interval: Double
+    var points: [Double] = []
+}
+
+enum CrossScreenGestureRouting {
+    /// Converts controlled peer's input activity into host's own monotonic uptime clock domain.
+    static func seedPeerInputUptime(
+        hostNow: Double,
+        hostLocalIdleSeconds: Double,
+        control: CrossScreenGestureControl
+    ) -> Double? {
+        if control.inputActive || control.previewActive {
+            return hostNow
+        }
+        let peerIdle = max(0, control.localInputIdleSeconds)
+        let hostIdle = max(0, hostLocalIdleSeconds)
+        if peerIdle + 0.35 < hostIdle {
+            return hostNow - peerIdle
+        }
+        return nil
+    }
+
+    /// Decides whether a trackpad frame captured on the host Mac should be routed to the controlled Mac
+    /// (because Universal Control cursor/focus is currently on the controlled Mac) instead of firing locally.
+    static func shouldRouteToControlled(
+        sessionConnected: Bool,
+        peerStatus: CrossScreenPeerStatus?,
+        peerControl: CrossScreenGestureControl?,
+        peerInputAtHostUptime: Double?,
+        hostNow: Double,
+        hostLocalIdleSeconds: Double,
+        hostLocalPreviewFocused: Bool
+    ) -> Bool {
+        guard sessionConnected,
+              let control = peerControl,
+              control.wantsGestures || control.previewActive else {
+            return false
+        }
+        if let peerStatus, peerStatus.locked || !peerStatus.screenOn {
+            return false
+        }
+        let hostIdle = max(0, hostLocalIdleSeconds)
+        let hostLastInput = hostNow - hostIdle
+        if hostLocalPreviewFocused && hostIdle < 1.0 {
+            return false
+        }
+        if control.previewActive && hostIdle > 0.35 {
+            return true
+        }
+        guard control.wantsGestures, let peerActiveAt = peerInputAtHostUptime else {
+            return false
+        }
+        return hostIdle > 0.30 && peerActiveAt > hostLastInput + 0.05
+    }
+}
+
 struct CrossScreenDiscoveredPeer: Equatable, Sendable {
     var deviceID: String
     var name: String

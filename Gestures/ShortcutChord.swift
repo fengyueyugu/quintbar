@@ -4,6 +4,7 @@ import SwiftUI
 
 /// Effective macOS virtual key and modifiers, after any active keyboard mappings.
 struct ShortcutChord: Hashable, Codable {
+    static let syntheticMarker: Int64 = 0x51424B455953 // QBKEYS
     let keyCode: UInt16
     private let modifierBits: UInt
     static let supportedModifiers: NSEvent.ModifierFlags = [.control, .option, .shift, .command]

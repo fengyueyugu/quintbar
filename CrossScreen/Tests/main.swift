@@ -344,6 +344,138 @@ test("zero-config UDP discovery connects automatically, syncs wake, and handles 
     check(sanitized.contains("wake_sent="), "diagnostics export summary metrics")
 }
 
+// MARK: - 5b. Universal Control trackpad gesture & preview relay routing
+
+test("gesture routing tracks Universal Control cursor ownership and relays frames over loopback") {
+    let unlockedPeer = CrossScreenPeerStatus(
+        deviceID: "peer-mbp", name: "MacBook Pro", model: "Mac17,7", osVersion: "27.0.1",
+        screenOn: true, locked: false, clamshell: true, universalControlEnabled: true)
+
+    // Cold-start mid-Universal-Control: controlled Mac had input 10s ago, host local input was 65s ago.
+    let initialControl = CrossScreenGestureControl(
+        wantsGestures: true, previewActive: false, extraMask: 1 << 8,
+        inputActive: false, localInputIdleSeconds: 10, trackpadAvailable: false)
+    let seededAt = CrossScreenGestureRouting.seedPeerInputUptime(
+        hostNow: 1_000, hostLocalIdleSeconds: 65, control: initialControl)
+    checkEqual(seededAt, 990, "cold-start seeds peer activity when peer input is fresher than host")
+
+    checkEqual(CrossScreenGestureRouting.shouldRouteToControlled(
+        sessionConnected: true,
+        peerStatus: unlockedPeer,
+        peerControl: initialControl,
+        peerInputAtHostUptime: seededAt,
+        hostNow: 1_000,
+        hostLocalIdleSeconds: 65,
+        hostLocalPreviewFocused: false
+    ), true, "routes gestures to controlled Mac when Universal Control cursor is on controlled Mac")
+
+    // Instant cursor return to host Mac (hostLocalIdleSeconds drops to 0.02s -> hostLocalInputUptime = 999.98 > 990).
+    checkEqual(CrossScreenGestureRouting.shouldRouteToControlled(
+        sessionConnected: true,
+        peerStatus: unlockedPeer,
+        peerControl: initialControl,
+        peerInputAtHostUptime: seededAt,
+        hostNow: 1_000,
+        hostLocalIdleSeconds: 0.02,
+        hostLocalPreviewFocused: false
+    ), false, "immediately stops routing to peer when cursor moves back onto host Mac")
+
+    // Controlled Mac opens Gesture Test window while host cursor is idle at screen edge.
+    let previewControl = CrossScreenGestureControl(
+        wantsGestures: false, previewActive: true, extraMask: 0x3FF_FFE0,
+        inputActive: true, localInputIdleSeconds: 0.05, trackpadAvailable: false)
+    checkEqual(CrossScreenGestureRouting.shouldRouteToControlled(
+        sessionConnected: true,
+        peerStatus: unlockedPeer,
+        peerControl: previewControl,
+        peerInputAtHostUptime: 1_000,
+        hostNow: 1_005,
+        hostLocalIdleSeconds: 5.0,
+        hostLocalPreviewFocused: false
+    ), true, "routes live preview touches when controlled Mac focuses Gesture Test window")
+
+    // Locked peer must never receive relayed gestures.
+    var lockedPeer = unlockedPeer
+    lockedPeer.locked = true
+    checkEqual(CrossScreenGestureRouting.shouldRouteToControlled(
+        sessionConnected: true,
+        peerStatus: lockedPeer,
+        peerControl: initialControl,
+        peerInputAtHostUptime: 999,
+        hostNow: 1_000,
+        hostLocalIdleSeconds: 65,
+        hostLocalPreviewFocused: false
+    ), false, "never routes gestures to a locked peer")
+
+    // End-to-end encrypted loopback relay between controlled and host CrossScreenLinkControllers.
+    let prefix = "test.quintbar.gesture.relay." + UUID().uuidString
+    let sDefaults = UserDefaults(suiteName: prefix + ".s")!
+    let hDefaults = UserDefaults(suiteName: prefix + ".h")!
+    defer {
+        sDefaults.removePersistentDomain(forName: prefix + ".s")
+        hDefaults.removePersistentDomain(forName: prefix + ".h")
+    }
+    let probeFD = try CrossScreenByteChannel.makeSocket(family: AF_INET, type: SOCK_DGRAM)
+    try CrossScreenByteChannel.bindSocket(probeFD, address: "127.0.0.1", port: 0,
+                                          family: AF_INET, interfaceIndex: nil, scopeID: 0)
+    let discPort = try CrossScreenByteChannel.localPort(probeFD, family: AF_INET)
+    _ = Darwin.close(probeFD)
+
+    let sUC = makeStubUCBridge(initialEnabled: true)
+    let hUC = makeStubUCBridge(initialEnabled: true)
+    CrossScreenSettingsStore(defaults: sDefaults).save(
+        CrossScreenSettings(enabled: true, role: .controlled, peerHost: "", port: 0, autoEnableAtLaunch: true))
+    CrossScreenSettingsStore(defaults: hDefaults).save(
+        CrossScreenSettings(enabled: true, role: .host, peerHost: "", port: 0, autoEnableAtLaunch: true))
+
+    let controlled = CrossScreenLinkController(
+        defaults: sDefaults, secretBackend: CrossScreenMemorySecretBackend(),
+        policy: .loopbackTest, discoveryPort: discPort,
+        localStateProvider: { (false, false) }, universalControl: sUC.bridge,
+        localInputIdleProvider: { 0.1 })
+    let host = CrossScreenLinkController(
+        defaults: hDefaults, secretBackend: CrossScreenMemorySecretBackend(),
+        policy: .loopbackTest, discoveryPort: discPort,
+        localStateProvider: { (false, false) }, universalControl: hUC.bridge,
+        localInputIdleProvider: { 12.0 })
+
+    let hostDemand = Locked<CrossScreenGestureControl?>(nil)
+    let controlledTrackpad = Locked(false)
+    let receivedFrames = Locked<[CrossScreenGestureFrame]>([])
+
+    host.onPeerGestureDemandChanged = { demand in hostDemand.with { $0 = demand } }
+    controlled.onHostTrackpadAvailabilityChanged = { available in controlledTrackpad.with { $0 = available } }
+    controlled.onRelayedGestureFrame = { frame in receivedFrames.with { $0.append(frame) } }
+
+    host.updateHostTrackpadAvailable(true)
+    controlled.updateControlledGestureDemand(wantsGestures: true, previewActive: true, extraMask: 0x120)
+
+    controlled.startIfEnabledAtLaunch()
+    host.startIfEnabledAtLaunch()
+    defer {
+        host.stop()
+        controlled.stop()
+    }
+
+    check(waitUntil(3) {
+        host.snapshot.phase == .connected &&
+        controlled.snapshot.phase == .connected &&
+        controlledTrackpad.current == true &&
+        hostDemand.current?.previewActive == true
+    }, "host and controlled exchange trackpad availability and preview demand on connect")
+
+    checkEqual(host.shouldRouteGestureToControlledPeer(hostLocalPreviewFocused: false), true,
+               "host routes trackpad frames to controlled peer while host local input is idle")
+
+    let sampleFrame = CrossScreenGestureFrame(
+        device: 0, kind: 3, duration: 0.24, progress: 6, interval: 0.5,
+        points: [0.32, 0.51, 0.48, 0.53])
+    host.sendRelayedGestureFrame(sampleFrame)
+
+    check(waitUntil(2) { receivedFrames.current.count == 1 }, "controlled peer receives encrypted relayed gesture frame")
+    checkEqual(receivedFrames.current.first, sampleFrame, "relayed gesture frame preserves coordinates and gesture metadata")
+}
+
 // MARK: - 6. Real Thunderbolt Bridge production self-check (when active)
 
 test("production policy binds and handshakes over real Thunderbolt Bridge when available") {

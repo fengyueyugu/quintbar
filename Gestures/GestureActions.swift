@@ -84,9 +84,22 @@ final class GestureActions {
         return (pair, trigger)
     }
 
+    static func stampSyntheticEvents(_ events: (down: CGEvent, up: CGEvent)) {
+        for event in [events.down, events.up] {
+            event.setIntegerValueField(.eventSourceUserData, value: ShortcutChord.syntheticMarker)
+        }
+    }
+
+    static func shouldReportSkippedDoubleTap(trigger: TrackpadGesture) -> Bool {
+        trigger == .fourDoubleTap || trigger.singleTap != nil
+    }
+
+    static func failureResetEligible(for message: String) -> Bool {
+        message == "ready"
+    }
+
     func submit(_ gesture: TrackpadGesture, device: Int, timestamp: Double, interval: Double) {
         guard gesture != .none else { return }
-        guard !IsSecureEventInputEnabled() else { invalidate(); return }
         let front = NSWorkspace.shared.frontmostApplication
         let bundle = front?.bundleIdentifier ?? ""
         let destination = front?.localizedName ?? bundle
@@ -95,8 +108,17 @@ final class GestureActions {
         let first = gesture == .firstFourTap || pair != nil
         let binding = store.rule(for: trigger, bundle: bundle)
         guard pair != nil || binding != nil else { return }
+        guard !IsSecureEventInputEnabled() else {
+            invalidate()
+            report("安全输入期间已暂停手势动作")
+            return
+        }
         guard AXIsProcessTrusted() else { invalidate(); report("需要辅助功能授权"); return }
-        guard let front, front.processIdentifier != getpid() else { invalidate(); return }
+        guard let front, front.processIdentifier != getpid() else {
+            invalidate()
+            report("当前位于 QuintBar，已跳过手势动作")
+            return
+        }
         let pid = front.processIdentifier
         let key = PairKey(device: device, gesture: pair ?? trigger)
         guard let token = reserve() else { report("动作队列繁忙，本次已取消"); return }
@@ -126,10 +148,13 @@ final class GestureActions {
                 return
             }
             guard let binding else { return }
-            if trigger == .fourDoubleTap || trigger.singleTap != nil {
+            if Self.shouldReportSkippedDoubleTap(trigger: trigger) {
                 let target = self.lock.withLock { self.armed.double(for: key) }
-                guard let target, timestamp >= target.time, timestamp - target.time <= interval + 0.40,
-                      self.sameWindow(target, pid: pid) else { return }
+                guard let target, timestamp >= target.time, timestamp - target.time <= interval + 0.40 else {
+                    self.report("未配对到第一次轻点，请保持手指同时起落并重试")
+                    return
+                }
+                guard self.sameWindow(target, pid: pid) else { return }
             }
             self.perform(binding, bundle: bundle, destination: destination, pid: pid, stamp: timestamp, token: token)
         }
@@ -160,8 +185,9 @@ final class GestureActions {
         guard CGPreflightPostEventAccess() else { report("系统未授权发送快捷键"); return }
         guard let events = shortcut.makeKeyEvents() else { report("创建快捷键事件失败"); return }
         if let issue = currentIssue(pid: pid, stamp: stamp, token: token) { report(issue); return }
-        events.down.postToPid(pid)
-        events.up.postToPid(pid)
+        Self.stampSyntheticEvents(events)
+        events.down.post(tap: .cghidEventTap)
+        events.up.post(tap: .cghidEventTap)
         let scopeLabel = binding.scope.label
         DispatchQueue.main.async { [weak self] in
             self?.onOutcome?("\(destination) · \(scopeLabel)规则 · 已发送 \(shortcut.displayName)")
