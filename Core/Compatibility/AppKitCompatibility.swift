@@ -53,21 +53,89 @@ enum QuintBarAppKitCompat {
         #endif
     }
 
-    /// Stretchable 9-part rounded-rect mask so `NSVisualEffectView(.behindWindow)` clips its blur
-    /// and window shadow cleanly with zero white rectangular corner bleed on macOS 13–15.
+    /// Multi-scale 9-part rounded-rect alpha mask so `NSVisualEffectView(.behindWindow)` clips its blur
+    /// cleanly across macOS 13–27 with zero rectangular corner artifacts at 1x, 2x, and 3x.
     static func roundedMaskImage(cornerRadius: CGFloat) -> NSImage {
         let radius = max(1, cornerRadius)
-        let dimension = ceil(radius * 2) + 3
-        let size = NSSize(width: dimension, height: dimension)
-        let image = NSImage(size: size, flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
+        let dimension = ceil(radius * 2) + 4
+        let logical = NSSize(width: dimension, height: dimension)
+        let image = NSImage(size: logical)
+        let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        for scale in [1, 2, 3] {
+            let pixels = max(1, Int((dimension * CGFloat(scale)).rounded()))
+            guard let ctx = CGContext(
+                data: nil,
+                width: pixels,
+                height: pixels,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { continue }
+            ctx.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+            ctx.clear(CGRect(origin: .zero, size: logical))
+            let rect = CGRect(origin: .zero, size: logical)
+            let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            ctx.addPath(path)
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.fillPath()
+            if let cg = ctx.makeImage() {
+                let rep = NSBitmapImageRep(cgImage: cg)
+                rep.size = logical
+                image.addRepresentation(rep)
+            }
         }
         let inset = radius + 1
         image.capInsets = NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
         image.resizingMode = .stretch
         return image
+    }
+
+    /// Battle-tested translucent floating launcher backdrop using `NSVisualEffectView(.behindWindow)`
+    /// with an explicit multi-scale `maskImage` and explicit appearance matching. Avoids macOS 26
+    /// `NSGlassEffectView` borderless-panel black-corner compositor artifacts on every macOS 13–27 release.
+    @MainActor
+    static func makeStableFloatingBackdrop(
+        frame: NSRect,
+        cornerRadius: CGFloat,
+        isDark: Bool
+    ) -> NSView {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            let opaque = NSBox(frame: frame)
+            opaque.boxType = .custom
+            opaque.borderWidth = 0
+            opaque.fillColor = isDark
+                ? NSColor(srgbRed: 0.13, green: 0.13, blue: 0.145, alpha: 1.0)
+                : NSColor(srgbRed: 0.965, green: 0.965, blue: 0.975, alpha: 1.0)
+            opaque.cornerRadius = cornerRadius
+            return opaque
+        }
+        let effect = NSVisualEffectView(frame: frame)
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        effect.material = isDark ? .hudWindow : .popover
+        effect.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
+        effect.maskImage = roundedMaskImage(cornerRadius: cornerRadius)
+        return effect
+    }
+
+    /// Updates material, appearance, and rounded mask for a view created by `makeStableFloatingBackdrop`.
+    @MainActor
+    static func updateStableFloatingBackdrop(_ surface: NSView, isDark: Bool, cornerRadius: CGFloat) {
+        if let box = surface as? NSBox {
+            box.fillColor = isDark
+                ? NSColor(srgbRed: 0.13, green: 0.13, blue: 0.145, alpha: 1.0)
+                : NSColor(srgbRed: 0.965, green: 0.965, blue: 0.975, alpha: 1.0)
+            box.cornerRadius = cornerRadius
+            return
+        }
+        if let effect = surface as? NSVisualEffectView {
+            effect.blendingMode = .behindWindow
+            effect.state = .active
+            effect.material = isDark ? .hudWindow : .popover
+            effect.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
+            effect.maskImage = roundedMaskImage(cornerRadius: cornerRadius)
+        }
     }
 
     /// Creates a floating card backdrop surface:

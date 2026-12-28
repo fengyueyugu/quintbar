@@ -77,25 +77,27 @@ extension QuickToolsTests {
             window.sendEvent(event)
         }
         let window = try await start()
-        let top = window.frame.maxY
-        check(panel.results.isEmpty && window.frame.height == QuickToolsWindow.headerHeight && window.frame.width == QuickToolsWindow.width,
+        let top = window.panelFrame.maxY
+        check(!window.hasShadow, "禁用 WindowServer 矩形阴影，改用自定义圆角镂空阴影")
+        check(panel.results.isEmpty && window.panelFrame.height == QuickToolsWindow.headerHeight && window.panelFrame.width == QuickToolsWindow.width,
               "空输入只显示加宽加大的 Alfred 风格输入框")
-        try snapshot(window.contentView!, name: "empty", appearance: .darkAqua)
+        try snapshot(window.panelSurface, name: "empty", appearance: .darkAqua)
         try checkTransparentCorners(window.contentView!, label: "空搜索窗深色")
-        try snapshot(window.contentView!, name: "empty-light", appearance: .aqua)
+        try snapshot(window.contentView!, name: "empty-shadow-dark", appearance: .darkAqua)
+        try snapshot(window.panelSurface, name: "empty-light", appearance: .aqua)
         try checkTransparentCorners(window.contentView!, label: "空搜索窗浅色")
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView?.appearance = NSAppearance(named: .darkAqua)
         type("Co")
         check(panel.results.count >= 9 && panel.selected == 0, "默认首行（实际 \(panel.results.count) 项：\(panel.results.map(\.title))）")
         try await Task.sleep(for: .milliseconds(300))
-        try snapshot(window.contentView!, name: "launcher", appearance: .darkAqua)
+        try snapshot(window.panelSurface, name: "launcher", appearance: .darkAqua)
         try checkTransparentCorners(window.contentView!, label: "结果窗深色")
-        try snapshot(window.contentView!, name: "launcher-light", appearance: .aqua)
+        try snapshot(window.panelSurface, name: "launcher-light", appearance: .aqua)
         try checkTransparentCorners(window.contentView!, label: "结果窗浅色")
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView?.appearance = NSAppearance(named: .darkAqua)
-        check(window.frame.maxY == top, "结果增多时输入框位置不变")
+        check(window.panelFrame.maxY == top, "结果增多时输入框位置不变")
         let lastRow = panel.results.count - 1
         for _ in 0..<lastRow { key(125) }
         check(panel.selected == lastRow && window.table.visibleRect.minY > 0, "方向键滚动到屏幕外结果")
@@ -112,14 +114,14 @@ extension QuickToolsTests {
         type("quit")
         check(panel.results.first?.operation == .system(.quitAll), "UI 输入 quit 默认首项为 quitall")
         try await Task.sleep(for: .milliseconds(160))
-        try snapshot(quitWindow.contentView!, name: "quit-prefix", appearance: .darkAqua)
+        try snapshot(quitWindow.panelSurface, name: "quit-prefix", appearance: .darkAqua)
         key(125)
         key(48)
         check(quitWindow.input.stringValue == "quit ", "Tab 补全 quit 为应用筛选模式")
         type("hdjsq")
         check(panel.results.first?.title == "活动监视器", "UI 支持汉语拼音简拼匹配")
         try await Task.sleep(for: .milliseconds(160))
-        try snapshot(quitWindow.contentView!, name: "pinyin-search", appearance: .darkAqua)
+        try snapshot(quitWindow.panelSurface, name: "pinyin-search", appearance: .darkAqua)
         _ = try await start()
         type("Contacts")
         key(36)
@@ -147,7 +149,7 @@ extension QuickToolsTests {
         try await wait { panel.results.map(\.title) == slides }
         check(field.string == "\\xx ppt", "原生输入框保留完整查询")
         try await Task.sleep(for: .milliseconds(120))
-        try snapshot(fileWindow.contentView!, name: "file-search")
+        try snapshot(fileWindow.panelSurface, name: "file-search")
         type("\\使用")
         key(49, text: " ")
         check(!fileWindow.previewing && field.string == "\\使用 ", "快速输入时空格不会被排队预览")
@@ -200,7 +202,7 @@ extension QuickToolsTests {
         }
         let rightClickInPreview = NSEvent.mouseEvent(
             with: .rightMouseDown,
-            location: NSPoint(x: fileWindow.frame.width / 2, y: 120),
+            location: NSPoint(x: fileWindow.frame.width / 2, y: QuickToolsWindow.shadowBottomInset + 120),
             modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: fileWindow.windowNumber,
@@ -228,7 +230,7 @@ extension QuickToolsTests {
         check(panel.confirmation == nil, "长按不会执行")
         key(36)
         check(panel.confirmation == .system(.restart), "显示二次确认")
-        try snapshot(commandWindow.contentView!, name: "confirmation", appearance: .darkAqua)
+        try snapshot(commandWindow.panelSurface, name: "confirmation", appearance: .darkAqua)
         key(36)
         check(requests.count == 6 && panel.confirmation != nil, "普通回车不能绕过确认")
         key(53)

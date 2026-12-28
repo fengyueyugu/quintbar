@@ -2,6 +2,13 @@
 
 All notable changes to QuintBar are documented in this file.
 
+## [0.3.2](https://github.com/fengyueyugu/quintbar/releases/tag/v0.3.2) - 2026-12-28
+
+- **修复 macOS 26.x（如 Mac mini `26.7.3`）快捷工具四角黑色边框问题**：
+  - 将快捷工具浮窗底层从 `NSGlassEffectView` 切换为跨 macOS 13–27 长期稳定的 `NSVisualEffectView(.behindWindow)`（深色 `.hudWindow` / 浅色 `.popover`）并显式匹配应用内深浅外观（解决系统浅色 + 应用深色混搭时的渲染差异）。
+  - `Core/Compatibility/AppKitCompatibility.swift` 的 `roundedMaskImage(cornerRadius:)` 升级为多倍率（`@1x`/`@2x`/`@3x`）`CGContext` 9-slice 圆角遮罩；禁用 `window.hasShadow`（消除 WindowServer 矩形阴影缓冲残影），改为带透明留白与 `evenOdd` 镂空遮罩的自定义 CoreAnimation 柔和投影，确保圆角外边缘在任意 macOS 版本上完全透明且不压暗半透明玻璃内部。
+  - 补充 `QuickTools` 无窗口阴影契约校验与 `empty-shadow-dark.png` 投影截图回归。
+
 ## [0.3.1](https://github.com/fengyueyugu/quintbar/releases/tag/v0.3.1) - 2026-12-28
 
 - **快捷工具全面升级（Alfred 风格、Liquid Glass、拼音检索与智能排序）**：

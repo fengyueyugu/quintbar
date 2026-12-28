@@ -5,7 +5,7 @@
 ## 搜索窗样式
 
 - 采用参考 Alfred 的宽松单层浮窗（默认宽 **700 pt**、输入栏高 **80 pt**、单行结果高 **56 pt**、最多同时显示 **8** 行），移除厚重内嵌输入框，改用细分割线与柔和选中条。
-- 浮窗使用透明容器承载统一背景层（通过 `Core/Compatibility/AppKitCompatibility.swift` 封装：macOS 26+ 使用原生半透明 `NSGlassEffectView` Liquid Glass，macOS 13–15 回退为带 9-slice 圆角 `maskImage` 的 `NSVisualEffectView(.hudWindow/.popover)`），彻底消除四个圆角外边缘的白色矩形残影，并在尺寸变化时调用 `invalidateShadow()` 保持阴影贴合。
+- 浮窗使用透明容器与透明投影留白，底层采用跨 macOS 13–27 最稳定的 `NSVisualEffectView(.behindWindow)`（深色 `.hudWindow` / 浅色 `.popover`，显式同步应用深浅外观，通过 `Core/Compatibility/AppKitCompatibility.swift` 的 `makeStableFloatingBackdrop` 封装）配多倍率（`@1x`/`@2x`/`@3x`）`CGContext` 9-slice 圆角 `maskImage`；同时禁用 `window.hasShadow`，改为带 `evenOdd` 镂空遮罩的自定义 CoreAnimation 投影与 `0.75 pt` 内描边，彻底规避 macOS 26.x `NSGlassEffectView` / WindowServer 矩形阴影在圆角外边缘产生的黑边或白边。
 - 默认占位水印字号 **27 pt**（`.light`），低透明度（深色模式 28%、浅色模式 28%），并在外观实时切换时显式刷新输入文字、占位水印与底栏语义色，确保不喧宾夺主且深浅双色始终清晰可读。
 - 结果标题内联高亮命中字符（包括拼音/简拼映射的汉字），右侧显示轻量分类标签与快捷键胶囊（`↩` / `⌘2`–`⌘8`），底部提示栏随当前选中项动态切换操作说明。
 

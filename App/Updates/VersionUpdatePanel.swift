@@ -15,6 +15,7 @@ struct VersionUpdatePanel: View {
     }
 
     private static let releases = [
+        Release(id: "0.3.2", title: "修复快捷工具 macOS 26 圆角黑边", detail: "改用稳定的多倍率圆角遮罩毛玻璃（NSVisualEffectView）并显式同步应用深浅外观，以透明留白与镂空 CoreAnimation 投影取代系统矩形窗口阴影，彻底消除 Mac mini 等 macOS 26 设备上的四角黑边。"),
         Release(id: "0.3.1", title: "快捷工具全面升级", detail: "参考 Alfred 重塑宽松半透明浮窗并消除圆角白边（macOS 26+ 原生 Liquid Glass，旧版圆角遮罩回退）；新增离线汉语拼音全拼/简拼/混拼与多音字修正；支持指令前缀提示（如 quit 首项为 quitall）与 Tab 补全；文件搜索默认覆盖用户目录 ~ 并升级为含拼音与修改时间的 v2 索引。"),
         Release(id: "0.2.77", title: "侧栏与子标签对齐精修", detail: "修复侧栏底部「通用设置」与版本号挤占截断的问题，统一多标签分组顶栏高度消除切换时的垂直跳动。"),
         Release(id: "0.2.76", title: "全页打磨、导航快捷键与能效优化", detail: "修复应用卸载双栏折叠与离页持续扫描、补齐快捷键查询标签与一键换用空闲键、重构菜单栏与 PDF 页排版、统一电源页暖色与全部提示色；新增 ⌘0–⌘7/⌥⌘←→ 导航快捷键与侧栏实时状态点；优化 BLE 低电量模式暂停、本地翻译端口并行探测与关窗内存回收。"),

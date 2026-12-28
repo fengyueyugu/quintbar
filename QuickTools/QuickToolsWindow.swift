@@ -9,6 +9,12 @@ import Quartz
     static let maxVisibleRows = 8
     static let cornerRadius: CGFloat = 18
 
+    // Transparent padding around the visible panel so a custom CoreAnimation drop shadow renders smoothly
+    // with `window.hasShadow = false`, eliminating WindowServer square corner artifacts on macOS 26.x.
+    static let shadowSideInset: CGFloat = 32
+    static let shadowTopInset: CGFloat = 20
+    static let shadowBottomInset: CGFloat = 38
+
     static let accent = NSColor(name: "QuintBarQuickAccent") { appearance in
         let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         return isDark
@@ -33,9 +39,12 @@ import Quartz
     let input = NSTextField()
     let table = QuickResultTable()
     let logo = NSButton()
-    private let rootContainer = QuickFlippedView()
-    private let glassSurface: NSView
-    private let panelContent = QuickFlippedView()
+    private let rootContainer = QuickPassthroughView()
+    private let shadowView = QuickShadowView(cornerRadius: QuickToolsWindow.cornerRadius)
+    let panelSurface = QuickFlippedView()
+    private let vibrancySurface: NSView
+    private let tintView = QuickRoundedTintView(cornerRadius: QuickToolsWindow.cornerRadius)
+    private let rimView = QuickInnerRimView(cornerRadius: QuickToolsWindow.cornerRadius)
     private let appearanceWatcher: DynamicLayerView
     private let headerDivider = DynamicLayerView { view in
         let isDark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -59,62 +68,93 @@ import Quartz
     let confirmButton = NSButton(title: "确认执行  ⌘↩", target: nil, action: nil)
 
     private let screenFrame: NSRect
+    private let panelWidth: CGFloat
+    private var panelHeight: CGFloat = QuickToolsWindow.headerHeight
     private var placeholderText = ""
+    private var usingAccentFooter = false
     var keyHandler: ((NSEvent) -> Bool)?
     var previewContextMenuHandler: ((NSPoint, NSView) -> Void)?
     var previewing: Bool { preview != nil }
 
-    private static func glassTint(isDark: Bool) -> NSColor {
-        isDark
-            ? NSColor(srgbRed: 0.08, green: 0.08, blue: 0.10, alpha: 0.34)
-            : NSColor(srgbRed: 0.98, green: 0.98, blue: 0.99, alpha: 0.38)
+    /// Visible panel bounds inside screen coordinates (excludes transparent shadow margin).
+    var panelFrame: NSRect {
+        NSRect(
+            x: frame.minX + Self.shadowSideInset,
+            y: frame.minY + Self.shadowBottomInset,
+            width: panelWidth,
+            height: panelHeight
+        )
     }
 
     init(on screen: NSScreen?) {
         screenFrame = (screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        let width = min(Self.width, screenFrame.width - 32)
-        let initialFrame = NSRect(x: 0, y: 0, width: width, height: Self.headerHeight)
-        glassSurface = QuintBarAppKitCompat.makeFloatingGlassBackdrop(
-            frame: initialFrame,
+        panelWidth = min(Self.width, screenFrame.width - 32 - Self.shadowSideInset * 2)
+        let initialPanelRect = NSRect(x: Self.shadowSideInset, y: Self.shadowTopInset, width: panelWidth, height: Self.headerHeight)
+        let initialWindowRect = NSRect(
+            x: 0, y: 0,
+            width: panelWidth + Self.shadowSideInset * 2,
+            height: Self.headerHeight + Self.shadowTopInset + Self.shadowBottomInset
+        )
+        let initialIsDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        vibrancySurface = QuintBarAppKitCompat.makeStableFloatingBackdrop(
+            frame: initialPanelRect,
             cornerRadius: Self.cornerRadius,
-            tintColor: Self.glassTint(isDark: NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+            isDark: initialIsDark
         )
         var appearanceRefresh: ((DynamicLayerView) -> Void)?
         appearanceWatcher = DynamicLayerView { view in appearanceRefresh?(view) }
 
-        super.init(contentRect: initialFrame,
+        super.init(contentRect: initialWindowRect,
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         title = "QuintBar 快捷工具"
         isReleasedWhenClosed = false
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        // Disable WindowServer's rectangular borderless-panel shadow; we render a crisp masked CoreAnimation shadow instead.
+        hasShadow = false
         hidesOnDeactivate = false
         level = .floating
         animationBehavior = .none
         collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         acceptsMouseMovedEvents = true
 
-        // Keep the window's contentView completely clear so rounded corners never bleed a white rectangular rim.
-        rootContainer.frame = initialFrame
+        rootContainer.frame = initialWindowRect
         rootContainer.autoresizingMask = [.width, .height]
         contentView = rootContainer
 
-        glassSurface.frame = initialFrame
-        glassSurface.autoresizingMask = [.width, .height]
-        rootContainer.addSubview(glassSurface)
+        shadowView.frame = initialWindowRect
+        shadowView.autoresizingMask = [.width, .height]
+        shadowView.update(panelRect: initialPanelRect, isDark: initialIsDark)
+        rootContainer.addSubview(shadowView)
 
-        panelContent.frame = initialFrame
-        panelContent.autoresizingMask = [.width, .height]
-        QuintBarAppKitCompat.attachContent(panelContent, toSurface: glassSurface)
+        panelSurface.frame = initialPanelRect
+        rootContainer.addSubview(panelSurface)
+
+        vibrancySurface.frame = panelSurface.bounds
+        vibrancySurface.autoresizingMask = [.width, .height]
+        panelSurface.addSubview(vibrancySurface)
+
+        tintView.frame = panelSurface.bounds
+        tintView.autoresizingMask = [.width, .height]
+        panelSurface.addSubview(tintView)
+
+        rimView.frame = panelSurface.bounds
+        rimView.autoresizingMask = [.width, .height]
+        panelSurface.addSubview(rimView)
+
+        rootContainer.activeRect = { [weak self] in
+            self?.panelSurface.frame ?? .zero
+        }
 
         appearanceRefresh = { [weak self] view in
             guard let self else { return }
             let isDark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let tint = Self.glassTint(isDark: isDark)
-            QuintBarAppKitCompat.updateFloatingGlassBackdrop(
-                self.glassSurface, tintColor: tint, isDark: isDark, cornerRadius: Self.cornerRadius
+            QuintBarAppKitCompat.updateStableFloatingBackdrop(
+                self.vibrancySurface, isDark: isDark, cornerRadius: Self.cornerRadius
             )
+            self.tintView.update(isDark: isDark)
+            self.rimView.update(isDark: isDark)
+            self.shadowView.update(panelRect: self.panelSurface.frame, isDark: isDark)
             view.effectiveAppearance.performAsCurrentDrawingAppearance {
                 self.applyTextColors(isDark: isDark)
                 self.applyPlaceholder()
@@ -122,10 +162,10 @@ import Quartz
         }
 
         appearanceWatcher.frame = .zero
-        panelContent.addSubview(appearanceWatcher)
+        panelSurface.addSubview(appearanceWatcher)
 
         // Seamless Alfred-style single search bar header without a heavy inset pill.
-        input.frame = NSRect(x: 24, y: 19, width: width - 98, height: 42)
+        input.frame = NSRect(x: 24, y: 19, width: panelWidth - 98, height: 42)
         input.isBordered = false
         input.drawsBackground = false
         input.focusRingType = .none
@@ -134,10 +174,10 @@ import Quartz
         input.usesSingleLineMode = true
         input.cell?.isScrollable = true
         input.setAccessibilityLabel("搜索应用、文件、项目或系统指令")
-        panelContent.addSubview(input)
+        panelSurface.addSubview(input)
         initialFirstResponder = input
 
-        logo.frame = NSRect(x: width - 64, y: 17, width: 46, height: 46)
+        logo.frame = NSRect(x: panelWidth - 64, y: 17, width: 46, height: 46)
         logo.isBordered = false
         logo.title = ""
         logo.image = Brand.mark(size: 42)
@@ -146,15 +186,15 @@ import Quartz
         logo.alphaValue = 0.88
         logo.toolTip = "快捷工具设置  ⌘,"
         logo.setAccessibilityLabel("快捷工具设置")
-        panelContent.addSubview(logo)
+        panelSurface.addSubview(logo)
 
-        headerDivider.frame = NSRect(x: 16, y: Self.headerHeight, width: width - 32, height: 0.75)
+        headerDivider.frame = NSRect(x: 16, y: Self.headerHeight, width: panelWidth - 32, height: 0.75)
         headerDivider.isHidden = true
-        panelContent.addSubview(headerDivider)
+        panelSurface.addSubview(headerDivider)
 
-        footerDivider.frame = NSRect(x: 16, y: Self.headerHeight, width: width - 32, height: 0.75)
+        footerDivider.frame = NSRect(x: 16, y: Self.headerHeight, width: panelWidth - 32, height: 0.75)
         footerDivider.isHidden = true
-        panelContent.addSubview(footerDivider)
+        panelSurface.addSubview(footerDivider)
 
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -171,24 +211,24 @@ import Quartz
         table.allowsColumnReordering = false
         table.setAccessibilityLabel("搜索结果")
         let column = NSTableColumn(identifier: .init("result"))
-        column.width = width - 16
+        column.width = panelWidth - 16
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         scroll.documentView = table
-        panelContent.addSubview(scroll)
+        panelSurface.addSubview(scroll)
 
-        message.frame = NSRect(x: 24, y: Self.headerHeight + 17, width: width - 48, height: 22)
+        message.frame = NSRect(x: 24, y: Self.headerHeight + 17, width: panelWidth - 48, height: 22)
         message.font = .systemFont(ofSize: 14.5, weight: .regular)
         message.textColor = .secondaryLabelColor
         message.lineBreakMode = .byTruncatingMiddle
-        panelContent.addSubview(message)
+        panelSurface.addSubview(message)
 
         for label in [footerLeft, footerRight] {
             label.font = .systemFont(ofSize: 11.5, weight: .regular)
             label.lineBreakMode = .byTruncatingMiddle
             label.isHidden = true
-            panelContent.addSubview(label)
+            panelSurface.addSubview(label)
         }
         footerLeft.textColor = Self.accent
         footerRight.textColor = .tertiaryLabelColor
@@ -197,26 +237,26 @@ import Quartz
         previewTitle.font = .systemFont(ofSize: 13, weight: .medium)
         previewTitle.textColor = .secondaryLabelColor
         previewTitle.lineBreakMode = .byTruncatingMiddle
-        panelContent.addSubview(previewTitle)
+        panelSurface.addSubview(previewTitle)
 
-        confirmation.frame = NSRect(x: 0, y: Self.headerHeight, width: width, height: 148)
+        confirmation.frame = NSRect(x: 0, y: Self.headerHeight, width: panelWidth, height: 148)
         confirmation.isHidden = true
-        question.frame = NSRect(x: 24, y: 24, width: width - 48, height: 28)
+        question.frame = NSRect(x: 24, y: 24, width: panelWidth - 48, height: 28)
         question.font = .systemFont(ofSize: 19, weight: .semibold)
         question.textColor = .labelColor
         question.lineBreakMode = .byTruncatingMiddle
-        detail.frame = NSRect(x: 24, y: 58, width: width - 48, height: 42)
+        detail.frame = NSRect(x: 24, y: 58, width: panelWidth - 48, height: 42)
         detail.font = .systemFont(ofSize: 13.5)
         detail.textColor = .secondaryLabelColor
         detail.maximumNumberOfLines = 2
         detail.lineBreakMode = .byTruncatingTail
-        cancelButton.frame = NSRect(x: width - 250, y: 104, width: 84, height: 32)
-        confirmButton.frame = NSRect(x: width - 156, y: 104, width: 132, height: 32)
+        cancelButton.frame = NSRect(x: panelWidth - 250, y: 104, width: 84, height: 32)
+        confirmButton.frame = NSRect(x: panelWidth - 156, y: 104, width: 132, height: 32)
         confirmButton.bezelStyle = .rounded
         cancelButton.bezelStyle = .rounded
         confirmButton.bezelColor = Self.accent
         for view in [question, detail, cancelButton, confirmButton] { confirmation.addSubview(view) }
-        panelContent.addSubview(confirmation)
+        panelSurface.addSubview(confirmation)
 
         // Trigger initial appearance styling cleanly.
         appearanceWatcher.viewDidChangeEffectiveAppearance()
@@ -227,8 +267,6 @@ import Quartz
         placeholderText = text
         applyPlaceholder()
     }
-
-    private var usingAccentFooter = false
 
     private func applyTextColors(isDark: Bool) {
         let primary = isDark ? NSColor(white: 1.0, alpha: 0.92) : NSColor(white: 0.08, alpha: 0.92)
@@ -257,14 +295,24 @@ import Quartz
     }
 
     private func resize(height: CGFloat) {
-        // Place the search bar comfortably in the upper-middle third, just like Alfred.
+        panelHeight = height
+        // Place the visible search bar comfortably in the upper-middle third, just like Alfred.
         let top = min(screenFrame.maxY - 24, screenFrame.midY + 240)
-        let rect = NSRect(x: round(screenFrame.midX - frame.width / 2), y: round(top - height),
-                          width: frame.width, height: height)
-        if frame != rect {
-            setFrame(rect, display: true)
-            invalidateShadow()
-        }
+        let visibleRect = NSRect(x: round(screenFrame.midX - panelWidth / 2), y: round(top - height),
+                                 width: panelWidth, height: height)
+        let windowRect = NSRect(
+            x: visibleRect.minX - Self.shadowSideInset,
+            y: visibleRect.minY - Self.shadowBottomInset,
+            width: visibleRect.width + Self.shadowSideInset * 2,
+            height: visibleRect.height + Self.shadowTopInset + Self.shadowBottomInset
+        )
+        let localPanelRect = NSRect(x: Self.shadowSideInset, y: Self.shadowTopInset,
+                                    width: panelWidth, height: height)
+        if frame != windowRect { setFrame(windowRect, display: true) }
+        panelSurface.frame = localPanelRect
+        let isDark = appearanceWatcher.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        shadowView.frame = NSRect(origin: .zero, size: windowRect.size)
+        shadowView.update(panelRect: localPanelRect, isDark: isDark)
     }
 
     func showResults(count: Int, message text: String, fileQuery: QuickFileQuery? = nil, fallbackNote: String? = nil) {
@@ -294,9 +342,9 @@ import Quartz
         footerLeft.isHidden = !showFooterBar
         footerRight.isHidden = !showFooterBar
         if showFooterBar {
-            footerDivider.frame = NSRect(x: 16, y: bodyHeight, width: frame.width - 32, height: 0.75)
-            footerLeft.frame = NSRect(x: 20, y: bodyHeight + 7, width: max(0, frame.width - 332), height: 18)
-            footerRight.frame = NSRect(x: frame.width - 308, y: bodyHeight + 7, width: 288, height: 18)
+            footerDivider.frame = NSRect(x: 16, y: bodyHeight, width: panelWidth - 32, height: 0.75)
+            footerLeft.frame = NSRect(x: 20, y: bodyHeight + 7, width: max(0, panelWidth - 332), height: 18)
+            footerRight.frame = NSRect(x: panelWidth - 308, y: bodyHeight + 7, width: 288, height: 18)
             if let fileQuery {
                 let names = fileQuery.words.map { "「" + $0 + "」" }.joined(separator: " ")
                 var summary = names.isEmpty ? "最近修改的文件" : "文件名含 " + names
@@ -320,7 +368,7 @@ import Quartz
             }
         }
 
-        scroll.frame = NSRect(x: 8, y: Self.headerHeight + 6, width: frame.width - 16, height: listHeight)
+        scroll.frame = NSRect(x: 8, y: Self.headerHeight + 6, width: panelWidth - 16, height: listHeight)
         table.frame.size.width = scroll.contentSize.width
         table.tableColumns.first?.width = scroll.contentSize.width
         table.reloadData()
@@ -370,7 +418,7 @@ import Quartz
         let height = max(160, min(440, screenFrame.height / 2 - 12))
         resize(height: height + Self.headerHeight + 40)
         previewedURL = url
-        previewTitle.frame = NSRect(x: 20, y: Self.headerHeight + 9, width: frame.width - 40, height: 20)
+        previewTitle.frame = NSRect(x: 20, y: Self.headerHeight + 9, width: panelWidth - 40, height: 20)
         if QuickOperation.isSupportedImageFile(url) {
             previewTitle.stringValue = url.lastPathComponent + "   ·   ⌘T 翻译图片   ·   右键更多   ·   空格关闭预览"
         } else if QuickOperation.isSupportedPDFFile(url) {
@@ -380,12 +428,12 @@ import Quartz
         }
         previewTitle.isHidden = false
         if preview == nil {
-            let bounds = NSRect(x: 10, y: Self.headerHeight + 34, width: frame.width - 20, height: height)
+            let bounds = NSRect(x: 10, y: Self.headerHeight + 34, width: panelWidth - 20, height: height)
             guard let view = QLPreviewView(frame: bounds, style: .normal) else { return }
             view.autostarts = false
             view.shouldCloseWithWindow = false
             preview = view
-            panelContent.addSubview(view)
+            panelSurface.addSubview(view)
         }
         preview?.previewItem = url as NSURL
     }
@@ -416,18 +464,18 @@ import Quartz
 
     func triggerPreviewContextMenu(at point: NSPoint? = nil) -> Bool {
         guard previewing, let previewContextMenuHandler else { return false }
-        let target = point ?? NSPoint(x: panelContent.bounds.midX, y: panelContent.bounds.midY)
-        previewContextMenuHandler(target, panelContent)
+        let target = point ?? NSPoint(x: panelSurface.bounds.midX, y: panelSurface.bounds.midY)
+        previewContextMenuHandler(target, panelSurface)
         return true
     }
 
     override func sendEvent(_ event: NSEvent) {
         if previewing,
            event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) {
-            let point = panelContent.convert(event.locationInWindow, from: nil)
+            let point = panelSurface.convert(event.locationInWindow, from: nil)
             if preview?.frame.contains(point) == true || previewTitle.frame.contains(point) == true,
                let previewContextMenuHandler {
-                previewContextMenuHandler(point, panelContent)
+                previewContextMenuHandler(point, panelSurface)
                 return
             }
         }
@@ -441,8 +489,157 @@ import Quartz
     }
 }
 
-private final class QuickFlippedView: NSView {
+final class QuickFlippedView: NSView {
     override var isFlipped: Bool { true }
+}
+
+private final class QuickPassthroughView: NSView {
+    override var isFlipped: Bool { true }
+    var activeRect: (() -> NSRect)?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if let rect = activeRect?(), !rect.contains(point) { return nil }
+        return super.hitTest(point)
+    }
+}
+
+/// Draws a soft floating-panel drop shadow strictly *outside* the rounded panel silhouette
+/// using an even-odd hole mask so translucent glass behind the panel is never darkened.
+private final class QuickShadowView: NSView {
+    override var isFlipped: Bool { true }
+    private let cornerRadius: CGFloat
+    private let caster = CAShapeLayer()
+    private let cutoutMask = CAShapeLayer()
+
+    init(cornerRadius: CGFloat) {
+        self.cornerRadius = cornerRadius
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = false
+        layer?.addSublayer(caster)
+        cutoutMask.fillRule = .evenOdd
+        layer?.mask = cutoutMask
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func update(panelRect: NSRect, isDark: Bool) {
+        guard let root = layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let panelPath = CGPath(roundedRect: panelRect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+        caster.frame = root.bounds
+        caster.path = panelPath
+        caster.fillColor = NSColor.black.cgColor
+        caster.shadowPath = panelPath
+        caster.shadowColor = NSColor.black.cgColor
+        caster.shadowOpacity = isDark ? 0.48 : 0.24
+        caster.shadowRadius = 16
+        caster.shadowOffset = CGSize(width: 0, height: 10)
+
+        let outer = CGMutablePath()
+        outer.addRect(root.bounds.insetBy(dx: -80, dy: -80))
+        outer.addPath(panelPath)
+        cutoutMask.frame = root.bounds
+        cutoutMask.path = outer
+        CATransaction.commit()
+    }
+}
+
+/// Light tint wash clipped inside the exact rounded panel shape.
+private final class QuickRoundedTintView: NSView {
+    override var isFlipped: Bool { true }
+    private let cornerRadius: CGFloat
+    private let fillLayer = CAShapeLayer()
+    private var isDark = false
+
+    init(cornerRadius: CGFloat) {
+        self.cornerRadius = cornerRadius
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.addSublayer(fillLayer)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        refresh()
+    }
+
+    func update(isDark: Bool) {
+        self.isDark = isDark
+        refresh()
+    }
+
+    private func refresh() {
+        let opaque = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fillLayer.frame = bounds
+        fillLayer.path = CGPath(roundedRect: bounds, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+        if opaque {
+            fillLayer.fillColor = NSColor.clear.cgColor
+        } else {
+            fillLayer.fillColor = isDark
+                ? NSColor(srgbRed: 0.09, green: 0.09, blue: 0.11, alpha: 0.22).cgColor
+                : NSColor(srgbRed: 0.99, green: 0.99, blue: 1.0, alpha: 0.26).cgColor
+        }
+        CATransaction.commit()
+    }
+}
+
+/// Crisp 0.75 pt inner hairline rim drawn strictly inside the rounded panel edge.
+private final class QuickInnerRimView: NSView {
+    override var isFlipped: Bool { true }
+    private let cornerRadius: CGFloat
+    private let rimLayer = CAShapeLayer()
+    private var isDark = false
+
+    init(cornerRadius: CGFloat) {
+        self.cornerRadius = cornerRadius
+        super.init(frame: .zero)
+        wantsLayer = true
+        rimLayer.fillColor = nil
+        rimLayer.lineWidth = 0.75
+        layer?.addSublayer(rimLayer)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        refresh()
+    }
+
+    func update(isDark: Bool) {
+        self.isDark = isDark
+        refresh()
+    }
+
+    private func refresh() {
+        let inset: CGFloat = 0.4
+        let rect = bounds.insetBy(dx: inset, dy: inset)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        rimLayer.frame = bounds
+        rimLayer.path = CGPath(
+            roundedRect: rect,
+            cornerWidth: max(1, cornerRadius - inset),
+            cornerHeight: max(1, cornerRadius - inset),
+            transform: nil
+        )
+        rimLayer.strokeColor = isDark
+            ? NSColor(white: 1.0, alpha: 0.16).cgColor
+            : NSColor(white: 0.0, alpha: 0.12).cgColor
+        CATransaction.commit()
+    }
 }
 
 private final class DynamicLayerView: NSView {
