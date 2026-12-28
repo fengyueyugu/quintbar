@@ -45,12 +45,44 @@ enum QuickCommand: String, CaseIterable, Codable, Sendable {
         case .hide: ("隐藏应用", "eye.slash")
         case .quit: ("退出应用", "xmark.app")
         case .forceQuit: ("强制退出应用", "exclamationmark.octagon")
-        case .quitAll: ("退出全部应用", "xmark.rectangle.stack")
+        case .quitAll: ("退出全部应用", "rectangle.stack.badge.minus")
         case .volumeUp: ("调高音量", "speaker.wave.3.fill")
         case .volumeDown: ("调低音量", "speaker.wave.1.fill")
         case .mute: ("切换静音", "speaker.slash.fill")
         case .eject: ("推出磁盘", "eject")
         case .ejectAll: ("推出全部磁盘", "eject.fill")
+        }
+    }
+
+    /// Natural Chinese synonyms only, so customizing/renaming English keywords stays exact.
+    var searchAliases: [String] {
+        switch self {
+        case .screenSaver: ["屏保", "屏幕保护", "保护程序"]
+        case .trash: ["废纸篓", "回收站", "垃圾桶", "打开废纸篓"]
+        case .emptyTrash: ["清空废纸篓", "清理废纸篓", "清空回收站", "倒垃圾"]
+        case .logout: ["注销", "退出登录", "登出"]
+        case .sleep: ["睡眠", "休眠", "待机"]
+        case .sleepDisplays: ["熄屏", "关屏", "关闭显示器", "黑屏", "显示器休眠"]
+        case .lock: ["锁屏", "锁定屏幕", "锁定"]
+        case .restart: ["重启", "重新启动"]
+        case .shutdown: ["关机", "关闭电脑"]
+        case .hide: ["隐藏", "隐藏应用"]
+        case .quit: ["退出", "退出应用", "关闭应用"]
+        case .forceQuit: ["强退", "强制退出", "强制关闭"]
+        case .quitAll: ["退出全部", "全部退出", "退出所有", "关闭全部", "关闭所有", "一键退出"]
+        case .volumeUp: ["调高音量", "增大音量", "音量加", "声音大"]
+        case .volumeDown: ["调低音量", "减小音量", "音量减", "声音小"]
+        case .mute: ["静音", "切换静音", "关闭声音", "取消静音"]
+        case .eject: ["推出", "推出磁盘", "卸载磁盘", "弹出"]
+        case .ejectAll: ["推出全部", "全部推出", "推出所有磁盘", "弹出全部"]
+        }
+    }
+
+    var bulkSibling: QuickCommand? {
+        switch self {
+        case .quit: .quitAll
+        case .eject: .ejectAll
+        default: nil
         }
     }
 
@@ -90,10 +122,16 @@ enum QuickEjectScope: String, CaseIterable, Codable, Sendable {
 struct QuickPreferences: Codable, Equatable, Sendable {
     static let defaultExclusions = ["Macintosh HD", "MobileBackups", "com.apple.TimeMachine*", "[0-9]*-[0-9]*-[0-9]*-*.backup"]
     static let defaultFilePrefix = "\\"
+    static var defaultHomeFolder: String {
+        let path = FileManager.default.homeDirectoryForCurrentUser.path
+        return QuickFileIndex.physicalPath(path) ?? path
+    }
+    static var defaultFolders: [String] { [defaultHomeFolder] }
+
     var filePrefix = Self.defaultFilePrefix
     var projectMode: QuickProjectMode = .direct
     var projectPrefix = "~"
-    var folders: [String] = []
+    var folders: [String] = QuickPreferences.defaultFolders
     var disabled: Set<QuickCommand> = []
     var keywords: [String: String] = [:]
     var confirmations: [String: Bool] = [:]
@@ -138,9 +176,12 @@ struct QuickQuery: Equatable, Sendable {
     enum Scope { case general, files, projects, shared }
     let scope: Scope
     let term: String
+    let hasTrailingSpace: Bool
 
     init(_ text: String, preferences: QuickPreferences) {
-        var input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedLeading = text.drop { $0.isWhitespace || $0.isNewline }
+        let trailingSpace = trimmedLeading.last.map { $0.isWhitespace || $0.isNewline } ?? false
+        var input = String(trimmedLeading)
         let file = preferences.filePrefix
         if file == QuickPreferences.defaultFilePrefix, input.first == "＼" {
             input = file + input.dropFirst()
@@ -162,10 +203,23 @@ struct QuickQuery: Equatable, Sendable {
             scope = .general
             length = 0
         }
-        term = String(input.dropFirst(length)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let remainder = input.dropFirst(length)
+        term = remainder.trimmingCharacters(in: .whitespacesAndNewlines)
+        hasTrailingSpace = !term.isEmpty && trailingSpace
     }
 
     var searchesFiles: Bool { scope == .files || scope == .shared }
     var fileQuery: QuickFileQuery? { searchesFiles ? QuickFileQuery(term) : nil }
     var empty: Bool { scope == .general && term.isEmpty }
+    var hasFileTypeHint: Bool {
+        guard scope == .general, !term.isEmpty else { return false }
+        let parsed = QuickFileQuery(term)
+        if parsed.typeName != nil { return true }
+        let tokens = term.split(whereSeparator: \.isWhitespace)
+        return tokens.contains { token in
+            guard let dot = token.lastIndex(of: "."), dot != token.startIndex else { return false }
+            let ext = token[token.index(after: dot)...]
+            return !ext.isEmpty && ext.count <= 8 && ext.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        }
+    }
 }

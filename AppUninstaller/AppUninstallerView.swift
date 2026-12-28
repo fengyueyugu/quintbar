@@ -22,9 +22,10 @@ struct AppUninstallerView: View {
             mainSplitArea
         }
         .onAppear {
-            if controller.apps.isEmpty && !controller.isScanningApps {
-                controller.startScan()
-            }
+            controller.startScanIfStale()
+        }
+        .onDisappear {
+            controller.cancelScan()
         }
         .alert("确认移入废纸篓？", isPresented: $showingRecycleConfirm) {
             Button("取消", role: .cancel) {}
@@ -45,14 +46,14 @@ struct AppUninstallerView: View {
                 let svcNote: String = {
                     var note = ""
                     if userSvcCount > 0 {
-                        note += "\n\n卸载前将自动停用 \(userSvcCount) 项用户态后台服务（SMAppService / LaunchAgent），避免卸载后系统反复弹出「找不到该文件」。"
+                        note += "\n\n卸载前将停用 \(userSvcCount) 项后台服务，避免系统提示找不到文件。"
                     }
                     if adminSvcCount > 0 {
-                        note += "\n检测到 \(adminSvcCount) 项系统级守护进程或系统扩展（需管理员权限），移入废纸篓后请在「登录项与扩展」中关闭或使用终端命令清理。"
+                        note += "\n检测到 \(adminSvcCount) 项系统级后台服务，移入废纸篓后请在「登录项与扩展」中关闭。"
                     }
                     return note
                 }()
-                Text("将把「\(app.name)」（\(app.url.path)）移入系统废纸篓。\(extra)\(svcNote)\n\n移入后仍可在废纸篓中右键「放回原处」恢复；清空废纸篓后磁盘空间才会实际释放（受 APFS 快照影响）。")
+                Text("将把「\(app.name)」（\(app.url.path)）移入废纸篓。\(extra)\(svcNote)\n\n清空废纸篓后才会释放磁盘空间。")
             }
         }
         .alert(
@@ -72,7 +73,7 @@ struct AppUninstallerView: View {
             }
         } message: {
             let name = controller.pendingRunningAppToQuit?.name ?? "目标应用"
-            Text("「\(name)」当前正在运行。QuintBar 不会强制杀死进程以免丢失未保存文档；点击继续将请求该应用正常退出，若退出成功再将其移入废纸篓。")
+            Text("「\(name)」正在运行。请先正常退出，再移入废纸篓。")
         }
     }
 
@@ -88,7 +89,7 @@ struct AppUninstallerView: View {
                     .foregroundStyle(attention)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("「\(receipt.appName)」包含 \(receipt.remainingAdminServices.count) 项系统级后台服务/扩展，QuintBar 不会静默提权")
+                    Text("「\(receipt.appName)」还有 \(receipt.remainingAdminServices.count) 项系统级服务需手动清理")
                         .font(.system(size: 12, weight: .semibold))
                     Text(labels)
                         .font(.system(size: 10.5, design: .monospaced))
@@ -100,7 +101,7 @@ struct AppUninstallerView: View {
                 Spacer(minLength: 6)
 
                 if let commands = receipt.remainingAdminCleanupCommands {
-                    Button("复制 sudo 命令") {
+                    Button("复制清理命令") {
                         controller.copyAdminCleanupCommands(commands)
                     }
                     .controlSize(.small)
@@ -134,8 +135,8 @@ struct AppUninstallerView: View {
         SettingsHero(
             symbol: "trash.square",
             tint: accent,
-            title: "应用卸载与残留管理",
-            caption: "扫描本机应用磁盘占用与最近使用时间，核对精确 Bundle ID 关联数据后移入系统废纸篓（支持「放回原处」，绝不物理抹除或静默提权）。"
+            title: "应用卸载",
+            caption: "查看应用占用与最近使用时间，按需勾选关联数据并移入废纸篓。"
         ) {
             if controller.isScanningApps {
                 Button("取消扫描") {
@@ -224,7 +225,7 @@ struct AppUninstallerView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(accent)
-                    TextField("搜索应用名称、Bundle ID 或路径…", text: $controller.query)
+                    TextField("搜索应用名称或路径…", text: $controller.query)
                         .textFieldStyle(.plain)
                         .font(.system(size: 13))
                         .quintbarFocusEffectDisabled()
@@ -270,28 +271,9 @@ struct AppUninstallerView: View {
     }
 
     private func sortPill(_ order: AppSortOrder, shortTitle: String) -> some View {
-        let selected = controller.sortOrder == order
-        return Button {
+        WorkbenchPillButton(title: shortTitle, selected: controller.sortOrder == order, tint: accent) {
             controller.sortOrder = order
-        } label: {
-            Text(shortTitle)
-                .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(selected ? accent : .primary.opacity(0.78))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(
-                    Capsule()
-                        .fill(selected ? accent.opacity(scheme == .dark ? 0.18 : 0.11) : Color.primary.opacity(0.04))
-                )
-                .overlay {
-                    if selected {
-                        Capsule().strokeBorder(accent.opacity(0.32), lineWidth: 1)
-                    }
-                }
         }
-        .buttonStyle(WorkbenchPress())
     }
 
     // MARK: - Equal-Height Single-Viewport Split Workspace
@@ -305,19 +287,30 @@ struct AppUninstallerView: View {
                     controller.isScanningApps ? "正在扫描本机应用程序…" : "没有匹配的可显示应用",
                     systemImage: "app.dashed",
                     description: controller.hideProtectedApps
-                        ? "已自动隐藏系统内置与受保护应用；可清空搜索词或关闭「隐藏受保护项」查看全部。"
-                        : "点击顶部「重新扫描」刷新应用目录。"
+                        ? "已隐藏系统与受保护应用；清空搜索词或关闭筛选可查看全部。"
+                        : "点击「重新扫描」刷新列表。"
                 )
-                .frame(height: 360)
+                .frame(minHeight: 280)
             }
         } else {
             let maxBytes = max(Int64(1), list.compactMap(\.allocatedBytes).max() ?? 1)
-            HStack(alignment: .top, spacing: 12) {
-                appListCard(list, maxBytes: maxBytes)
-                    .frame(minWidth: 330, maxWidth: 374)
-                detailAndResidualsCard
-                    .frame(maxWidth: .infinity)
+            GeometryReader { geo in
+                if geo.size.width >= 620 {
+                    let listWidth = min(310, max(268, geo.size.width * 0.37))
+                    HStack(alignment: .top, spacing: 12) {
+                        appListCard(list, maxBytes: maxBytes)
+                            .frame(width: listWidth)
+                        detailAndResidualsCard
+                            .frame(maxWidth: .infinity)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        appListCard(list, maxBytes: maxBytes)
+                        detailAndResidualsCard
+                    }
+                }
             }
+            .frame(height: 350)
         }
     }
 

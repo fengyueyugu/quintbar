@@ -556,10 +556,15 @@ struct ShortcutInspectorView: View {
                     Button(action: openFrontAppShortcuts) {
                         Label("当前应用速查", systemImage: "command.square")
                     }
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
             }
-            HStack(spacing:12) {
+            HStack(spacing:10) {
+                Text("查询冲突")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
                 ShortcutRecorder(chord:Binding(get:{ query.chord },set:{ query.select($0) }),
                                  onRecordingChange:{ query.recordingChanged($0) }).frame(minWidth:125,maxWidth:205)
                     .fixedSize(horizontal:false,vertical:true)
@@ -568,10 +573,15 @@ struct ShortcutInspectorView: View {
                         .textFieldStyle(.roundedBorder)
                         .frame(maxWidth:.infinity)
                     Button { model.refresh() } label: { Image(systemName:"arrow.clockwise") }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                         .help("重新读取本机快捷键").accessibilityLabel("刷新快捷键")
                         .disabled(!model.progress.isEmpty)
                     Button("清空") { query.select(nil) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                 }
+                Spacer(minLength: 0)
             }
             Divider()
             if let chord = query.lookup {

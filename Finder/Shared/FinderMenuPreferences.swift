@@ -36,7 +36,7 @@ enum FinderMenuLayout: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var caption: String {
         switch self {
-        case .merged: return "所有操作收纳在带彩色图标的「QuintBar」一级菜单下"
+        case .merged: return "所有操作收纳在「QuintBar」菜单下"
         case .tiled: return "勾选的操作直接平铺显示在 Finder 一级右键菜单中"
         }
     }

@@ -1,7 +1,6 @@
 # 003 设备互联（通用控制有线增强伴侣）设计与验证记录
 
 > 更新日期：2026-12-25（重构基线 `v0.2.58`）<br>
-> 背景需求参考：[双机跨屏原始调研稿](../advices/dual-mac-cross-screen-requirements.md)<br>
 > 实现目录：`CrossScreen/`<br>
 > 自动化验证：`bash CrossScreen/Tests/run.sh` · `bash CrossScreen/Tests/UI/run.sh`
 

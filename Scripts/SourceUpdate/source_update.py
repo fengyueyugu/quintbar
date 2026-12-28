@@ -156,9 +156,18 @@ def installed():
 def environment():
     # Applications launched from Finder usually do not have Homebrew or rustup in PATH.
     env = {k: v for k, v in os.environ.items() if k in {
-        "HOME", "TMPDIR", "USER", "LOGNAME", "SHELL", "LANG", "LC_CTYPE", "DEVELOPER_DIR"
+        "HOME", "TMPDIR", "USER", "LOGNAME", "SHELL", "LANG", "LC_CTYPE", "DEVELOPER_DIR", "CARGO_HOME"
     }}
-    env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:" + str(HOME / ".cargo/bin")
+    cargo_bin = os.environ.get("CARGO_HOME", str(HOME / ".cargo")) + "/bin"
+    extra = [
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        cargo_bin,
+        str(HOME / ".local/bin"),
+        str(HOME / ".local/share/mise/shims"),
+        str(HOME / ".asdf/shims"),
+    ]
+    env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:" + ":".join(extra)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     return env
 
@@ -218,10 +227,14 @@ def prepare(version, work):
         identities = subprocess.run(["/usr/bin/security", "find-identity", "-v", "-p", "codesigning"],
                                     capture_output=True, text=True, env=env, timeout=15, check=False).stdout
         if '"QuintBar Signing"' not in identities:
-            subprocess.run([sys.executable, "-I", "-B", str(local_sign_script), "setup"],
-                           cwd=source, env=env, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45, check=False)
-    stage("正在本机编译（1/4 编译手势核心）…")
+            setup = subprocess.run([sys.executable, "-I", "-B", str(local_sign_script), "setup"],
+                                   cwd=source, env=env, stdin=subprocess.DEVNULL,
+                                   capture_output=True, text=True, timeout=45, check=False)
+            if setup.returncode != 0:
+                detail = (setup.stderr or setup.stdout).strip().splitlines()
+                hint = detail[-1][:120] if detail else "请检查钥匙串或命令行工具"
+                raise RuntimeError(f"本机签名初始化失败：{hint}")
+    stage("正在本机编译（1/4 准备环境与手势核心）…")
     log_path = work / "build.log"
     with log_path.open("wb") as log:
         proc = subprocess.Popen(["/bin/bash", "build.sh"], cwd=source, stdout=subprocess.PIPE,
@@ -231,10 +244,10 @@ def prepare(version, work):
             log.write(raw)
             log.flush()
             text = raw.decode("utf-8", errors="replace")
-            if "QuintBarTouch" in text:
+            if "QuintBarTouch" in text or "构建手势核心" in text:
                 stage("正在本机编译（2/4 构建扩展与风扇组件）…")
-            elif "QuintBarFan" in text:
-                stage("正在本机编译（3/4 编译 Swift 主程序，约需 1 分钟）…")
+            elif "QuintBarFan" in text or "编译 Swift 主程序" in text:
+                stage("正在本机编译（3/4 编译主程序，约需 1 分钟）…")
             elif "已构建" in text:
                 stage("正在本机编译（4/4 打包校验完成）…")
         rc = proc.wait(timeout=1800)

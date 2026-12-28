@@ -23,15 +23,15 @@ enum Brand {
             defer { c.restoreGState() }
             c.scaleBy(x: size / 20, y: size / 20)
             c.setStrokeColor(NSColor.black.cgColor)
-            c.setLineWidth(2.6)
+            c.setLineWidth(2.35)
             c.setLineCap(.round)
             c.setLineJoin(.round)
-            c.addArc(center: CGPoint(x: 9.5, y: 9.5), radius: 6.4,
-                     startAngle: 0.44 * .pi, endAngle: 0.10 * .pi, clockwise: false)
+            c.addArc(center: CGPoint(x: 9.4, y: 9.4), radius: 6.0,
+                     startAngle: 0.39 * .pi, endAngle: 0.11 * .pi, clockwise: false)
             c.strokePath()
-            c.setLineWidth(2.8)
-            c.move(to: CGPoint(x: 12.4, y: 12.4))
-            c.addLine(to: CGPoint(x: 16.8, y: 16.8))
+            c.setLineWidth(2.55)
+            c.move(to: CGPoint(x: 12.1, y: 12.1))
+            c.addLine(to: CGPoint(x: 16.3, y: 16.3))
             c.strokePath()
             return true
         }

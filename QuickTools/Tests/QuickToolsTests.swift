@@ -33,6 +33,7 @@ import AppKit
         try fm.createDirectory(at: files, withIntermediateDirectories: true)
         try Data("QuintBar\n快速预览测试。".utf8).write(to: document)
         try searches()
+        try pinyinAndSmartRanking()
         try commands()
         try prefixUpgrade()
         try fileTerms()
@@ -127,10 +128,85 @@ import AppKit
         print("PASS 应用、项目、前缀、排序、默认动作与右键菜单")
     }
 
+    static func pinyinAndSmartRanking() throws {
+        var prefs = QuickPreferences()
+        check(prefs.folders == QuickPreferences.defaultFolders, "默认文件搜索范围为整个用户目录")
+        let wechat = QuickApplication(name: "微信", url: URL(fileURLWithPath: "/Applications/WeChat.app"))
+        let monitor = QuickApplication(name: "活动监视器", url: URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app"))
+        let calculator = QuickApplication(name: "计算器", url: URL(fileURLWithPath: "/System/Applications/Calculator.app"))
+        let green = QuickApplication(name: "绿色方案", url: URL(fileURLWithPath: "/Applications/Green.app"))
+        let apps = [wechat, monitor, calculator, green]
+        func lookup(_ term: String, frecency: [String: QuickFrecencyEntry] = [:]) -> [QuickResult] {
+            QuickSearch.results(QuickQuery(term, preferences: prefs), preferences: prefs,
+                                applications: apps, frecency: frecency)
+        }
+        // 全拼、简拼、混拼、ü/v 容错
+        for term in ["weixin", "wx", "weix"] {
+            check(lookup(term).first?.title == "微信", "微信拼音检索 \(term)")
+        }
+        for term in ["huodong", "jianshi", "hdjsq", "huodjs"] {
+            check(lookup(term).first?.title == "活动监视器", "活动监视器拼音/混拼 \(term)")
+        }
+        for term in ["jisuanqi", "jsq", "jisq"] {
+            check(lookup(term).first?.title == "计算器", "计算器拼音 \(term)")
+        }
+        for term in ["lvse", "luse", "lsfa", "lvsefangan"] {
+            check(lookup(term).first?.title == "绿色方案", "ü/v 拼音容错 \(term)")
+        }
+        // 多音字修正（CFStringTransform 默认将 重/调/乐/行 误判）
+        for term in ["chongqi", "chongxinqidong", "cxqd", "cq", "重启"] {
+            check(lookup(term).contains { $0.operation == .system(.restart) }, "重启多音字/别名 \(term)")
+        }
+        for term in ["tiaogao", "tgyl", "音量加"] {
+            check(lookup(term).contains { $0.operation == .system(.volumeUp) }, "调高音量多音字/别名 \(term)")
+        }
+        for term in ["tuichuquanbu", "tcqb", "全部退出", "一键退出"] {
+            check(lookup(term).contains { $0.operation == .system(.quitAll) }, "退出全部拼音/别名 \(term)")
+        }
+        for term in ["jiantieban", "jtb", "jiantb"] {
+            check(lookup(term).contains { $0.operation == .builtinTool(.clipboardHistory, []) }, "剪贴板拼音/混拼 \(term)")
+        }
+        for term in ["tpfy", "tupianfanyi", "截图翻译"] {
+            check(lookup(term).contains { $0.operation == .builtinTool(.imageTranslation, []) }, "图片翻译拼音/别名 \(term)")
+        }
+        for term in ["yyxz", "yingyongxiezai"] {
+            check(lookup(term).contains { $0.operation == .builtinTool(.appUninstaller, []) }, "应用卸载拼音 \(term)")
+        }
+        // 拒绝无意义的音节中部子串误命中
+        check(QuickPinyin.match("预算复盘", query: "ua", allowAcronym: false, allowFuzzy: false) == nil,
+              "不应误命中音节中部子串 ua")
+        // 高亮范围合法性
+        let jtbMatch = QuickPinyin.match("剪贴板历史", query: "jtb")
+        check(jtbMatch != nil && !jtbMatch!.ranges.isEmpty, "简拼返回高亮范围")
+        check(String("剪贴板历史"[jtbMatch!.ranges[0]]) == "剪贴板", "简拼高亮精准覆盖剪贴板")
+        let wxMatch = QuickPinyin.match("微信", query: "weixin")
+        check(wxMatch != nil && !wxMatch!.ranges.isEmpty && String("微信"[wxMatch!.ranges[0]]) == "微信", "全拼高亮")
+        // 轻度频次加权（不影响精确匹配）
+        let boost = ["app:" + calculator.url.path: QuickFrecencyEntry(count: 15, lastUsed: Date())]
+        check(lookup("j", frecency: boost).first?.title == "计算器", "常用应用在前缀竞争中靠前")
+        // 系统指令前缀提示与 quit -> quitall 第一位
+        prefs.disabled.removeAll()
+        let withQuickTime = apps + [QuickApplication(name: "QuickTime Player", url: URL(fileURLWithPath: "/System/Applications/QuickTime Player.app"))]
+        for prefix in ["qu", "qui", "quit"] {
+            let hits = QuickSearch.results(QuickQuery(prefix, preferences: prefs), preferences: prefs, applications: withQuickTime)
+            check(hits.first?.operation == .system(.quitAll), "\(prefix) 默认第一位应为 quitall")
+            check(hits.dropFirst().first?.operation == .complete("quit "), "\(prefix) 第二位应为 quit")
+        }
+        check(QuickSearch.results(QuickQuery("re", preferences: prefs), preferences: prefs, applications: apps).first?.operation == .system(.restart), "re 提示 restart")
+        check(QuickSearch.results(QuickQuery("sh", preferences: prefs), preferences: prefs, applications: apps).first?.operation == .system(.shutdown), "sh 提示 shutdown")
+        check(QuickSearch.results(QuickQuery("ej", preferences: prefs), preferences: prefs, applications: apps).first?.operation == .system(.ejectAll), "ej 优先提示 ejectall")
+        // 即使给 quit 刷高频次，quitall 仍排在 quit 之前
+        let quitBoost = ["complete:quit": QuickFrecencyEntry(count: 50, lastUsed: Date())]
+        check(lookup("quit", frecency: quitBoost).first?.operation == .system(.quitAll), "频次不覆盖 quit -> quitall")
+        print("PASS 拼音全拼/简拼/混拼、多音字、ü/v、高亮范围、频次加权与指令前缀提示")
+    }
+
     static func commands() throws {
         var prefs = QuickPreferences()
         let app = QuickRunningApp(pid: 999_998, bundleID: "fixture", launched: nil, name: "Example",
                                   url: URL(fileURLWithPath: "/Applications/Example.app"), hidden: false)
+        let wx = QuickRunningApp(pid: 999_996, bundleID: "com.tencent.xinWeChat", launched: nil, name: "微信",
+                                 url: URL(fileURLWithPath: "/Applications/WeChat.app"), hidden: false)
         let finder = QuickRunningApp(pid: 999_997, bundleID: "com.apple.finder", launched: nil, name: "Finder",
                                      url: URL(fileURLWithPath: "/Finder.app"), hidden: false)
         func disk(_ name: String, local: Bool = true, internalDisk: Bool = false) -> QuickVolume {
@@ -139,14 +215,23 @@ import AppKit
         }
         let allowed = disk("USB")
         func lookup(_ keyword: String) -> [QuickResult] {
-            QuickSearch.results(QuickQuery(keyword, preferences: prefs), preferences: prefs, running: [finder, app],
+            QuickSearch.results(QuickQuery(keyword, preferences: prefs), preferences: prefs, running: [finder, app, wx],
                                 volumes: [allowed, disk("Macintosh HD"), disk("2025-01-02-a.backup")])
         }
         let expected = "screensaver trash emptytrash logout sleep sleepdisplays lock restart shutdown hide quit forcequit quitall volup voldown mute eject ejectall"
         check(QuickCommand.allCases.map(\.rawValue) == expected.components(separatedBy: " "), "18 条系统指令清单")
         for command in QuickCommand.allCases {
             let word = prefs.keyword(command)
-            check(lookup(word).first?.operation.command == command, word + " 按关键词匹配")
+            let first = lookup(word).first?.operation
+            if command == .quit {
+                check(first == .system(.quitAll), "quit 默认首位应为 quitall")
+            } else if command == .eject {
+                check(first == .system(.ejectAll), "eject 默认首位应为 ejectall")
+            } else if command.requiresTarget {
+                check(first == .complete(word + " "), word + " 无空格时提示指令本身")
+            } else {
+                check(first?.command == command, word + " 按关键词匹配")
+            }
             prefs.disabled.insert(command)
             check(!lookup(word).contains { $0.operation.command == command }, word + " 禁用")
             prefs.disabled.remove(command)
@@ -156,10 +241,21 @@ import AppKit
                 check(compiled == true, "编译固定脚本 \(word) \(String(describing: error))")
             }
         }
-        check(lookup("quit").map(\.operation) == [.running(.quit, [app])], "普通退出不含 Finder")
+        let quitResults = lookup("quit")
+        check(quitResults.first?.operation == .system(.quitAll), "quit 第一项为 quitall")
+        check(quitResults.contains { $0.operation == .running(.quit, [app]) }, "quit 列表下方包含运行中应用")
+        check(!quitResults.contains { $0.operation == .running(.quit, [finder]) }, "quit 不含 Finder")
+        check(lookup("quit ").map(\.operation) == [.running(.quit, [app]), .running(.quit, [wx])], "quit 加空格直接进入应用筛选")
+        check(lookup("quit weixin").map(\.operation) == [.running(.quit, [wx])], "quit 支持拼音筛选运行中应用")
+        check(lookup("quit wx").map(\.operation) == [.running(.quit, [wx])], "quit 支持简拼筛选运行中应用")
+        prefs.disabled.insert(.quitAll)
+        check(lookup("quit").first?.operation == .complete("quit "), "停用 quitall 后 quit 回到首位")
+        prefs.disabled.remove(.quitAll)
         check(lookup("hide ex").map(\.operation) == [.running(.hide, [app])], "按名称筛选隐藏目标")
         check(lookup("forcequit finder").isEmpty, "不强退 Finder")
-        check(lookup("eject").map(\.operation) == [.eject(.eject, [allowed])], "磁盘排除项、模式通配符")
+        check(lookup("eject ").map(\.operation) == [.eject(.eject, [allowed])], "eject 加空格筛出可推出磁盘，排除内置与备份卷")
+        check(lookup("eject").first?.operation == .system(.ejectAll), "eject 无空格优先提示 ejectall")
+        check(lookup("eject").contains { $0.operation == .eject(.eject, [allowed]) }, "eject 下方同时展示可推出磁盘")
         check(!disk("SSD", internalDisk: true).matches(prefs), "排除内置盘")
         prefs.ejectScope = .network
         check(!allowed.matches(prefs) && disk("Share", local: false).matches(prefs), "网络卷范围")

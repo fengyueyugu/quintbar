@@ -43,6 +43,7 @@ struct PluginSettings: View {
 struct PluginManager: View {
     @ObservedObject var model: ToolModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @State private var search = ""
     @State private var removing: PluginListing?
     @State private var failure: String?
@@ -67,11 +68,11 @@ struct PluginManager: View {
             if installing {
                 ProgressView("正在校验并安装…").controlSize(.small)
             } else if let installed {
-                Label(installed, systemImage: "checkmark.circle.fill").font(.callout).foregroundStyle(.green)
+                Label(installed, systemImage: "checkmark.circle.fill").font(.callout).foregroundStyle(WorkbenchColors.success(for: scheme))
             }
             if let issue = failure ?? library.issue {
                 HStack {
-                    Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout).lineLimit(3)
+                    Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(WorkbenchColors.attention(for: scheme)).font(.callout).lineLimit(3)
                         .help(issue)
                     Spacer()
                     Button("重新检查") {
@@ -277,6 +278,7 @@ private struct PluginRequirementEditor: NSViewRepresentable {
 
 struct PluginGuide: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @AppStorage("plugins.packageOutput") private var folder = ""
     @State private var requirement: String
     @State private var workspace = "src-" + UUID().uuidString.lowercased().prefix(10)
@@ -299,7 +301,7 @@ struct PluginGuide: View {
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction).workbenchGlassButton()
             }
-            Text("描述你想要的功能，把提示词发给本机的 Codex 或 Antigravity。插件安装后，左侧会出现「用户自定义」分组。")
+            Text("描述你想要的功能，把提示词发给本机 AI 工具。插件安装后，左侧会出现「插件」分组。")
                 .font(.callout).workbenchSecondaryText().fixedSize(horizontal: false, vertical: true)
             HStack {
                 Text(preview ? "给 AI Agent 的完整提示词" : "我的需求").font(.headline)
@@ -349,9 +351,9 @@ struct PluginGuide: View {
             HStack(spacing: 12) {
                 if copied {
                     Label("已复制完整提示词，共 \(prompt.count) 字符。", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green).font(.callout)
+                        .foregroundStyle(WorkbenchColors.success(for: scheme)).font(.callout)
                 } else if copyError {
-                    Text("复制失败，请在预览中手动复制。").font(.callout).foregroundStyle(.orange)
+                    Text("复制失败，请在预览中手动复制。").font(.callout).foregroundStyle(WorkbenchColors.attention(for: scheme))
                 } else {
                     Text("仅在本机生成。请勿填写密码或密钥。")
                         .font(.callout).workbenchSecondaryText()

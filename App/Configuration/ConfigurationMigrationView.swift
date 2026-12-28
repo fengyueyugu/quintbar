@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct ConfigurationMigrationView: View {
     @ObservedObject var model: ToolModel
+    @Environment(\.colorScheme) private var scheme
     @State private var preview: MigrationPreview?
     @State private var statusMessage: String?
     @State private var isError = false
@@ -26,7 +27,7 @@ struct ConfigurationMigrationView: View {
             if let statusMessage {
                 Label(statusMessage, systemImage: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                     .font(.callout)
-                    .foregroundStyle(isError ? Color.orange : Color.green)
+                    .foregroundStyle(isError ? WorkbenchColors.attention(for: scheme) : WorkbenchColors.success(for: scheme))
             }
 
             if let currentPreview = preview {
@@ -59,10 +60,10 @@ struct ConfigurationMigrationView: View {
                         }
                     }
                     if !currentPreview.hotKeyConflicts.isEmpty {
-                        Text("检测到 \(currentPreview.hotKeyConflicts.count) 项热键占用冲突，应用前请核对。").font(.caption).foregroundStyle(.orange)
+                        Text("检测到 \(currentPreview.hotKeyConflicts.count) 项热键占用冲突，应用前请核对。").font(.caption).foregroundStyle(WorkbenchColors.attention(for: scheme))
                     }
                     ForEach(currentPreview.warnings, id: \.self) { warn in
-                        Text("注意：\(warn)").font(.caption).foregroundStyle(.orange)
+                        Text("注意：\(warn)").font(.caption).foregroundStyle(WorkbenchColors.attention(for: scheme))
                     }
                     ForEach(currentPreview.localReselectionNotes, id: \.self) { note in
                         Text("提示：\(note)").font(.caption).foregroundStyle(.secondary)

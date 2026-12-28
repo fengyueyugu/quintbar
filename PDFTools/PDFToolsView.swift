@@ -90,19 +90,9 @@ struct PDFToolsView: View {
         SettingsHero(
             symbol: "doc.richtext",
             tint: accent,
-            title: "PDF 压缩与页面工坊",
-            caption: "纯本机离线流式重编码嵌入大图、自动克隆回填目录书签并前置拦截数字签名风险；同步支持合并、按页提取与旋转，全部输出无冲突独立副本。"
+            title: "PDF 处理",
+            caption: "本地压缩、合并、提取与旋转，保留目录书签并导出副本。"
         ) {
-            HStack(spacing: 4) {
-                ForEach(PDFToolMode.allCases) { m in
-                    pillChoice(label: m.shortTitle, selected: controller.mode == m) {
-                        controller.mode = m
-                    }
-                }
-            }
-
-            Divider().frame(height: 18)
-
             Button("添加 PDF…") {
                 controller.openFilePicker()
             }
@@ -122,7 +112,7 @@ struct PDFToolsView: View {
                 .workbenchGlassButton(prominent: true)
                 .tint(.red)
             } else if controller.mode == .compress {
-                Button("开始批量输出压缩副本") {
+                Button("开始压缩") {
                     controller.startCompressionBatch()
                 }
                 .workbenchGlassButton(prominent: true)
@@ -138,7 +128,7 @@ struct PDFToolsView: View {
             }
 
             if !controller.completedOutputURLs.isEmpty {
-                Button("在 Finder 中显示成品") {
+                Button("显示成品") {
                     controller.revealOutputsInFinder()
                 }
                 .workbenchSecondaryButton()
@@ -179,16 +169,25 @@ struct PDFToolsView: View {
                 .frame(height: 4)
             }
         } else {
-            HStack(spacing: 9) {
+            HStack(spacing: 10) {
+                HStack(spacing: 4) {
+                    ForEach(PDFToolMode.allCases) { m in
+                        pillChoice(label: m.shortTitle, selected: controller.mode == m) {
+                            controller.mode = m
+                        }
+                    }
+                }
+                Divider().frame(height: 16)
                 Circle()
                     .fill(controller.items.isEmpty ? Color.secondary.opacity(0.6) : WorkbenchColors.success(for: scheme))
                     .frame(width: 7, height: 7)
                     .accessibilityHidden(true)
                 Text(controller.items.isEmpty
-                     ? "就绪 · 支持拖入单份或多份 PDF，也可从 Finder 右键与快捷工具（⇧⌘K）直达"
+                     ? "支持拖入 PDF、Finder 右键及快捷工具（⇧⌘K）"
                      : "队列共 \(controller.items.count) 份 PDF")
                     .font(.system(size: 12.5, weight: .medium))
                     .workbenchSecondaryText()
+                    .lineLimit(1)
                 Spacer()
                 if let summary = controller.statusSummary, !summary.isEmpty {
                     Text(summary)
@@ -207,15 +206,25 @@ struct PDFToolsView: View {
         if controller.items.isEmpty {
             emptyDropzoneCard
         } else {
-            HStack(alignment: .top, spacing: 14) {
-                queueListCard
-                    .frame(minWidth: 264, idealWidth: 286, maxWidth: 306)
-                if controller.mode == .compress {
-                    compressionInspectorCard
-                        .frame(maxWidth: .infinity)
-                } else {
-                    workshopPageGridCard
-                        .frame(maxWidth: .infinity)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 14) {
+                    queueListCard
+                        .frame(minWidth: 250, idealWidth: 276, maxWidth: 300)
+                    if controller.mode == .compress {
+                        compressionInspectorCard
+                            .frame(minWidth: 310, maxWidth: .infinity)
+                    } else {
+                        workshopPageGridCard
+                            .frame(minWidth: 310, maxWidth: .infinity)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    queueListCard
+                    if controller.mode == .compress {
+                        compressionInspectorCard
+                    } else {
+                        workshopPageGridCard
+                    }
                 }
             }
         }
@@ -236,13 +245,13 @@ struct PDFToolsView: View {
                 VStack(spacing: 4) {
                     Text(isDropTargeted ? "松开以加入 PDF 处理队列" : "拖入 PDF 文档开始离线压缩或页面编排")
                         .font(.system(size: 15, weight: .semibold))
-                    Text("自动预检数字签名、交互表单与加密锁；保留超链接与目录书签，原 PDF 字节 100% 不变。")
+                    Text("自动预检数字签名、交互表单与加密状态；保留超链接与目录书签，导出独立副本。")
                         .font(.system(size: 12.5))
                         .workbenchSecondaryText()
                         .multilineTextAlignment(.center)
                 }
                 HStack(spacing: 6) {
-                    ForEach(["高清 220DPI", "均衡 144DPI", "极限 96DPI", "合并 / 拆分 / 旋转"], id: \.self) { tag in
+                    ForEach(["保留书签与链接", "合并 / 拆分 / 旋转", "独立副本输出"], id: \.self) { tag in
                         Text(tag)
                             .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                             .workbenchTertiaryText()
@@ -644,8 +653,8 @@ struct PDFToolsView: View {
             if controller.anySignedDocumentInQueue {
                 SettingsDivider()
                 SettingsRow(
-                    title: "知晓压缩副本中的数字签名（/Sig）将失效",
-                    caption: "检测到队列内含电子签章文档；开启后仅输出未签名的新副本，原签名文件 100% 完好。",
+                    title: "允许为带签名文档生成未签名副本",
+                    caption: "新副本会移除电子签章，原文件保持完整。",
                     symbol: "signature"
                 ) {
                     Toggle("知晓副本数字签名失效", isOn: $controller.options.allowSignedDocumentCopy)
@@ -769,32 +778,14 @@ struct PDFToolsView: View {
     private var destinationCaption: String {
         switch controller.options.destination {
         case .sameDirectoryCopy:
-            return "在原 PDF 同目录生成自动避让的新文件（绝不覆盖原文件）"
+            return "在原文件同目录生成新副本，不覆盖原文件"
         case .customDirectory(let path):
             return "统一输出至：\((path as NSString).abbreviatingWithTildeInPath)"
         }
     }
 
     private func pillChoice(label: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 11.5, weight: selected ? .semibold : .medium, design: .rounded).monospacedDigit())
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(selected ? accent : .primary.opacity(0.78))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(
-                    Capsule()
-                        .fill(selected ? accent.opacity(scheme == .dark ? 0.18 : 0.11) : Color.primary.opacity(0.045))
-                )
-                .overlay {
-                    if selected {
-                        Capsule().strokeBorder(accent.opacity(0.34), lineWidth: 1)
-                    }
-                }
-        }
-        .buttonStyle(WorkbenchPress())
+        WorkbenchPillButton(title: label, selected: selected, tint: accent, action: action)
     }
 
     private func cornerBadge(_ title: String, alignment: Alignment) -> some View {

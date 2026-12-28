@@ -70,15 +70,15 @@ struct WorkbenchHome: View {
                 section("继续处理", symbol: "clock") {
                     if recording.isReviewing {
                         row("待剪辑的录屏", "保留在本次会话，尚未丢弃", "film") {
-                            Button("继续剪辑", action: screenshots.startShortRecording).buttonStyle(.borderedProminent)
+                            Button("继续剪辑", action: screenshots.startShortRecording).workbenchActionButton(primary: true)
                         }
                         SettingsDivider()
                     }
                     if let result = screenshots.recent {
                         row("上次截图", "\(result.image.width) × \(result.image.height) · \(result.isEdited ? "已编辑" : "成品")", "photo", image: showPreview ? preview : nil) {
-                            Button("翻译") { screenshots.translateResult(result) }.disabled(screenshots.busy)
-                            Button("取字并校对") { screenshots.recognizeResult(result) }.disabled(screenshots.busy)
-                            Button("查看", action: screenshots.showRecentResult).disabled(screenshots.busy)
+                            Button("翻译") { screenshots.translateResult(result) }.workbenchSecondaryButton().disabled(screenshots.busy)
+                            Button("取字并校对") { screenshots.recognizeResult(result) }.workbenchSecondaryButton().disabled(screenshots.busy)
+                            Button("查看", action: screenshots.showRecentResult).workbenchSecondaryButton().disabled(screenshots.busy)
                             Menu {
                                 Button { screenshots.translateResult(result) } label: {
                                     QuintBarMenuLabel("翻译图片…", surface: .statusBar, symbol: "character.bubble")
@@ -119,7 +119,7 @@ struct WorkbenchHome: View {
                     }
                     row("暂存架", model.shelfCount == 0 ? "从截图或 Finder 放入，拖到其他应用" : "\(model.shelfCount) 项材料 · 可多选拖出",
                         model.shelfCount == 0 ? "tray" : "tray.full") {
-                        Button("打开") { model.onOpenShelf?() }
+                        Button("打开") { model.onOpenShelf?() }.workbenchSecondaryButton()
                     }
                 }
             }
@@ -127,13 +127,13 @@ struct WorkbenchHome: View {
                 section("项目桌面", symbol: "macwindow.on.rectangle") {
                     if windows.undoBatch != nil {
                         row("已恢复工作区", "30 秒内可撤销未再移动的窗口", "arrow.uturn.backward") {
-                            Button("撤销移动") { Task { await windows.undoWorkspaceMove() } }.disabled(windows.isBusy)
+                            Button("撤销移动") { Task { await windows.undoWorkspaceMove() } }.workbenchSecondaryButton().disabled(windows.isBusy)
                         }
                         SettingsDivider()
                     }
                     if templates.isEmpty {
                         row("保存常用布局", "将日常使用的应用组合成工作区", "rectangle.split.3x1") {
-                            Button("配置窗口") { model.page = .windowGather }
+                            Button("配置窗口") { model.page = .windowGather }.workbenchSecondaryButton()
                         }
                     } else {
                         ForEach(Array(templates.prefix(2).enumerated()), id: \.element.id) { index, template in
@@ -144,6 +144,7 @@ struct WorkbenchHome: View {
                                     Image(systemName: pinned ? "pin.fill" : "pin")
                                 }.buttonStyle(.plain).help(pinned ? "取消固定" : "固定到首位")
                                 Button("预览恢复") { _ = model.dispatch(.restoreWorkspace(template.id), source: .menu) }
+                                    .workbenchSecondaryButton()
                                     .disabled(windows.isBusy)
                             }
                         }

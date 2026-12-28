@@ -150,9 +150,9 @@ struct KeyboardMacroEditor: View {
             HStack {
                 if controller.saving { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction).workbenchSecondaryButton()
                 Button("保存") { save() }
-                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction).workbenchActionButton(primary: true)
                     .disabled(steps.isEmpty || recording)
             }
         }

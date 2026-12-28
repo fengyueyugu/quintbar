@@ -4,12 +4,13 @@ import UniformTypeIdentifiers
 
 struct CrossScreenSettingsView: View {
     @ObservedObject var controller: CrossScreenLinkController
+    @Environment(\.colorScheme) private var scheme
     @State private var manualHostText = ""
     @State private var showManualHost = false
 
     private var snapshot: CrossScreenSnapshot { controller.snapshot }
     private var settings: CrossScreenSettings { controller.settings }
-    private let tint = FeatureTint.window
+    private var tint: Color { WorkbenchColors.accent(for: scheme) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -17,12 +18,12 @@ struct CrossScreenSettingsView: View {
             if let notice = snapshot.leaveDeskNotice, !notice.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     SettingsNotice(text: notice,
-                                   tone: snapshot.needsUniversalControlReview ? .orange : .green,
+                                   tone: snapshot.needsUniversalControlReview ? WorkbenchColors.attention(for: scheme) : WorkbenchColors.success(for: scheme),
                                    symbol: snapshot.needsUniversalControlReview ? "exclamationmark.shield.fill" : "checkmark.shield.fill")
                     if snapshot.needsUniversalControlReview {
                         HStack(spacing: 8) {
                             Button("打开显示器设置（核对通用控制）") { controller.openDisplaysSettings() }
-                                .buttonStyle(.borderedProminent).tint(.orange).controlSize(.small)
+                                .workbenchActionButton(primary: true).controlSize(.small)
                             Text("提示：无需关闭系统蓝牙，以免断开无线妙控板、键盘或耳机。")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
@@ -31,7 +32,7 @@ struct CrossScreenSettingsView: View {
                 }
             }
             if let error = snapshot.errorText, !error.isEmpty {
-                SettingsNotice(text: error, tone: .orange, symbol: "exclamationmark.triangle.fill")
+                SettingsNotice(text: error, tone: WorkbenchColors.attention(for: scheme), symbol: "exclamationmark.triangle.fill")
             }
             roleAndDisplaysCard
             universalControlCard
@@ -51,10 +52,10 @@ struct CrossScreenSettingsView: View {
         SettingsHero(
             symbol: "rectangle.connected.to.line.below",
             tint: tint,
-            title: "设备互联（通用控制增强）",
-            caption: "键鼠、原生触控板手势与 2~3 块屏幕排列完全使用 macOS 自带「通用控制」；QuintBar 仅负责 BLE 防断联保活、雷雳自动发现亮屏联动，以及主控端一键断开/恢复。"
+            title: "设备互联",
+            caption: "基于系统通用控制，提供防断联保活、雷雳亮屏联动与一键断开。"
         ) {
-            Toggle("启用设备互联增强", isOn: Binding(
+            Toggle("启用设备互联", isOn: Binding(
                 get: { snapshot.enabled },
                 set: { controller.setEnabled($0) }
             ))
@@ -63,12 +64,12 @@ struct CrossScreenSettingsView: View {
             if snapshot.enabled && snapshot.role == .host {
                 if snapshot.paused {
                     Button("恢复连接") { controller.resume() }
-                        .buttonStyle(.borderedProminent).tint(tint)
-                        .help("重新开启本机系统通用控制、恢复保活并经雷雳点亮对端屏幕。")
+                        .workbenchActionButton(primary: true)
+                        .help("恢复通用控制并唤醒对端屏幕")
                 } else {
-                    Button("一键断开（带走设备前）", role: .destructive) { controller.terminateInterconnect() }
-                        .buttonStyle(.borderedProminent)
-                        .help("临时关闭本机系统通用控制并暂停保活，方便带走 MacBook 演示；不改动系统蓝牙。")
+                    Button("断开连接", role: .destructive) { controller.terminateInterconnect() }
+                        .workbenchSecondaryButton()
+                        .help("临时关闭通用控制，不影响系统蓝牙")
                 }
             }
         } footer: {
@@ -85,9 +86,9 @@ struct CrossScreenSettingsView: View {
 
     private var statusColor: Color {
         switch snapshot.phase {
-        case .connected: .green
-        case .listening, .discovering, .connecting: .blue
-        case .paused: .orange
+        case .connected: WorkbenchColors.success(for: scheme)
+        case .listening, .discovering, .connecting: WorkbenchColors.action(for: scheme)
+        case .paused: WorkbenchColors.attention(for: scheme)
         case .failed: .red
         case .off: .secondary
         }
@@ -97,8 +98,8 @@ struct CrossScreenSettingsView: View {
 
     private var roleAndDisplaysCard: some View {
         SettingsCard(
-            title: "本机角色与多屏位置编排",
-            caption: "两台 Mac 都打开本功能：插着妙控板/键盘的选「主控端」，另一台选「被控端」。无需输入配对码，也不再使用钥匙串弹窗。"
+            title: "角色与屏幕排列",
+            caption: "连接键盘和触控板的 Mac 选「主控端」，另一台选「被控端」。"
         ) {
             SettingsRow(title: "本机角色", symbol: "person.2") {
                 Picker("本机角色", selection: Binding(
@@ -126,6 +127,7 @@ struct CrossScreenSettingsView: View {
                 symbol: "display.2"
             ) {
                 Button("打开系统显示器排列…") { controller.openDisplaysSettings() }
+                    .workbenchSecondaryButton()
                     .controlSize(.small)
             }
         }
@@ -135,8 +137,8 @@ struct CrossScreenSettingsView: View {
 
     private var universalControlCard: some View {
         SettingsCard(
-            title: "系统「通用控制」开关状态",
-            caption: "读取本机 ByHost 真实配置；如未开启，可一键打开全部三项开关并实时通知系统生效。"
+            title: "通用控制开关",
+            caption: "检测系统通用控制状态，可一键开启并生效。"
         ) {
             if let checks = snapshot.universalControl {
                 checkRow("允许指针和键盘在附近的 Mac 间移动", checks.mainSwitch)
@@ -151,7 +153,7 @@ struct CrossScreenSettingsView: View {
             HStack(spacing: 8) {
                 if snapshot.universalControl?.coreSwitchesEnabled != true && !snapshot.paused {
                     Button("一键开启本机通用控制") { _ = controller.enableSystemUniversalControl() }
-                        .buttonStyle(.borderedProminent).tint(tint)
+                        .workbenchActionButton(primary: true)
                 }
                 Button("通用控制高级设置…") { controller.openDisplaysSettings() }
                 Button("Handoff 设置…") { controller.openHandoffSettings() }
@@ -166,7 +168,7 @@ struct CrossScreenSettingsView: View {
             Label(check.text, systemImage: check == .enabled ? "checkmark.circle.fill" :
                     (check == .disabled ? "xmark.circle.fill" : "questionmark.circle"))
                 .font(.callout)
-                .foregroundStyle(check == .enabled ? .green : (check == .disabled ? .orange : .secondary))
+                .foregroundStyle(check == .enabled ? WorkbenchColors.success(for: scheme) : (check == .disabled ? WorkbenchColors.attention(for: scheme) : .secondary))
         }
     }
 
@@ -174,8 +176,8 @@ struct CrossScreenSettingsView: View {
 
     private var thunderboltCompanionCard: some View {
         SettingsCard(
-            title: "雷雳有线亮屏伴侣（免配对自动发现）",
-            caption: "仅在雷雳网桥（bridge0）上自动发现对端并同步屏幕唤醒，绝不拦截或注入任何键鼠事件。一台点亮解锁后，对端屏幕在约 0.3 秒内自动点亮。"
+            title: "雷雳亮屏联动",
+            caption: "通过雷雳网线自动发现对端并同步唤醒屏幕，不接管键鼠。"
         ) {
             SettingsRow(
                 title: "本机雷雳网桥",
@@ -196,7 +198,7 @@ struct CrossScreenSettingsView: View {
                 HStack(spacing: 8) {
                     Text(peerStateLabel)
                         .font(.callout.weight(.medium))
-                        .foregroundStyle(snapshot.transport.connected ? .green : .secondary)
+                        .foregroundStyle(snapshot.transport.connected ? WorkbenchColors.success(for: scheme) : .secondary)
                     if snapshot.enabled && !snapshot.paused {
                         Button("点亮对端屏幕") { controller.requestPeerWake() }
                             .controlSize(.small)
@@ -272,9 +274,11 @@ struct CrossScreenSettingsView: View {
                 HStack(spacing: 8) {
                     Text("权限：" + snapshot.bluetooth.authorization.text)
                         .font(.caption)
-                        .foregroundStyle(snapshot.bluetooth.authorization == .allowed ? .green : .secondary)
+                        .foregroundStyle(snapshot.bluetooth.authorization == .allowed ? WorkbenchColors.success(for: scheme) : .secondary)
                     if snapshot.bluetooth.authorization == .denied {
-                        Button("蓝牙设置…") { controller.openBluetoothSettings() }.controlSize(.small)
+                        Button("蓝牙设置…") { controller.openBluetoothSettings() }
+                            .workbenchSecondaryButton()
+                            .controlSize(.small)
                     }
                 }
             }

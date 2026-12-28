@@ -5,7 +5,7 @@
    - A 由用户首次授予辅助功能、屏幕录制与 Finder 扩展权限，随后通过 HTTPS + Sparkle 连续自动升级至 B 与 C。
 2. **环境矩阵**：
    - Apple Silicon + Intel；
-   - macOS 14.x（最低支持版本）+ 当前最新 macOS；
+   - macOS 13.x（最低支持版本）+ 当前最新 macOS；
    - `~/Applications`（普通用户）+ `/Applications`（管理员授权路径）。
 3. **每次升级后核对**：
    - 运行 `Scripts/access-status.sh <实际.app>`，确认主包/扩展路径与版本；

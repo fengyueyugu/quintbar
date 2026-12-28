@@ -226,6 +226,19 @@ enum KeyboardInputSource: Equatable {
         }
     }
 
+    func displaySourceDescription(_ source: KeyboardInputSource) -> String {
+        switch source {
+        case .device(let device):
+            return device.displayName
+        case .unmatched:
+            return "未识别的外部或远端键盘"
+        case .noSender:
+            return "无设备来源信息"
+        case .crossScreen:
+            return "雷雳跨屏"
+        }
+    }
+
     var offline: [KeyboardScope] {
         rules.deviceIDs.subtracting(devices.map(\.id)).sorted().map { KeyboardScope(deviceID: $0) }
     }

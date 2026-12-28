@@ -3,6 +3,7 @@ import SwiftUI
 
 struct WorkspaceRestoreView: View {
     @ObservedObject var controller: WindowGatherController
+    @Environment(\.colorScheme) private var scheme
     @State private var pendingDeleteTemplate: WorkspaceTemplate?
     @State private var deleteImpactDescriptions: [String] = []
     @State private var renamingTemplate: WorkspaceTemplate?
@@ -29,7 +30,7 @@ struct WorkspaceRestoreView: View {
             if let error = controller.workspaceError {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(WorkbenchColors.attention(for: scheme))
             }
             Text("分组中的应用退出后，重新打开会回到原桌面和分区。换屏时按显示器组合切换分组，只关联原桌面上的窗口。")
                 .font(.caption).workbenchSecondaryText()
@@ -149,7 +150,7 @@ struct WorkspaceRestoreView: View {
                 }
             }
             if let notice = plan.displayNotice {
-                Text(notice).font(.caption).foregroundStyle(.orange)
+                Text(notice).font(.caption).foregroundStyle(WorkbenchColors.attention(for: scheme))
             }
             if let display = plan.targetDisplay {
                 WorkspaceLayoutPreview(plan: plan, display: display, before: controller.previewTargets.mapValues(\.frame))
@@ -162,7 +163,7 @@ struct WorkspaceRestoreView: View {
                     switch item.state {
                     case .running(let pid):
                         if controller.previewTargets[pid] != nil {
-                            Text("已运行 · 将摆放").font(.caption).foregroundStyle(.green)
+                            Text("已运行 · 将摆放").font(.caption).foregroundStyle(WorkbenchColors.success(for: scheme))
                         } else {
                             Text(controller.resolvingTargets ? "正在核对…" : "未确认窗口 · 将跳过").font(.caption).foregroundStyle(.secondary)
                         }
@@ -233,7 +234,7 @@ struct WorkspaceRestoreView: View {
             ForEach(receipt.results) { item in
                 HStack(spacing: 8) {
                     Image(systemName: item.succeeded ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                        .foregroundStyle(item.succeeded ? Color.green : Color.orange)
+                        .foregroundStyle(item.succeeded ? WorkbenchColors.success(for: scheme) : WorkbenchColors.attention(for: scheme))
                     Text(item.displayName).font(.callout)
                     Spacer()
                     Text(item.detail ?? "已恢复").font(.caption).workbenchSecondaryText()

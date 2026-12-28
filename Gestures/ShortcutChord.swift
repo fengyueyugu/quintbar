@@ -161,22 +161,34 @@ struct ShortcutRecorder: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 5) {
-                ShortcutInput(chord: $chord, hint: $recordingHint, onRecordingChange: onRecordingChange).frame(minWidth: 100, idealWidth: 145, maxHeight: 28)
+            HStack(spacing: 6) {
+                ShortcutInput(chord: $chord, hint: $recordingHint, onRecordingChange: onRecordingChange)
+                    .frame(width: 130, height: 28)
                 Button {
                     recordingHint = nil
                     if !composing { manualSeed = chord; onRecordingChange(true) }
                     composing.toggle()
-                } label: { Image(systemName: "slider.horizontal.3") }
-                    .accessibilityLabel("手动选择组合键")
-                    .help("手动选择组合键，包括由系统保留的快捷键")
-                    .popover(isPresented: $composing) {
-                        ChordComposer(initial: manualSeed) { value in
-                            chord = value
-                            composing = false
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.primary.opacity(0.82))
+                        .frame(width: 28, height: 28)
+                        .background(Color.primary.opacity(0.075), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75)
                         }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("手动选择组合键")
+                .help("手动选择组合键，包括由系统保留的快捷键")
+                .popover(isPresented: $composing) {
+                    ChordComposer(initial: manualSeed) { value in
+                        chord = value
+                        composing = false
                     }
-                    .quintbarOnChange(of: composing) { _, open in if !open { onRecordingChange(false) } }
+                }
+                .quintbarOnChange(of: composing) { _, open in if !open { onRecordingChange(false) } }
             }
             if let recordingHint { Text(recordingHint).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         }

@@ -3,23 +3,32 @@ import SwiftUI
 
 enum WorkbenchColors {
     static func accent(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 1.0, green: 0.69, blue: 0.51) : Color(red: 0.63, green: 0.22, blue: 0.12)
+        scheme == .dark ? Color(red: 1.0, green: 0.72, blue: 0.54) : Color(red: 0.64, green: 0.22, blue: 0.11)
     }
 
     static func controlTint(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.56, green: 0.25, blue: 0.16) : accent(for: scheme)
+        // Keep controlTint legible on dark surfaces (never use a dark fill color as a global text/icon tint).
+        accent(for: scheme)
+    }
+
+    static func primaryFill(for scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.95, green: 0.65, blue: 0.46) : Color(red: 0.64, green: 0.22, blue: 0.11)
+    }
+
+    static func primaryInk(for scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.13, green: 0.08, blue: 0.06) : .white
     }
 
     static func action(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.29, green: 0.46, blue: 0.82) : Color(red: 0.18, green: 0.34, blue: 0.72)
+        primaryFill(for: scheme)
     }
 
     static func success(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.48, green: 0.88, blue: 0.64) : Color(red: 0.08, green: 0.41, blue: 0.25)
+        scheme == .dark ? Color(red: 0.50, green: 0.89, blue: 0.65) : Color(red: 0.08, green: 0.42, blue: 0.25)
     }
 
     static func attention(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 1, green: 0.77, blue: 0.43) : Color(red: 0.57, green: 0.32, blue: 0.05)
+        scheme == .dark ? Color(red: 0.98, green: 0.82, blue: 0.46) : Color(red: 0.60, green: 0.34, blue: 0.04)
     }
 
     static func secondaryText(for scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
@@ -128,26 +137,57 @@ struct WorkbenchPress: ButtonStyle {
 }
 
 private struct GlassButtonTreatment: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var opaque
     let prominent: Bool
 
     func body(content: Content) -> some View {
-        #if QUINTBAR_SDK_MACOS_26 || (!QUINTBAR_SDK_EXPLICIT && compiler(>=6.2))
-        if #available(macOS 26.0, *), !opaque {
-            if prominent { content.buttonStyle(.glassProminent) }
-            else { content.buttonStyle(.glass) }
-        } else if prominent {
-            content.buttonStyle(.borderedProminent)
-        } else {
-            content.buttonStyle(.bordered)
-        }
-        #else
         if prominent {
-            content.buttonStyle(.borderedProminent)
+            content.buttonStyle(WorkbenchPrimaryButtonStyle())
         } else {
-            content.buttonStyle(.bordered)
+            content.buttonStyle(WorkbenchNeutralButtonStyle())
         }
-        #endif
+    }
+}
+
+struct WorkbenchPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.controlSize) private var controlSize
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+
+    private var metrics: (fontSize: CGFloat, hPad: CGFloat, vPad: CGFloat, radius: CGFloat) {
+        switch controlSize {
+        case .mini: return (11, 9, 3.5, 6)
+        case .small: return (12, 11, 4.5, 7)
+        case .large: return (13.5, 16, 7.5, 9)
+        default: return (13, 13, 5.5, 8)
+        }
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let m = metrics
+        let shape = RoundedRectangle(cornerRadius: m.radius, style: .continuous)
+        let fill = WorkbenchColors.primaryFill(for: scheme)
+        let ink = WorkbenchColors.primaryInk(for: scheme)
+        configuration.label
+            .font(.system(size: m.fontSize, weight: .semibold))
+            .foregroundStyle(isEnabled ? ink : Color.primary.opacity(0.42))
+            .padding(.horizontal, m.hPad)
+            .padding(.vertical, m.vPad)
+            .background {
+                shape.fill(isEnabled ? fill.opacity(configuration.isPressed ? 0.80 : (hovered ? 0.92 : 1.0)) : Color.primary.opacity(0.065))
+            }
+            .overlay {
+                if !isEnabled {
+                    shape.strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.75)
+                }
+            }
+            .contentShape(shape)
+            .onHover { hovered = $0 }
+            .scaleEffect(reduceMotion || !configuration.isPressed ? 1.0 : 0.985)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -166,12 +206,14 @@ private struct WorkbenchTextTone: ViewModifier {
 }
 
 private struct WorkbenchActionTreatment: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
     let primary: Bool
 
     func body(content: Content) -> some View {
-        content.workbenchGlassButton(prominent: primary)
-            .tint(primary ? WorkbenchColors.action(for: scheme) : Color(nsColor: .labelColor))
+        if primary {
+            content.buttonStyle(WorkbenchPrimaryButtonStyle())
+        } else {
+            content.buttonStyle(WorkbenchNeutralButtonStyle())
+        }
     }
 }
 
@@ -310,4 +352,48 @@ private struct WindowVibrancy: NSViewRepresentable {
     window.titlebarSeparatorStyle = .none
     window.isOpaque = false
     window.backgroundColor = .clear
+}
+
+/// Shared layout tokens for spacing and corner radii across QuintBar surfaces.
+enum WorkbenchMetrics {
+    static let panelRadius: CGFloat = 18
+    static let cardRadius: CGFloat = 14
+    static let innerRadius: CGFloat = 10
+    static let controlRadius: CGFloat = 8
+    static let keycapRadius: CGFloat = 5
+}
+
+/// Reusable selectable pill chip replacing per-module `pillChoice`/`pillButton`/`sortPill` copies.
+struct WorkbenchPillButton: View {
+    let title: String
+    var symbol: String? = nil
+    let selected: Bool
+    var tint: Color? = nil
+    let action: () -> Void
+
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let activeColor = tint ?? WorkbenchColors.accent(for: scheme)
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: 11, weight: .medium))
+                }
+                Text(title).font(.system(size: 12, weight: selected ? .semibold : .medium)).lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .foregroundStyle(selected ? activeColor : Color.primary.opacity(0.82))
+            .background {
+                Capsule().fill(selected ? activeColor.opacity(scheme == .dark ? 0.22 : 0.13) : Color.primary.opacity(0.055))
+            }
+            .overlay {
+                Capsule().strokeBorder(selected ? activeColor.opacity(0.45) : Color.primary.opacity(0.10), lineWidth: 0.8)
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
 }

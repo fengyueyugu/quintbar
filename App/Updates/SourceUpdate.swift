@@ -9,6 +9,30 @@ enum GitHubSourceUpdate {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/QuintBar.app")
     }
 
+    static var isPythonRuntimeAvailable: Bool {
+        // Check CLT/Xcode installation directly without invoking /usr/bin/python3,
+        // because running the macOS stub on a clean Mac pops up the CLT installer dialog.
+        let knownBins = [
+            "/Library/Developer/CommandLineTools/usr/bin/python3",
+            "/Applications/Xcode.app/Contents/Developer/usr/bin/python3"
+        ]
+        if knownBins.contains(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
+            return true
+        }
+        let check = Process()
+        check.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select")
+        check.arguments = ["-p"]
+        check.standardOutput = FileHandle.nullDevice
+        check.standardError = FileHandle.nullDevice
+        do {
+            try check.run()
+            check.waitUntilExit()
+            return check.terminationStatus == 0
+        } catch {
+            return false
+        }
+    }
+
     static var bundled: SourceUpdateDriver? {
         let bundle = Bundle.main
         guard bundle.bundleIdentifier == bundleID,
@@ -35,6 +59,9 @@ enum GitHubSourceUpdate {
 
     static func driver(script: URL, requireClosed: Bool = false) -> SourceUpdateDriver {
         SourceUpdateDriver(check: {
+            guard isPythonRuntimeAvailable else {
+                return .init(kind: .failed("未检测到命令行工具，跳过自动检查更新"))
+            }
             do {
                 let version = try await run(script, arguments: ["check"])
                 guard let build = buildNumber(version) else { return .init(kind: .failed("发布版本号无效")) }
@@ -65,7 +92,11 @@ enum GitHubSourceUpdate {
 
     private static func run(_ script: URL, arguments: [String],
                             progress: (@MainActor @Sendable (String) -> Void)? = nil) async throws -> String {
-        try await Task.detached(priority: .utility) {
+        let isPythonReady = isPythonRuntimeAvailable
+        guard isPythonReady else {
+            throw Failure("需要安装 Xcode 命令行工具（xcode-select --install）才能在本机编译更新。")
+        }
+        return try await Task.detached(priority: .utility) {
             let process = Process(), pipe = Pipe()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
             process.arguments = ["-I", "-B", script.path] + arguments

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct QuickToolsSettingsView<Shortcut: View>: View {
     @ObservedObject var store: QuickToolsStore
+    @Environment(\.colorScheme) private var scheme
     let show: () -> Void
     @ViewBuilder var shortcut: Shortcut
     @State private var commands = false
@@ -21,7 +22,7 @@ struct QuickToolsSettingsView<Shortcut: View>: View {
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Button("打开搜索框", action: show).buttonStyle(.borderedProminent)
+                Button("打开搜索框", action: show).workbenchActionButton(primary: true)
             }.padding(.horizontal, 14).padding(.vertical, 11)
             SettingsDivider()
             shortcut
@@ -30,7 +31,7 @@ struct QuickToolsSettingsView<Shortcut: View>: View {
             Text("应用、文件与项目").tag(false)
             Text("系统指令").tag(true)
         }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 350)
-        if let issue { SettingsNotice(text: issue, tone: .orange) }
+        if let issue { SettingsNotice(text: issue, tone: WorkbenchColors.attention(for: scheme)) }
         if commands {
             commandSettings
         } else {
@@ -39,7 +40,7 @@ struct QuickToolsSettingsView<Shortcut: View>: View {
     }
 
     @ViewBuilder private var searchSettings: some View {
-        SettingsCard(title: "应用与项目", caption: "直接输入本机应用名称，按回车打开。项目只搜索 ~/workspace 的一级目录。") {
+        SettingsCard(title: "应用与项目", caption: "支持中文全拼、简拼、混合拼音及系统指令前缀提示（如输入 quit 优先提示 quitall）。项目默认搜索 ~/workspace 下的一级目录。") {
             SettingsRow(title: "搜索项目", symbol: "folder") {
                 Picker("项目搜索方式", selection: binding(\.projectMode)) {
                     ForEach(QuickProjectMode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
@@ -62,10 +63,15 @@ struct QuickToolsSettingsView<Shortcut: View>: View {
                 EmptyView()
             }
         }
-        SettingsCard(title: "文件搜索", caption: "用空格分隔关键词。例如 \(preferences.filePrefix)预算 ppt 查找文件名含「预算」的 PowerPoint 文件。回车在 Finder 中选中，⌘Y 预览，→ 查看更多操作。") {
+        SettingsCard(title: "文件搜索", caption: "用空格分隔关键词，支持拼音与类型词（如 \(preferences.filePrefix)预算 ppt）。回车在 Finder 中选中，空格或 ⌘Y 预览，→ 更多操作。") {
             prefixRow("文件前缀", path: \.filePrefix)
             SettingsDivider()
-            SettingsRow(title: "搜索范围", caption: "仅索引所选目录中的文件名称和路径，跳过隐藏项和符号链接。", symbol: "folder.badge.gearshape") {
+            SettingsRow(title: "搜索范围", caption: "默认搜索整个用户目录 ~，自动跳过 ~/Library、隐藏项、符号链接及 node_modules 等构建依赖目录。", symbol: "folder.badge.gearshape") {
+                if preferences.folders != QuickPreferences.defaultFolders {
+                    Button("恢复用户目录") {
+                        store.setFolders(QuickPreferences.defaultFolders.map { URL(fileURLWithPath: $0) })
+                    }
+                }
                 Button("添加文件夹…", action: pickFolders)
             }
             ForEach(preferences.folders, id: \.self) { path in
@@ -91,7 +97,7 @@ struct QuickToolsSettingsView<Shortcut: View>: View {
                 }
             }
             if let error = store.indexIssue {
-                SettingsNotice(text: error, tone: .orange).padding(.horizontal, 12).padding(.bottom, 8)
+                SettingsNotice(text: error, tone: WorkbenchColors.attention(for: scheme)).padding(.horizontal, 12).padding(.bottom, 8)
             }
         }
     }

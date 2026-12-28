@@ -344,6 +344,7 @@ private struct ShelfEdgeButton: View {
 private struct ShelfThumbnail: View {
     let item: ShelfItem
     @State private var thumbnail: NSImage?
+
     var body: some View {
         Group {
             if let thumbnail, !item.isInvalid, !item.superseded {
@@ -476,6 +477,7 @@ private struct ShelfRowDragOverlay: NSViewRepresentable {
 
 private struct ShelfPanelView: View {
     @ObservedObject var store: ShelfStore
+    @Environment(\.colorScheme) private var scheme
     let drag: ShelfFileDrag
     let onCollapse: () -> Void
     let onPin: (UUID) async throws -> Void
@@ -487,6 +489,10 @@ private struct ShelfPanelView: View {
     @State private var notice: String?
     @State private var preview: URL?
     @FocusState private var focused: Bool
+
+    private var attentionColor: Color {
+        scheme == .dark ? Color(red: 0.98, green: 0.82, blue: 0.46) : Color(red: 0.60, green: 0.34, blue: 0.04)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -536,9 +542,9 @@ private struct ShelfPanelView: View {
             }
 
             if let issue = store.storageIssue {
-                Text(issue).font(.caption).foregroundStyle(.orange)
+                Text(issue).font(.caption).foregroundStyle(attentionColor)
             } else if let notice {
-                Text(notice).font(.caption).foregroundStyle(.orange)
+                Text(notice).font(.caption).foregroundStyle(attentionColor)
             } else {
                 Text("截图和文字保存在本机，Finder 文件只保留引用。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -644,7 +650,7 @@ private struct ShelfPanelView: View {
                 if item.isInvalid {
                     Text(item.superseded ? "已有新版，请重新入架" : "源文件已失效")
                         .font(.caption2)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(attentionColor)
                 } else {
                     Text(subtitle(for: item))
                         .font(.caption2)

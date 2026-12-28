@@ -12,11 +12,10 @@ quintbar/
 │   │   ├── AppKitCompatibility.swift
 │   │   ├── SwiftUICompatibility.swift
 │   │   └── ScreenCaptureCompatibility.swift
-│   └── DesignSystem/             # 色彩、玻璃/毛玻璃降级材质、工作台组件与品牌图标
+│   └── DesignSystem/             # 色彩、玻璃/毛玻璃降级材质、共享控件与品牌图标
 │       ├── AppearancePreference.swift
 │       ├── Brand.swift
-│       ├── GlassAppearance.swift
-│       └── WorkbenchStyle.swift
+│       └── GlassAppearance.swift
 ├── App/                          # 宿主应用层（按领域分包）
 │   ├── Shell/                    # 入口、AppDelegate、工作台主壳、全局快捷命令与鼠标晃动菜单
 │   ├── MenuBar/                  # 状态栏图标、刘海区溢出检测与 macOS 27 系统双箭头接管
@@ -38,7 +37,7 @@ quintbar/
 ├── ImageTools/                   # 本地图片批量压缩与动态格式转换（ImageIO 离线编解码、默认剥离 GPS、O_EXCL 副本输出）
 ├── PDFTools/                     # 本地 PDF 处理（CGPDF 签名/加密预检、动态 QuartzFilter 分页流式压缩、书签回填与页面工坊）
 ├── AppUninstaller/               # 应用体积/最近使用扫描、9 类 ~/Library 精确 Bundle ID 残留核对与废纸篓可恢复卸载
-├── CrossScreen/                  # 双机跨屏：雷雳网桥加密会话、配对、输入转发、BLE 保活与按需远端画面
+├── CrossScreen/                  # 设备互联：基于系统通用控制的 BLE 保活、雷雳亮屏联动与主控端一键断开/恢复
 ├── QuickTools/                   # 应用与项目启动器、文件名索引、Quick Look 和系统指令
 ├── Shortcuts/                    # 全局/应用快捷键索引、Electron 菜单扫描与前台应用速查
 ├── Finder/                       # FinderSync 右键扩展（QuintBarFinder.appex）与文件传输宿主
@@ -82,7 +81,7 @@ flowchart LR
 | 组件 | 产物路径 | 语言/运行时 | 权限与隔离方式 |
 | --- | --- | --- | --- |
 | 主应用 | `QuintBar.app/Contents/MacOS/QuintBar` | Swift / AppKit / SwiftUI | 常规用户权限；按需申请辅助功能与屏幕录制 |
-| 跨屏会话 | 主应用内 `CrossScreen/` | Swift / CryptoKit / POSIX Socket / CGEvent / CoreBluetooth | 默认关闭；仅在用户启用后运行，模式 A/B 互斥。设备密钥与配对记录保存在 Keychain；网络只绑定雷雳网桥链路本地地址；屏幕仅在主机请求且被控端授权时按需采集 |
+| 跨屏会话 | 主应用内 `CrossScreen/` | Swift / CryptoKit / CoreBluetooth / POSIX Socket | 默认关闭；基于系统通用控制提供保活与雷雳亮屏联动，无键鼠注入或屏幕采集，本机标识采用 `0700`/`0600` 本地文件存储 |
 | 触控板采集助手 | `Contents/Helpers/QuintBarTouch` | Rust (`staticlib`) + C | 独立子进程，通过原子管道向主进程上报手势事件 |
 | Finder 扩展 | `Contents/PlugIns/QuintBarFinder.appex` | Swift (`FinderSync`) | 沙箱扩展进程，通过自定义 URL Scheme 与宿主协作 |
 | 风扇控制助手/服务 | `Contents/Helpers/QuintBarFan{,Service}` | ObjC/C + Swift | 构建期将 SHA-256 封入 `Info.plist`，XPC 核对调用方 CDHash 与热安全上限 |

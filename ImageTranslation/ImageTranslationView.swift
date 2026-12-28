@@ -314,25 +314,7 @@ struct ImageTranslationComparisonWorkspace: View {
     }
 
     private func pillButton(label: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 11.5, weight: selected ? .semibold : .medium, design: .rounded))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(selected ? accent : .primary.opacity(0.78))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(
-                    Capsule()
-                        .fill(selected ? accent.opacity(scheme == .dark ? 0.18 : 0.11) : Color.primary.opacity(0.045))
-                )
-                .overlay {
-                    if selected {
-                        Capsule().strokeBorder(accent.opacity(0.34), lineWidth: 1)
-                    }
-                }
-        }
-        .buttonStyle(WorkbenchPress())
+        WorkbenchPillButton(title: label, selected: selected, tint: accent, action: action)
     }
 }
 
@@ -371,14 +353,14 @@ struct ImageTranslationView: View {
         SettingsHero(
             symbol: "character.bubble",
             tint: accent,
-            title: "图片翻译与原位版面回填",
-            caption: "基于 Vision 33 语种段落聚类，联合 Apple 原生离线翻译与本机 oMLX 引擎将外文覆盖回原图版面，支持拉帘对比与双语微调。"
+            title: "图片翻译",
+            caption: "识别图上外文段落并回填译文，支持原图对比与微调。"
         ) {
             if controller.sourceImage == nil {
                 Button("选择图片…") {
                     controller.openFilePicker()
                 }
-                .workbenchSecondaryButton()
+                .workbenchActionButton(primary: true)
                 .disabled(controller.isTranslating)
             } else {
                 Button("更换图片…") {
@@ -413,7 +395,7 @@ struct ImageTranslationView: View {
                     Button("重新翻译") {
                         controller.retranslateCurrentImage()
                     }
-                    .workbenchSecondaryButton()
+                    .workbenchActionButton(primary: true)
                 }
             }
 
@@ -463,7 +445,7 @@ struct ImageTranslationView: View {
                     VStack(spacing: 4) {
                         Text(isDropTargeted ? "松开以识别并翻译图片文字" : "拖入外文图片、截图或从剪贴板导入")
                             .font(.system(size: 15, weight: .semibold))
-                        Text("自动合并跨行段落、智能采样外环底色或毛玻璃遮罩覆盖原文，原图文件 100% 不变。")
+                        Text("识别图上外文段落并回填译文，保留原图不变。")
                             .font(.system(size: 12.5))
                             .workbenchSecondaryText()
                             .multilineTextAlignment(.center)
@@ -516,8 +498,8 @@ struct ImageTranslationView: View {
 
     private var engineAndPrivacyCard: some View {
         SettingsCard(
-            title: "翻译引擎与本地优先隐私边界",
-            caption: "默认仅使用本机离线能力（macOS 15+ Apple 系统离线翻译 + 本机 127.0.0.1 oMLX 服务），图片与识别文本不出本机。"
+            title: "翻译引擎与隐私",
+            caption: "默认仅使用本机离线翻译或本地模型服务，图片与文字不出本机。"
         ) {
             SettingsRow(title: "目标译文语言", symbol: "globe.asia.australia") {
                 HStack(spacing: 5) {
@@ -540,8 +522,8 @@ struct ImageTranslationView: View {
             }
             SettingsDivider()
             SettingsRow(
-                title: "本机 oMLX 离线端点（回环地址）",
-                caption: "自动探测 ~/.omlx 实际监听端口（如 8001/8000）与活跃对话模型，并跳过 OCR / Embedding 专用模型。",
+                title: "本机模型服务",
+                caption: "自动探测本机 oMLX 端口与可用对话模型。",
                 symbol: "desktopcomputer"
             ) {
                 HStack(spacing: 6) {
@@ -555,8 +537,8 @@ struct ImageTranslationView: View {
             }
             SettingsDivider()
             SettingsRow(
-                title: "允许连接非本机远端 OpenAI 兼容 API",
-                caption: "默认关闭；开启后仅发送识别出的纯文本段落 JSON，绝不上传原图像素。",
+                title: "允许使用远端兼容 API",
+                caption: "默认关闭；开启后仅发送识别文字，不上传原图。",
                 symbol: "network.badge.shield.half.filled"
             ) {
                 Toggle("允许远端 API", isOn: $controller.settings.allowRemoteEndpoint)
@@ -582,7 +564,7 @@ struct ImageTranslationView: View {
                     }
                     if showingAPIKeyEditor {
                         HStack(spacing: 8) {
-                            SecureField("输入 API Key（以本机 0700/0600 AES-GCM 加密保存）", text: $apiKeyInput)
+                            SecureField("输入 API Key（本机加密保存）", text: $apiKeyInput)
                                 .textFieldStyle(.roundedBorder)
                             Button("加密保存") {
                                 controller.updateCustomAPIKey(apiKeyInput)
@@ -610,25 +592,7 @@ struct ImageTranslationView: View {
     }
 
     private func pillChoice(label: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 11.5, weight: selected ? .semibold : .medium, design: .rounded))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(selected ? accent : .primary.opacity(0.78))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(
-                    Capsule()
-                        .fill(selected ? accent.opacity(scheme == .dark ? 0.18 : 0.11) : Color.primary.opacity(0.045))
-                )
-                .overlay {
-                    if selected {
-                        Capsule().strokeBorder(accent.opacity(0.34), lineWidth: 1)
-                    }
-                }
-        }
-        .buttonStyle(WorkbenchPress())
+        WorkbenchPillButton(title: label, selected: selected, tint: accent, action: action)
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {

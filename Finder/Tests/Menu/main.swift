@@ -5,12 +5,12 @@ func menu(_ background: Bool, _ hidden: Set<String> = [], layout: FinderMenuLayo
     QuintBarFinderSync.commandMenu(background: background, hidden: hidden, receiver: target, layout: layout)?.items ?? []
 }
 for background in [false, true] {
-    // 1. Tiled mode: flat first-level items with colorful brand icons by default.
+    // 1. Tiled mode: flat first-level items always use semantic monochrome icons.
     let items = menu(background, layout: .tiled)
     precondition(!items.isEmpty && items.allSatisfy { $0.submenu == nil })
     precondition(!items.first!.isSeparatorItem && !items.last!.isSeparatorItem)
     precondition(items.filter { !$0.isSeparatorItem }.allSatisfy {
-        $0.target === target && $0.action != nil && $0.image != nil && $0.image?.isTemplate == false
+        $0.target === target && $0.action != nil && $0.image != nil && $0.image?.isTemplate == true
     })
     precondition(items.contains { $0.title.hasPrefix("新建Markdown") && $0.action ==
         NSSelectorFromString(background ? "createMarkdownHere:" : "createMarkdown:") })
@@ -33,21 +33,22 @@ for background in [false, true] {
     precondition(!subItems.isEmpty && subItems.allSatisfy { $0.target === target && $0.action != nil && $0.image != nil })
     precondition(subItems.contains { $0.title.hasPrefix("新建Markdown") })
 
-    // 3. Per-item and default icon style choice (colorful brand logo vs tailored semantic monochrome).
+    // 3. Even if legacy brand-color overrides are passed, only the QuintBar root item uses the brand logo;
+    //    every action item always uses its tailored semantic monochrome icon.
     let mixed = QuintBarFinderSync.commandMenu(
         background: background,
         hidden: [],
         receiver: target,
         layout: .merged,
-        defaultIconStyle: .monochrome,
+        defaultIconStyle: .brandColor,
         iconStyles: [FinderCommand.appleTerminal.rawValue: .brandColor]
     )?.items ?? []
-    precondition(mixed.first?.image?.isTemplate == false, "QuintBar parent always keeps colorful brand icon even when items are monochrome")
+    precondition(mixed.first?.image?.isTemplate == false, "QuintBar parent always keeps colorful brand icon")
     let mixedChildren = mixed.first?.submenu?.items ?? []
     let copyPathItem = mixedChildren.first { $0.title == FinderCommand.copyPaths.title }
     let terminalItem = mixedChildren.first { $0.title == FinderCommand.appleTerminal.title }
-    precondition(copyPathItem?.image?.isTemplate == true, "copyPaths uses monochrome symbol")
-    precondition(terminalItem?.image?.isTemplate == false, "appleTerminal overridden to colorful brand icon")
+    precondition(copyPathItem?.image?.isTemplate == true, "copyPaths always uses semantic monochrome symbol")
+    precondition(terminalItem?.image?.isTemplate == true, "appleTerminal always uses semantic monochrome symbol")
 
     // 4. Containerless views (Recents / Search / Smart Folders) omit new-file creation & paste while keeping file actions.
     if !background {

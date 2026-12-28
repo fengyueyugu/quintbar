@@ -6,30 +6,23 @@ enum FinderMenuIcons {
     static let newFilesSubmenuSymbol = "doc.badge.plus"
 
     private static let cachedBrand16 = renderBrandLogo(size: 16)
+    private static let cachedBrand18 = renderBrandLogo(size: 18)
 
-    /// Renders QuintBar's colorful geometric Q logo badge with explicit @1x and @2x sRGB bitmaps
-    /// so both native AppKit menus and FinderSync IPC render full-color Retina icons cleanly.
+    /// Renders QuintBar's refined geometric Q logo badge with explicit @1x/@2x/@3x sRGB bitmaps
+    /// for QuintBar's own Finder menu root item and toolbar button.
     static func brandLogoImage(size: CGFloat = 16) -> NSImage {
         if size == 16 { return cachedBrand16 }
+        if size == 18 { return cachedBrand18 }
         return renderBrandLogo(size: size)
     }
 
-    static func finderMenuImage(symbol: String, style: FinderMenuIconStyle, size: CGFloat = 16) -> NSImage {
-        switch style {
-        case .brandColor:
-            return brandLogoImage(size: size)
-        case .monochrome:
-            return monochromeSymbolImage(symbol, size: size, forFinderIPC: true)
-        }
+    /// Action, template, and toggle menu items always use their semantic monochrome icon.
+    static func finderMenuImage(symbol: String, style: FinderMenuIconStyle = .monochrome, size: CGFloat = 16) -> NSImage {
+        monochromeSymbolImage(symbol, size: size, forFinderIPC: true)
     }
 
-    static func previewImage(symbol: String, style: FinderMenuIconStyle, size: CGFloat = 16) -> NSImage {
-        switch style {
-        case .brandColor:
-            return brandLogoImage(size: size)
-        case .monochrome:
-            return monochromeSymbolImage(symbol, size: size, forFinderIPC: false)
-        }
+    static func previewImage(symbol: String, style: FinderMenuIconStyle = .monochrome, size: CGFloat = 16) -> NSImage {
+        monochromeSymbolImage(symbol, size: size, forFinderIPC: false)
     }
 
     static func monochromeSymbolImage(
@@ -40,7 +33,7 @@ enum FinderMenuIcons {
     ) -> NSImage {
         let base = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             ?? NSImage(systemSymbolName: fallback, accessibilityDescription: nil)
-        let config = NSImage.SymbolConfiguration(pointSize: max(11, size * 0.78), weight: .medium)
+        let config = NSImage.SymbolConfiguration(pointSize: max(11, size * 0.80), weight: .regular)
         let configured = base?.withSymbolConfiguration(config) ?? base
 
         if !forFinderIPC {
@@ -50,16 +43,22 @@ enum FinderMenuIcons {
         }
 
         // Finder reconstructs FIFinderSync menu images via `-[NSImage initWithData:]`, which resets
-        // `isTemplate` to false. Rasterize @1x/@2x tinted to the active macOS menu appearance.
-        let isDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+        // `isTemplate` to false. Rasterize @1x/@2x/@3x tinted to the active macOS menu appearance.
+        let isDark: Bool = {
+            if let app = NSApp,
+               app.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+                return true
+            }
+            return UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+        }()
         let tint = isDark
             ? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.90)
-            : NSColor(srgbRed: 0.10, green: 0.11, blue: 0.13, alpha: 0.86)
+            : NSColor(srgbRed: 0.11, green: 0.12, blue: 0.14, alpha: 0.86)
         let out = makeMultiScaleBitmapImage(size: size) { ctx, logical in
             guard let configured else { return }
             let srcSize = configured.size
             guard srcSize.width > 0, srcSize.height > 0 else { return }
-            let maxSide = size * 0.84
+            let maxSide = size * 0.86
             let scale = min(maxSide / srcSize.width, maxSide / srcSize.height)
             let drawSize = NSSize(width: srcSize.width * scale, height: srcSize.height * scale)
             let rect = NSRect(
@@ -85,49 +84,56 @@ enum FinderMenuIcons {
             ctx.translateBy(x: 0, y: size)
             ctx.scaleBy(x: size / 20.0, y: -size / 20.0)
 
-            let cardRect = CGRect(x: 1.2, y: 1.2, width: 17.6, height: 17.6)
-            let cardPath = CGPath(roundedRect: cardRect, cornerWidth: 4.6, cornerHeight: 4.6, transform: nil)
+            let cardRect = CGRect(x: 1.0, y: 1.0, width: 18.0, height: 18.0)
+            let cardPath = CGPath(roundedRect: cardRect, cornerWidth: 4.8, cornerHeight: 4.8, transform: nil)
 
             if let space = CGColorSpace(name: CGColorSpace.sRGB),
                let bgGrad = CGGradient(
                    colorsSpace: space,
                    colors: [
-                       NSColor(srgbRed: 0.99, green: 0.99, blue: 1.00, alpha: 1.0).cgColor,
-                       NSColor(srgbRed: 0.91, green: 0.92, blue: 0.95, alpha: 1.0).cgColor,
+                       NSColor(srgbRed: 1.00, green: 1.00, blue: 1.00, alpha: 1.0).cgColor,
+                       NSColor(srgbRed: 0.925, green: 0.935, blue: 0.955, alpha: 1.0).cgColor,
                    ] as CFArray,
                    locations: [0.0, 1.0]
                ) {
                 ctx.saveGState()
                 ctx.addPath(cardPath)
                 ctx.clip()
-                ctx.drawLinearGradient(bgGrad, start: CGPoint(x: 10, y: 1.2), end: CGPoint(x: 10, y: 18.8), options: [])
+                ctx.drawLinearGradient(bgGrad, start: CGPoint(x: 10, y: 1.0), end: CGPoint(x: 10, y: 19.0), options: [])
+                // Single crisp hairline border inside the clipped edge (no double rim).
+                ctx.addPath(cardPath)
+                ctx.setStrokeColor(NSColor(srgbRed: 0.14, green: 0.16, blue: 0.20, alpha: 0.22).cgColor)
+                ctx.setLineWidth(1.0)
+                ctx.strokePath()
                 ctx.restoreGState()
             }
 
-            ctx.addPath(cardPath)
-            ctx.setStrokeColor(NSColor(srgbRed: 0.16, green: 0.18, blue: 0.22, alpha: 0.20).cgColor)
-            ctx.setLineWidth(0.85)
-            ctx.strokePath()
-
-            // Dark slate-charcoal Q ring
-            ctx.setStrokeColor(NSColor(srgbRed: 0.22, green: 0.24, blue: 0.28, alpha: 1.0).cgColor)
-            ctx.setLineWidth(2.45)
+            // Optically balanced charcoal Q ring with symmetric gap for the signature bar.
+            ctx.setStrokeColor(NSColor(srgbRed: 0.17, green: 0.19, blue: 0.23, alpha: 1.0).cgColor)
+            ctx.setLineWidth(2.3)
             ctx.setLineCap(.round)
             ctx.setLineJoin(.round)
             ctx.addArc(
-                center: CGPoint(x: 9.6, y: 9.6),
-                radius: 5.05,
-                startAngle: 0.44 * .pi,
-                endAngle: 0.10 * .pi,
+                center: CGPoint(x: 9.4, y: 9.4),
+                radius: 4.8,
+                startAngle: 0.39 * .pi,
+                endAngle: 0.11 * .pi,
                 clockwise: false
             )
             ctx.strokePath()
 
-            // Signature vibrant QuintBar orange 1/5 lower-right bar
-            ctx.setStrokeColor(NSColor(srgbRed: 0.95, green: 0.35, blue: 0.10, alpha: 1.0).cgColor)
-            ctx.setLineWidth(2.7)
-            ctx.move(to: CGPoint(x: 11.9, y: 11.9))
-            ctx.addLine(to: CGPoint(x: 15.6, y: 15.6))
+            // Crisp knockout halo separating the orange bar cleanly from the Q ring at small sizes.
+            ctx.setStrokeColor(NSColor(srgbRed: 0.96, green: 0.965, blue: 0.975, alpha: 1.0).cgColor)
+            ctx.setLineWidth(3.6)
+            ctx.move(to: CGPoint(x: 11.7, y: 11.7))
+            ctx.addLine(to: CGPoint(x: 15.2, y: 15.2))
+            ctx.strokePath()
+
+            // Refined signature terracotta-orange 1/5 lower-right bar.
+            ctx.setStrokeColor(NSColor(srgbRed: 0.91, green: 0.34, blue: 0.13, alpha: 1.0).cgColor)
+            ctx.setLineWidth(2.45)
+            ctx.move(to: CGPoint(x: 11.7, y: 11.7))
+            ctx.addLine(to: CGPoint(x: 15.2, y: 15.2))
             ctx.strokePath()
         }
         out.isTemplate = false
@@ -141,7 +147,7 @@ enum FinderMenuIcons {
         let logical = NSSize(width: size, height: size)
         let image = NSImage(size: logical)
         let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        for scale in [1, 2] {
+        for scale in [1, 2, 3] {
             let pixels = max(1, Int((size * CGFloat(scale)).rounded()))
             guard let ctx = CGContext(
                 data: nil,

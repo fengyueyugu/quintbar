@@ -518,13 +518,20 @@ final class CrossScreenTCPListener: @unchecked Sendable {
     }
 
     private func acceptLoop(_ fds: [Int32]) {
+        defer {
+            lock.lock()
+            if descriptors == fds { descriptors.removeAll() }
+            running = false
+            lock.unlock()
+            for fd in fds { _ = Darwin.close(fd) }
+        }
         while true {
             lock.lock()
             let shouldRun = running
             lock.unlock()
             if !shouldRun { return }
             var pollFDs = fds.map { pollfd(fd: $0, events: Int16(POLLIN), revents: 0) }
-            let pollResult = poll(&pollFDs, nfds_t(pollFDs.count), 250)
+            let pollResult = poll(&pollFDs, nfds_t(pollFDs.count), 500)
             if pollResult < 0 {
                 if errno == EINTR { continue }
                 return
@@ -580,16 +587,19 @@ final class CrossScreenTCPListener: @unchecked Sendable {
 
     func stop() {
         lock.lock()
-        guard running || !descriptors.isEmpty else { lock.unlock(); return }
+        let wasRunning = running
         running = false
-        for fd in descriptors {
-            _ = shutdown(fd, SHUT_RDWR)
-            _ = Darwin.close(fd)
-        }
-        descriptors.removeAll()
+        let fds = descriptors
+        if !wasRunning { descriptors.removeAll() }
         onConnection = nil
         onListenerFailed = nil
         lock.unlock()
+        // Signal the accept loop to wake up; the loop closes its own fds on exit
+        // (unless start() was never called) to avoid fd-reuse races.
+        for fd in fds {
+            _ = shutdown(fd, SHUT_RDWR)
+            if !wasRunning { _ = Darwin.close(fd) }
+        }
     }
 }
 
@@ -597,6 +607,7 @@ final class CrossScreenTCPListener: @unchecked Sendable {
 /// link-local IPv4/IPv6 (or loopback in tests).
 final class CrossScreenThunderboltDiscovery: @unchecked Sendable {
     private let lock = NSLock()
+    private let sendLock = NSLock()
     private var running = false
     private var descriptors: [Int32] = []
     private var timer: DispatchSourceTimer?
@@ -763,22 +774,33 @@ final class CrossScreenThunderboltDiscovery: @unchecked Sendable {
         lock.lock()
         let oldTimer = timer
         timer = nil
+        let wasRunning = running
         running = false
         let fds = descriptors
-        descriptors.removeAll()
+        if !wasRunning { descriptors.removeAll() }
         lock.unlock()
         oldTimer?.cancel()
         for fd in fds {
             _ = shutdown(fd, SHUT_RDWR)
-            _ = Darwin.close(fd)
+            if !wasRunning { _ = Darwin.close(fd) }
         }
     }
 
+    private func closeLoopDescriptors(_ fds: [Int32]) {
+        sendLock.lock()
+        lock.lock()
+        if descriptors == fds { descriptors.removeAll() }
+        lock.unlock()
+        for fd in fds { _ = Darwin.close(fd) }
+        sendLock.unlock()
+    }
+
     private func responderLoop(fds: [Int32], localInfo: () -> CrossScreenLocalInfo, tcpPort: UInt16) {
+        defer { closeLoopDescriptors(fds) }
         var buffer = [UInt8](repeating: 0, count: 2048)
         while isRunning() {
             var pollFDs = fds.map { pollfd(fd: $0, events: Int16(POLLIN), revents: 0) }
-            let rc = poll(&pollFDs, nfds_t(pollFDs.count), 250)
+            let rc = poll(&pollFDs, nfds_t(pollFDs.count), 500)
             if rc <= 0 { continue }
             for i in pollFDs.indices where pollFDs[i].revents & Int16(POLLIN) != 0 {
                 var sender = sockaddr_storage()
@@ -816,10 +838,11 @@ final class CrossScreenThunderboltDiscovery: @unchecked Sendable {
 
     private func seekerLoop(fds: [Int32], localInfo: () -> CrossScreenLocalInfo,
                             onDiscovered: (CrossScreenDiscoveredPeer) -> Void) {
+        defer { closeLoopDescriptors(fds) }
         var buffer = [UInt8](repeating: 0, count: 2048)
         while isRunning() {
             var pollFDs = fds.map { pollfd(fd: $0, events: Int16(POLLIN), revents: 0) }
-            let rc = poll(&pollFDs, nfds_t(pollFDs.count), 250)
+            let rc = poll(&pollFDs, nfds_t(pollFDs.count), 500)
             if rc <= 0 { continue }
             for i in pollFDs.indices where pollFDs[i].revents & Int16(POLLIN) != 0 {
                 var sender = sockaddr_storage()
@@ -849,6 +872,12 @@ final class CrossScreenThunderboltDiscovery: @unchecked Sendable {
 
     private func sendActiveProbes(using fds: [Int32], info: CrossScreenLocalInfo, targetPort: UInt16) {
         guard targetPort > 0 else { return }
+        sendLock.lock()
+        defer { sendLock.unlock() }
+        lock.lock()
+        let active = running && descriptors == fds
+        lock.unlock()
+        guard active else { return }
         let packet = CrossScreenDiscoveryPacket(
             magic: CrossScreenProtocolConstants.discoveryProbeMagic,
             deviceID: info.deviceID, name: info.name, model: info.model,

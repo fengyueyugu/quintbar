@@ -103,8 +103,8 @@ final class OnlineUpdateController: ObservableObject {
 
     init(
         defaults: UserDefaults = .standard,
-        currentVersion: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.40",
-        currentBuild: Int = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "42") ?? 42,
+        currentVersion: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.71",
+        currentBuild: Int = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "271") ?? 271,
         installPath: String = Bundle.main.bundlePath,
         feedURL: String? = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String,
         readiness: UpdateReadiness? = nil,

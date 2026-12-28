@@ -1,6 +1,7 @@
 import AppKit
-import SwiftUI
 import Combine
+import Darwin
+import SwiftUI
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     let model = ToolModel()
@@ -15,7 +16,6 @@ import Combine
     var window: NSWindow?
     private var launched = false
     private var activationObserver: NSObjectProtocol?
-    private var menuIconObserver: NSObjectProtocol?
     var activeStatusMenuScreen: NSScreen?
     var lastExternalApp: (running: ShortcutRunningApp, nsApp: NSRunningApplication)?
     lazy var shelfPanel = ShelfPanel(store: ShelfStore(
@@ -39,17 +39,6 @@ import Combine
         model.ensureFinderExtensionSessionIfNeeded()
         DispatchQueue.global(qos: .background).async { TemporaryMedia.afterLaunch() }
         installApplicationMenu()
-        menuIconObserver = NotificationCenter.default.addObserver(
-            forName: QuintBarMenuIcons.didChangeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.installApplicationMenu()
-                self.updateRecordingIndicator(self.model.screenshots.shortRecording.state)
-            }
-        }
         statusItem.clicked = { [weak self] in self?.statusItemClicked($0) }
         statusItem.overflowClicked = { [weak self] window, showMenu in
             guard let self else { return }
@@ -540,6 +529,9 @@ import Combine
             guard !closed.isVisible else { return }
             closed.delegate = nil
             closed.contentView = nil
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.4) {
+                malloc_zone_pressure_relief(nil, 0)
+            }
         }
     }
 

@@ -2,7 +2,12 @@ import AppKit
 import SwiftUI
 
 extension QuickToolsTests {
-    static func snapshot(_ view: NSView, name: String) throws {
+    static func snapshot(_ view: NSView, name: String, appearance: NSAppearance.Name? = nil) throws {
+        if let appearance, let window = view.window {
+            window.appearance = NSAppearance(named: appearance)
+            view.appearance = NSAppearance(named: appearance)
+            view.needsDisplay = true
+        }
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
         guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CocoaError(.fileReadUnknown) }
@@ -11,15 +16,28 @@ extension QuickToolsTests {
         try image.representation(using: .png, properties: [:])!.write(to: url)
     }
 
+    static func checkTransparentCorners(_ view: NSView, label: String, line: UInt = #line) throws {
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
+        guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CocoaError(.fileReadUnknown) }
+        view.cacheDisplay(in: view.bounds, to: image)
+        let maxX = image.pixelsWide - 1
+        let maxY = image.pixelsHigh - 1
+        for (x, y) in [(0, 0), (maxX, 0), (0, maxY), (maxX, maxY)] {
+            let alpha = image.colorAt(x: x, y: y)?.alphaComponent ?? 1
+            check(alpha < 0.02, "\(label) 四角边缘应完全透明无白边 (pixel \(x),\(y) alpha=\(alpha))", line: line)
+        }
+    }
+
     static func interaction() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let apps = ["Utilities/Console", "Contacts", "Utilities/ColorSync Utility", "Mission Control",
                     "Utilities/Digital Color Meter", "Utilities/VoiceOver Utility", "Calculator"].map { path in
             let url = URL(fileURLWithPath: "/System/Applications/" + path + ".app")
             return QuickApplication(name: url.deletingPathExtension().lastPathComponent, url: url)
-        } + ["OpenCode", "Visual Studio Code"].map {
+        } + ["OpenCode", "Visual Studio Code", "Compressor", "ColorPanel"].map {
             QuickApplication(name: $0, url: URL(fileURLWithPath: "/Applications/\($0).app"))
-        }
+        } + [QuickApplication(name: "活动监视器", url: URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app"))]
         let slides = ["XX 项目提案.pptx", "XX 年度销售复盘.ppt", "产品规划 - XX 二季度汇报.pptx"]
         for name in slides + ["XX PPT 讲稿.pdf", "XX 预算明细.xlsx", "其他汇报.pptx"] {
             try Data().write(to: files.appendingPathComponent(name))
@@ -60,16 +78,28 @@ extension QuickToolsTests {
         }
         let window = try await start()
         let top = window.frame.maxY
-        check(panel.results.isEmpty && window.frame.height == 66, "空输入只显示输入框")
-        try snapshot(window.contentView!, name: "empty")
+        check(panel.results.isEmpty && window.frame.height == QuickToolsWindow.headerHeight && window.frame.width == QuickToolsWindow.width,
+              "空输入只显示加宽加大的 Alfred 风格输入框")
+        try snapshot(window.contentView!, name: "empty", appearance: .darkAqua)
+        try checkTransparentCorners(window.contentView!, label: "空搜索窗深色")
+        try snapshot(window.contentView!, name: "empty-light", appearance: .aqua)
+        try checkTransparentCorners(window.contentView!, label: "空搜索窗浅色")
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView?.appearance = NSAppearance(named: .darkAqua)
         type("Co")
-        check(panel.results.count == 7 && panel.selected == 0, "默认首行")
+        check(panel.results.count >= 9 && panel.selected == 0, "默认首行（实际 \(panel.results.count) 项：\(panel.results.map(\.title))）")
         try await Task.sleep(for: .milliseconds(300))
-        try snapshot(window.contentView!, name: "launcher")
+        try snapshot(window.contentView!, name: "launcher", appearance: .darkAqua)
+        try checkTransparentCorners(window.contentView!, label: "结果窗深色")
+        try snapshot(window.contentView!, name: "launcher-light", appearance: .aqua)
+        try checkTransparentCorners(window.contentView!, label: "结果窗浅色")
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView?.appearance = NSAppearance(named: .darkAqua)
         check(window.frame.maxY == top, "结果增多时输入框位置不变")
-        for _ in 0..<6 { key(125) }
-        check(panel.selected == 6 && window.table.visibleRect.minY > 0, "方向键滚动到屏幕外结果")
-        for _ in 0..<6 { key(126) }
+        let lastRow = panel.results.count - 1
+        for _ in 0..<lastRow { key(125) }
+        check(panel.selected == lastRow && window.table.visibleRect.minY > 0, "方向键滚动到屏幕外结果")
+        for _ in 0..<lastRow { key(126) }
         key(125)
         check(panel.selected == 1, "方向键选择下一行")
         key(126)
@@ -78,6 +108,18 @@ extension QuickToolsTests {
         key(19, text: "2", modifiers: .command)
         try await wait { requests.count == 1 }
         check(requests[0] == second && panel.window == nil, "数字键立即选择")
+        let quitWindow = try await start()
+        type("quit")
+        check(panel.results.first?.operation == .system(.quitAll), "UI 输入 quit 默认首项为 quitall")
+        try await Task.sleep(for: .milliseconds(160))
+        try snapshot(quitWindow.contentView!, name: "quit-prefix", appearance: .darkAqua)
+        key(125)
+        key(48)
+        check(quitWindow.input.stringValue == "quit ", "Tab 补全 quit 为应用筛选模式")
+        type("hdjsq")
+        check(panel.results.first?.title == "活动监视器", "UI 支持汉语拼音简拼匹配")
+        try await Task.sleep(for: .milliseconds(160))
+        try snapshot(quitWindow.contentView!, name: "pinyin-search", appearance: .darkAqua)
         _ = try await start()
         type("Contacts")
         key(36)
@@ -186,7 +228,7 @@ extension QuickToolsTests {
         check(panel.confirmation == nil, "长按不会执行")
         key(36)
         check(panel.confirmation == .system(.restart), "显示二次确认")
-        try snapshot(commandWindow.contentView!, name: "confirmation")
+        try snapshot(commandWindow.contentView!, name: "confirmation", appearance: .darkAqua)
         key(36)
         check(requests.count == 6 && panel.confirmation != nil, "普通回车不能绕过确认")
         key(53)

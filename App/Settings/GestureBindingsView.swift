@@ -162,6 +162,7 @@ struct GestureBindingEditor: View {
     @State private var error: String?
     @ObservedObject var store: GestureBindingStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
 
     init(initial: BindingDraft, store: GestureBindingStore) {
         _draft = State(initialValue: initial)
@@ -268,7 +269,7 @@ struct GestureBindingEditor: View {
         if draft.toolCommand.kind == .restoreWorkspace {
             let templates = Self.loadWorkspaceChoices()
             if templates.isEmpty {
-                Text("尚无已保存的工作区模板，请先在「窗口汇聚」中保存。").font(.caption).foregroundStyle(.orange)
+                Text("尚无已保存的工作区模板，请先在「窗口汇聚」中保存。").font(.caption).foregroundStyle(WorkbenchColors.attention(for: scheme))
             } else {
                 Picker("工作区模板", selection: Binding<UUID?>(
                     get: { draft.toolCommand.workspaceID },

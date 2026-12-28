@@ -3,64 +3,82 @@ import SwiftUI
 
 struct ScreenshotSettingsView: View {
     @ObservedObject var tool: ScreenshotTool
+    @Environment(\.colorScheme) private var scheme
     var inspect: ((ShortcutChord?) -> Void)? = nil
     var openShelf: (() -> Void)? = nil
     /// Extra hotkey rows owned by the host (for example "重复上次截图"), rendered inside the shortcut card.
     var extraShortcuts: AnyView? = nil
 
+    private var accent: Color { SettingsPalette.accent(for: scheme) }
+    private var attention: Color { SettingsPalette.attention(for: scheme) }
+    private var hasHistoryLinks: Bool {
+        tool.lastRegion != nil || tool.recent != nil || tool.pinnedCount > 0
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SettingsHero(symbol: "camera.viewfinder", tint: FeatureTint.capture, title: "屏幕截图",
-                         caption: "选区模式下，单击选中高亮范围，拖动自由框选。选好后可标注、复制、保存、钉图、翻译或放入暂存架。",
-                         shortcut: tool.hotKey?.displayName) {
-                Button(action: tool.capture) {
-                    Label("开始截图", systemImage: "camera.viewfinder").padding(.horizontal, 4)
+            if hasHistoryLinks {
+                SettingsHero(symbol: "camera.viewfinder", tint: accent, title: "屏幕截图",
+                             caption: "单击选中高亮范围，或拖动自由框选，支持标注、钉图与翻译。",
+                             shortcut: tool.hotKey?.displayName) {
+                    heroActions
+                } footer: {
+                    historyChips
                 }
-                .buttonStyle(.borderedProminent).tint(FeatureTint.capture).controlSize(.large)
-                .disabled(tool.busy)
-                Button(action: tool.captureScrollingArea) {
-                    Label("滚动长截图", systemImage: "rectangle.expand.vertical")
+            } else {
+                SettingsHero(symbol: "camera.viewfinder", tint: accent, title: "屏幕截图",
+                             caption: "单击选中高亮范围，或拖动自由框选，支持标注、钉图与翻译。",
+                             shortcut: tool.hotKey?.displayName) {
+                    heroActions
                 }
-                .controlSize(.large).disabled(tool.busy)
-                if tool.busy { Button("取消", action: tool.cancel).controlSize(.large) }
-            } footer: {
-                quickLinks
             }
 
             if tool.needsPermission {
                 VStack(alignment: .leading, spacing: 8) {
-                    SettingsNotice(text: "截图需要「屏幕录制」权限。", tone: .orange, symbol: "lock.shield")
+                    SettingsNotice(text: "截图需要「屏幕录制」权限。", tone: attention, symbol: "lock.shield")
                     HStack(spacing: 8) {
-                        Button("申请屏幕录制权限", action: tool.requestScreenPermission)
-                        Button("打开系统设置", action: tool.openScreenSettings)
-                    }.controlSize(.small)
+                        Button("申请权限", action: tool.requestScreenPermission)
+                            .buttonStyle(SettingsPrimaryButtonStyle()).controlSize(.small)
+                        Button("系统设置", action: tool.openScreenSettings)
+                            .buttonStyle(SettingsSecondaryButtonStyle()).controlSize(.small)
+                    }
                 }
             } else if !tool.status.isEmpty {
                 SettingsNotice(text: tool.status)
             }
 
-            SettingsCard(title: "快捷键", caption: "截取下拉菜单时，先展开菜单，再按截图快捷键。选区模式会保留展开的菜单。") {
+            SettingsCard(title: "快捷键", caption: "截取下拉菜单时，先展开菜单再按快捷键。") {
                 SettingsRow(title: "开始截图", symbol: "camera.viewfinder") {
                     HStack(spacing: 6) {
-                        ShortcutRecorder(chord: Binding(get: { tool.hotKey }, set: { tool.setHotKey($0) }))
-                            .frame(width: 170)
                         if let chord = tool.hotKey, !tool.hotKeyIsActive {
-                            Button("重试") { tool.setHotKey(chord) }.controlSize(.small)
+                            Button("重试") { tool.setHotKey(chord) }
+                                .buttonStyle(SettingsSecondaryButtonStyle()).controlSize(.small)
                         }
                         if tool.hotKey != nil {
-                            Button("清除") { tool.setHotKey(nil) }.controlSize(.small)
+                            Button("清除") { tool.setHotKey(nil) }
+                                .buttonStyle(SettingsSecondaryButtonStyle()).controlSize(.small)
                         }
+                        ShortcutRecorder(chord: Binding(get: { tool.hotKey }, set: { tool.setHotKey($0) }))
                     }
                 }.shortcutDestination("capture.shortcut")
                 if !tool.hotKeyError.isEmpty {
-                    HStack(spacing: 8) {
-                        Text(tool.hotKeyError).font(.caption).foregroundStyle(.orange)
-                        if let rejected = tool.rejectedShortcut, let inspect {
-                            Button("查看占用 " + rejected.displayName) { inspect(rejected) }
-                                .buttonStyle(.link).font(.caption)
+                    HStack(spacing: 10) {
+                        Text(tool.hotKeyError).font(.caption).foregroundStyle(attention)
+                        if let rejected = tool.rejectedShortcut {
+                            if let inspect {
+                                Button("查看占用 " + rejected.displayName) { inspect(rejected) }
+                                    .buttonStyle(.plain)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(accent)
+                            }
+                            if tool.suggestFreeHotKey != nil {
+                                Button("改用空闲键") { tool.useSuggestedFreeHotKey() }
+                                    .buttonStyle(SettingsSecondaryButtonStyle())
+                                    .controlSize(.mini)
+                            }
                         }
                     }
-                    .padding(.horizontal, 16).padding(.bottom, 6)
+                    .padding(.horizontal, 16).padding(.bottom, 8)
                 }
                 if let extraShortcuts {
                     SettingsDivider()
@@ -78,7 +96,7 @@ struct ScreenshotSettingsView: View {
                 SettingsDivider()
                 if tool.mode.usesSelection {
                     SettingsRow(title: "完成后",
-                                caption: tool.mode == .scroll ? "手动滚动并自动拼接，再复制、翻译或保存。" : "进入标注，再选择复制、保存、钉图或翻译。") {
+                                caption: tool.mode == .scroll ? "手动滚动自动拼接，再复制、翻译或保存。" : "进入标注，再选择复制、保存、钉图或翻译。") {
                         EmptyView()
                     }
                 } else {
@@ -91,11 +109,13 @@ struct ScreenshotSettingsView: View {
                     }
                 }
                 SettingsDivider()
-                SettingsRow(title: "保存位置", caption: tool.directory.path) {
+                SettingsRow(title: "保存位置", caption: (tool.directory.path as NSString).abbreviatingWithTildeInPath) {
                     HStack(spacing: 6) {
                         Button("打开") { tool.openDirectory() }
+                            .buttonStyle(SettingsSecondaryButtonStyle()).controlSize(.small)
                         Button("更改…", action: tool.chooseFolder)
-                    }.controlSize(.small)
+                            .buttonStyle(SettingsSecondaryButtonStyle()).controlSize(.small)
+                    }
                 }
                 if tool.mode.usesSelection || !tool.clipboard {
                     SettingsDivider()
@@ -108,7 +128,7 @@ struct ScreenshotSettingsView: View {
                 }
                 SettingsDivider()
                 SettingsRow(title: "截图时隐藏 QuintBar 窗口",
-                            caption: "关闭时可以截取工作台和设置弹窗。截图工具栏始终不会入镜。") {
+                            caption: "关闭时可截取工作台和设置弹窗。") {
                     Toggle("截图时隐藏 QuintBar 窗口", isOn: $tool.hideWorkbench)
                         .labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
@@ -124,12 +144,15 @@ struct ScreenshotSettingsView: View {
             if tool.recent != nil || tool.lastRegion != nil {
                 SettingsCard(title: "当前会话") {
                     SettingsRow(title: "上次截图与选区", caption: "清除后不影响钉图、暂存架或已保存文件。", symbol: "photo") {
-                        Button("清除", action: tool.clearRecent).disabled(tool.busy)
+                        Button("清除", action: tool.clearRecent)
+                            .buttonStyle(SettingsSecondaryButtonStyle())
+                            .controlSize(.small)
+                            .disabled(tool.busy)
                     }
                 }
             }
             SettingsCard(title: "反馈") {
-                SettingsRow(title: "截图后显示结果卡", caption: "可拖动缩略图到其他应用，或继续钉图、取字、翻译与放入暂存架。") {
+                SettingsRow(title: "截图后显示结果卡", caption: "可拖出缩略图，或继续钉图、取字、翻译与入架。") {
                     Toggle("", isOn: $tool.showsResultCard).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
                 SettingsDivider()
@@ -152,10 +175,37 @@ struct ScreenshotSettingsView: View {
         }
     }
 
-    @ViewBuilder private var quickLinks: some View {
-        let hasHistory = tool.lastRegion != nil || tool.recent != nil || tool.pinnedCount > 0
-        if hasHistory || openShelf != nil {
-            HStack(spacing: 14) {
+    @ViewBuilder
+    private var heroActions: some View {
+        Button(action: tool.capture) {
+            Label("开始截图", systemImage: "camera.viewfinder")
+        }
+        .buttonStyle(SettingsPrimaryButtonStyle())
+        .disabled(tool.busy)
+
+        Button(action: tool.captureScrollingArea) {
+            Label("长截图", systemImage: "rectangle.expand.vertical")
+        }
+        .buttonStyle(SettingsSecondaryButtonStyle())
+        .disabled(tool.busy)
+
+        if let openShelf {
+            Button(action: openShelf) {
+                Label("暂存架", systemImage: "tray.full")
+            }
+            .buttonStyle(SettingsSecondaryButtonStyle())
+        }
+
+        if tool.busy {
+            Button("取消", action: tool.cancel)
+                .buttonStyle(SettingsSecondaryButtonStyle())
+        }
+    }
+
+    private var historyChips: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider().opacity(0.65)
+            HStack(spacing: 8) {
                 if tool.lastRegion != nil {
                     Button(action: tool.repeatArea) { Label("重复上次选区", systemImage: "arrow.counterclockwise") }
                         .disabled(tool.busy)
@@ -175,12 +225,10 @@ struct ScreenshotSettingsView: View {
                 if tool.pinnedCount > 0 {
                     Button(action: { tool.closePins(asking: true) }) { Label("关闭 \(tool.pinnedCount) 张钉图", systemImage: "pin.slash") }
                 }
-                if let openShelf {
-                    Button(action: openShelf) { Label("暂存架", systemImage: "tray.full") }
-                }
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.borderless)
-            .font(.callout)
+            .buttonStyle(SettingsSecondaryButtonStyle())
+            .controlSize(.small)
         }
     }
 }

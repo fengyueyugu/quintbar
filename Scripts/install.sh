@@ -56,7 +56,14 @@ else
     install_root="$QUINTBAR_INSTALL_ROOT"
 fi
 destination="$install_root/QuintBar.app"
-mkdir -p "$install_root"
+mkdir -p "$install_root" 2>/dev/null || {
+    printf '无法写入安装目录：%s\n如无管理员权限，请改用：QUINTBAR_INSTALL_ROOT="$HOME/Applications" bash Scripts/install.sh\n' "$install_root" >&2
+    exit 1
+}
+if [[ ! -w "$install_root" ]]; then
+    printf '当前用户对 %s 没有写入权限，请使用 sudo 或指定 QUINTBAR_INSTALL_ROOT="$HOME/Applications"。\n' "$install_root" >&2
+    exit 1
+fi
 exec 9>>"$install_root/.quintbar-install.lock"
 /usr/bin/lockf -t 30 9
 
@@ -115,7 +122,16 @@ if [[ -e "$destination" ]]; then
         [[ "$app_bid" == "$installed_id" && "$prev" =~ ^[0-9]+$ && "$build" -gt "$prev" ]] || {
             echo '当前版本已变化或更新渠道不匹配，已取消安装。' >&2; exit 1; }
     fi
-    python3 Scripts/signing-continuity.py --allow-adhoc-migration "$destination" "$app"
+    python3_ok=0
+    if [[ -x /Library/Developer/CommandLineTools/usr/bin/python3 || -x /Applications/Xcode.app/Contents/Developer/usr/bin/python3 ]] || xcode-select -p >/dev/null 2>&1; then
+        python3_ok=1
+    fi
+    if [[ "$python3_ok" == 1 ]]; then
+        python3 Scripts/signing-continuity.py --allow-adhoc-migration "$destination" "$app"
+    else
+        echo '未检测到 Xcode 命令行工具，无法执行签名连续性检查；请先运行 xcode-select --install。' >&2
+        exit 1
+    fi
     if [[ "$check_only" == 1 ]]; then exit 0; fi
     bash Scripts/backup-update.sh "$destination" "$app" "$rollback"
     if [[ "$require_closed" == 1 ]]; then

@@ -81,7 +81,9 @@ def verify_pair(identity):
             src = folder / "sample.c"
             obj = folder / ("fixture-" + str(i))
             src.write_text("int main(void) { return " + str(i) + "; }\n")
-            command(["/usr/bin/xcrun", "clang", src, "-o", obj])
+            if subprocess.run(["/usr/bin/xcrun", "clang", str(src), "-o", str(obj)],
+                              capture_output=True).returncode != 0:
+                raise RuntimeError("未能调用 Xcode 命令行编译工具，请先运行 xcode-select --install 后重试。")
             command(["/usr/bin/codesign", "--force", "--keychain", CHAIN, "--sign", identity,
                      "--identifier", "local.quintbar.signing-continuity-test", obj])
             command(["/usr/bin/codesign", "--verify", "--strict", obj])

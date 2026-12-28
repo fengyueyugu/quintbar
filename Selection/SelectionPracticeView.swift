@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SelectionPracticeView: View {
     private let board: NSPasteboard
+    @Environment(\.colorScheme) private var scheme
     @State private var source = "春风吹过湖面，留下一圈圈涟漪。"
     @State private var destination = ""
     @State private var copied: String?
@@ -45,7 +46,8 @@ struct SelectionPracticeView: View {
                 }
             }
             if field == .destination, !destination.isEmpty, destination == copied {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(scheme == .dark ? Color(red: 0.50, green: 0.89, blue: 0.65) : Color(red: 0.08, green: 0.42, blue: 0.25))
                     .help("与刚复制的文字一致").accessibilityLabel("与刚复制的文字一致")
             }
         }

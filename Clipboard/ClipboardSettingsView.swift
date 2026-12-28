@@ -60,14 +60,18 @@ struct ClipboardSettingsView: View {
             symbol: "doc.on.clipboard",
             tint: accent,
             title: "剪贴板历史",
-            caption: "所有记录以 AES-GCM 加密存放于本机 0700/0600 目录（零钥匙串弹窗、不上云、不进入可携带配置），自动跳过密码管理器与安全输入。",
+            caption: "仅保存在本机并加密存储，自动跳过密码管理器。",
             shortcut: shortcutDisplay
         ) {
-            Toggle("启用剪贴板历史", isOn: Binding(
+            Toggle("启用", isOn: Binding(
                 get: { controller.settings.enabled },
                 set: { controller.setEnabled($0) }
             ))
             .toggleStyle(.switch)
+            .controlSize(.small)
+            .accessibilityLabel("启用剪贴板历史")
+
+            Divider().frame(height: 18).padding(.horizontal, 2)
 
             Button("打开历史面板") {
                 controller.showPanel()
@@ -117,7 +121,7 @@ struct ClipboardSettingsView: View {
                     .workbenchSecondaryText()
                 Text("·")
                     .workbenchTertiaryText()
-                Text("\(usedText) / \(budgetMB) MiB")
+                Text("\(usedText) / \(budgetMB) MB")
                     .font(.system(size: 12.5).monospacedDigit())
                     .workbenchSecondaryText()
                 Spacer()
@@ -188,8 +192,8 @@ struct ClipboardSettingsView: View {
 
     private var retentionAndStorageCard: some View {
         SettingsCard(
-            title: "容量预算与生命周期",
-            caption: "超出上限时按时间自动淘汰最旧的未固定记录；单条上限 16 MiB。"
+            title: "保留策略",
+            caption: "超出上限时淘汰最旧的未固定记录，单条上限 16 MB。"
         ) {
             SettingsRow(title: "最大保留条数", symbol: "list.number") {
                 HStack(spacing: 5) {
@@ -204,7 +208,7 @@ struct ClipboardSettingsView: View {
                 }
             }
             SettingsDivider()
-            SettingsRow(title: "加密磁盘总预算", symbol: "internaldrive") {
+            SettingsRow(title: "空间上限", symbol: "internaldrive") {
                 let currentMB = max(16, controller.settings.maxTotalBytes / (1024 * 1024))
                 HStack(spacing: 5) {
                     ForEach([32, 64, 128, 256], id: \.self) { mb in
@@ -219,8 +223,8 @@ struct ClipboardSettingsView: View {
             }
             SettingsDivider()
             SettingsRow(
-                title: "退出 QuintBar 时自动清空历史",
-                caption: "关闭时跨重启加密保留；开启后每次退出应用都会销毁全部历史密文与本地密钥。",
+                title: "退出时清空历史",
+                caption: "关闭时在重启后保留历史记录。",
                 symbol: "trash.slash"
             ) {
                 Toggle("退出 QuintBar 时自动清空历史", isOn: Binding(
@@ -235,33 +239,15 @@ struct ClipboardSettingsView: View {
     }
 
     private func pillChoice(label: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 11.5, weight: selected ? .semibold : .medium, design: .rounded).monospacedDigit())
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(selected ? accent : .primary.opacity(0.78))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(
-                    Capsule()
-                        .fill(selected ? accent.opacity(scheme == .dark ? 0.18 : 0.11) : Color.primary.opacity(0.045))
-                )
-                .overlay {
-                    if selected {
-                        Capsule().strokeBorder(accent.opacity(0.34), lineWidth: 1)
-                    }
-                }
-        }
-        .buttonStyle(WorkbenchPress())
+        WorkbenchPillButton(title: label, selected: selected, tint: accent, action: action)
     }
 
     // MARK: - Excluded Applications (Iconified Chips)
 
     private var excludedAppsCard: some View {
         SettingsCard(
-            title: "隐私忽略应用（\(controller.settings.excludedBundleIDs.count)）",
-            caption: "当下列密码管理器或敏感应用位于前台时，复制的内容绝不记入历史。"
+            title: "忽略应用（\(controller.settings.excludedBundleIDs.count)）",
+            caption: "在这些应用前台复制的内容不会记入历史。"
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 8)], spacing: 8) {
@@ -279,7 +265,7 @@ struct ClipboardSettingsView: View {
                     .controlSize(.small)
                     .workbenchSecondaryButton()
 
-                    Button(showingCustomBundleInput ? "收起手动输入" : "手动输入 Bundle ID…") {
+                    Button(showingCustomBundleInput ? "收起手动输入" : "按标识添加…") {
                         showingCustomBundleInput.toggle()
                     }
                     .controlSize(.small)

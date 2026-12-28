@@ -440,6 +440,25 @@ enum WorkbenchRoute: Equatable {
             }
             return nil
         }
+        screenshots.suggestFreeHotKey = { [weak self] excluding in
+            guard let self else { return nil }
+            let candidates: [ShortcutChord] = [
+                ShortcutChord(keyCode: 0, modifiers: [.control, .shift, .command]),   // ^⇧⌘A
+                ShortcutChord(keyCode: 0, modifiers: [.option, .shift, .command]),    // ⌥⇧⌘A
+                ShortcutChord(keyCode: 0, modifiers: [.control, .option, .command]),  // ^⌥⌘A
+                ShortcutChord(keyCode: 1, modifiers: [.control, .option, .command]),  // ^⌥⌘S
+                ShortcutChord(keyCode: 1, modifiers: [.control, .shift, .command]),   // ^⇧⌘S
+                ShortcutChord(keyCode: 1, modifiers: [.option, .shift, .command]),    // ⌥⇧⌘S
+                ShortcutChord(keyCode: 21, modifiers: [.control, .shift, .command]),  // ^⇧⌘4
+                ShortcutChord(keyCode: 21, modifiers: [.option, .shift, .command])    // ⌥⇧⌘4
+            ]
+            return candidates.first { candidate in
+                candidate != excluding &&
+                candidate != self.screenshots.recordingHotKey &&
+                self.screenshots.externalHotKeyConflict?(candidate) == nil &&
+                CarbonSlot.inspect(candidate) == .available
+            }
+        }
         keyLauncher.reservedHotKeysProvider = { [weak self] in
             guard let self else { return [] }
             var list: [(String, ShortcutChord)] = []
@@ -691,22 +710,7 @@ enum WorkbenchRoute: Equatable {
         permissionResetMessage = "正在清除授权记录…"
         Task.detached {
             let services = ["Accessibility", "ScreenCapture"]
-            var failed: [String] = []
-            for service in services {
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-                process.arguments = ["reset", service, bundleID]
-                do {
-                    try process.run()
-                    process.waitUntilExit()
-                    if process.terminationStatus != 0 {
-                        failed.append(service)
-                    }
-                } catch {
-                    failed.append(service)
-                }
-            }
-            let failedServices = failed
+            let failedServices = services.filter { !Self.runTCCReset(service: $0, bundleID: bundleID) }
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.accessPromptIssued = false
@@ -719,6 +723,26 @@ enum WorkbenchRoute: Equatable {
                 }
             }
         }
+    }
+
+    nonisolated private static func runTCCReset(service: String, bundleID: String) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        process.arguments = ["reset", service, bundleID]
+        do {
+            try process.run()
+        } catch {
+            return false
+        }
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
+        if !process.isRunning { done.signal() }
+        if done.wait(timeout: .now() + 5.0) == .timedOut {
+            process.terminate()
+            _ = done.wait(timeout: .now() + 0.5)
+            return false
+        }
+        return process.terminationStatus == 0
     }
 
     func refreshNotificationStatus() {
@@ -895,6 +919,9 @@ enum WorkbenchRoute: Equatable {
             addFinderToolbarButton(force: false)
             return
         }
+        // Re-enabling after `ignore` strips the toolbar item unless we clear the
+        // one-shot registration flag first (matches Scripts/install.sh).
+        settings.removeObject(forKey: Self.finderToolbarRegisteredKey)
         Task.detached(priority: .utility) {
             for args in [["-e", "ignore", "-i", extID], ["-a", appexURL.path], ["-e", "use", "-i", extID]] {
                 let p = Process()

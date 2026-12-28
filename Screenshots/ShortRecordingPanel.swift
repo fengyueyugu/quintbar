@@ -446,6 +446,7 @@ private struct VideoTrimTimelineBar: View {
 
 private struct ShortRecordingPanelView: View {
     @ObservedObject var controller: ShortRecordingController
+    @Environment(\.colorScheme) private var scheme
     let onClose: () -> Void
 
     @State private var trimStart: Double = 0
@@ -500,8 +501,7 @@ private struct ShortRecordingPanelView: View {
                         Label("停止", systemImage: "stop.fill")
                             .padding(.horizontal, 4)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(FeatureTint.recording)
+                    .buttonStyle(SettingsPrimaryButtonStyle(fillOverride: Color(red: 0.78, green: 0.22, blue: 0.20), inkOverride: .white))
                     .keyboardShortcut(.defaultAction)
                 }
                 .padding(.top, 14)
@@ -594,7 +594,7 @@ private struct ShortRecordingPanelView: View {
             if let msg = exportStatus ?? controller.statusMessage, !msg.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: savedURL != nil ? "checkmark.circle.fill" : "info.circle")
-                        .foregroundStyle(savedURL != nil ? Color.green : Color.secondary)
+                        .foregroundStyle(savedURL != nil ? SettingsPalette.success(for: scheme) : Color.secondary)
                     Text(msg).font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     if let savedURL {
@@ -653,8 +653,7 @@ private struct ShortRecordingPanelView: View {
                         Label("保存 MP4…", systemImage: "square.and.arrow.down")
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(FeatureTint.recording)
+                .buttonStyle(SettingsPrimaryButtonStyle(fillOverride: Color(red: 0.78, green: 0.22, blue: 0.20), inkOverride: .white))
                 .disabled(isExporting)
             }
         }

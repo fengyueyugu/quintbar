@@ -4,27 +4,17 @@ import UniformTypeIdentifiers
 struct FinderMenuSettingsView: View {
     @State private var disabled = FinderMenuPreferences.disabled
     @State private var layout = FinderMenuPreferences.layout
-    @State private var defaultIconStyle = FinderMenuPreferences.defaultIconStyle
-    @State private var commandIconStyles = FinderMenuPreferences.commandIconStyles
     @State private var actionPlacements = FinderMenuPreferences.actionPlacements
     @State private var actionOrder: [FinderCommand] = FinderMenuPreferences.resolvedActionOrder(FinderMenuPreferences.actionOrder)
     @State private var draggedCommand: FinderCommand?
     @State private var message: String?
-    private let columns = [GridItem(.adaptive(minimum: 185), spacing: 12)]
+    @Environment(\.colorScheme) private var scheme
+    private let columns = [GridItem(.adaptive(minimum: 190), spacing: 12)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    HStack(spacing: 7) {
-                        Image(nsImage: FinderMenuIcons.brandLogoImage(size: 16))
-                            .renderingMode(.original)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("一级菜单显示方式").font(.callout.weight(.semibold))
-                            Text(layout.caption).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer(minLength: 12)
+        VStack(alignment: .leading, spacing: 14) {
+            SettingsCard {
+                SettingsRow(title: "一级菜单显示方式", caption: layout.caption) {
                     Picker("显示方式", selection: Binding(
                         get: { layout },
                         set: { next in
@@ -45,43 +35,25 @@ struct FinderMenuSettingsView: View {
                     .pickerStyle(.segmented)
                     .frame(width: 248)
                 }
-                .padding(12)
-                .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
-
-                HStack(spacing: 10) {
-                    Text("点击每项左侧图标可单独切换样式；一键统一：").font(.caption).foregroundStyle(.secondary)
-                    Button {
-                        applyAllIconStyle(.brandColor)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(nsImage: FinderMenuIcons.brandLogoImage(size: 14))
-                                .renderingMode(.original)
-                            Text("全部用彩色 Logo")
-                        }
-                    }
-                    .controlSize(.small)
-                    Button {
-                        applyAllIconStyle(.monochrome)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "sparkles")
-                            Text("全部用语义无色")
-                        }
-                    }
-                    .controlSize(.small)
-                    Spacer()
-                }
             }
-            group("新建文件类型", caption: "同时用于 Finder 右键菜单与工具栏「新建文件」子菜单。", commands: FinderCommand.allCases.filter { $0.template != nil })
-            Divider()
+
+            groupCard(
+                "新建文件类型",
+                caption: "同时用于 Finder 右键菜单与工具栏「新建文件」子菜单。",
+                commands: FinderCommand.allCases.filter { $0.template != nil }
+            )
+
             contextActionsEditor
-            Divider()
-            group("工具栏显示开关", caption: "在 Finder 工具栏按钮的「显示开关」子菜单中使用，实时生效且不重启 Finder；扩展名开关会同步修改全局设置及选中项/当前目录第一层文件。", commands: FinderCommand.allCases.filter(\.isDisplayToggle))
-            if let message { Text(message).foregroundStyle(.red).font(.caption) }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("QuintBarFinderIconStyleDidChange"))) { _ in
-            defaultIconStyle = FinderMenuPreferences.defaultIconStyle
-            commandIconStyles = FinderMenuPreferences.commandIconStyles
+
+            groupCard(
+                "工具栏显示开关",
+                caption: "在 Finder 工具栏按钮的「显示开关」子菜单中使用，实时生效。",
+                commands: FinderCommand.allCases.filter(\.isDisplayToggle)
+            )
+
+            if let message {
+                SettingsNotice(text: message, tone: WorkbenchColors.attention(for: scheme), symbol: "exclamationmark.triangle")
+            }
         }
     }
 
@@ -121,16 +93,13 @@ struct FinderMenuSettingsView: View {
     }
 
     private var contextActionsEditor: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("右键操作").font(.headline)
-                    Text("拖动左侧把手调整顺序，右侧可为每项单独选择放在「1级」菜单或「QuintBar」下「2级」菜单。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if actionOrder != FinderMenuPreferences.defaultActionOrder {
+        SettingsCard(
+            title: "右键操作",
+            caption: "拖动调整顺序，右侧可单独选择显示在「1级」菜单或「QuintBar」子菜单。"
+        ) {
+            if actionOrder != FinderMenuPreferences.defaultActionOrder {
+                HStack {
+                    Spacer()
                     Button("恢复默认顺序") {
                         let defaults = FinderMenuPreferences.defaultActionOrder
                         if FinderMenuPreferences.saveActionOrder(defaults.map(\.rawValue)) {
@@ -140,14 +109,17 @@ struct FinderMenuSettingsView: View {
                             message = "菜单顺序暂未保存，请重试。"
                         }
                     }
+                    .workbenchSecondaryButton()
                     .controlSize(.small)
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
             }
 
             VStack(spacing: 0) {
                 ForEach(Array(actionOrder.enumerated()), id: \.element.id) { index, command in
                     if index > 0 {
-                        Divider().padding(.leading, 36)
+                        SettingsDivider()
                     }
                     contextActionRow(command)
                         .onDrag {
@@ -170,11 +142,6 @@ struct FinderMenuSettingsView: View {
                         )
                 }
             }
-            .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
-            .overlay {
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(.primary.opacity(0.08))
-            }
         }
     }
 
@@ -183,9 +150,9 @@ struct FinderMenuSettingsView: View {
         let isDragging = draggedCommand == command
         return HStack(spacing: 10) {
             Image(systemName: "line.3.horizontal")
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(.tertiary)
-                .frame(width: 18, height: 22)
+                .frame(width: 16, height: 22)
                 .help("拖动调整顺序")
                 .accessibilityLabel("拖动调整\(command.title)顺序")
 
@@ -196,7 +163,7 @@ struct FinderMenuSettingsView: View {
             .toggleStyle(.checkbox)
             .labelsHidden()
 
-            iconToggleButton(key: command.rawValue, symbol: command.semanticSymbol, label: command.title)
+            semanticIconBadge(symbol: command.semanticSymbol, muted: isHidden)
 
             Text(command.title)
                 .font(.callout)
@@ -221,95 +188,50 @@ struct FinderMenuSettingsView: View {
             .help(placement(for: command).title)
             .accessibilityLabel("\(command.title)菜单层级")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(isDragging ? Color.accentColor.opacity(0.10) : Color.clear)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(isDragging ? WorkbenchColors.accent(for: scheme).opacity(0.10) : Color.clear)
         .contentShape(Rectangle())
     }
 
-    private func style(for key: String) -> FinderMenuIconStyle {
-        commandIconStyles[key] ?? defaultIconStyle
-    }
-
-    private func applyAllIconStyle(_ target: FinderMenuIconStyle) {
-        if FinderMenuPreferences.saveDefaultIconStyle(target, clearOverrides: true) {
-            defaultIconStyle = target
-            commandIconStyles = [:]
-            UserDefaults.standard.set(target.rawValue, forKey: "menuIcons.surface.finder")
-            message = nil
-        } else {
-            message = "图标样式暂未保存，请重试。"
-        }
-    }
-
-    private func toggleItemIconStyle(key: String) {
-        let current = style(for: key)
-        let next: FinderMenuIconStyle = current == .brandColor ? .monochrome : .brandColor
-        var updated = commandIconStyles
-        if next == defaultIconStyle {
-            updated.removeValue(forKey: key)
-        } else {
-            updated[key] = next
-        }
-        if FinderMenuPreferences.saveCommandIconStyles(updated) {
-            commandIconStyles = updated
-            message = nil
-        } else {
-            message = "单项图标样式暂未保存，请重试。"
-        }
-    }
-
-    private func iconToggleButton(key: String, symbol: String, label: String) -> some View {
-        let current = style(for: key)
-        return Button {
-            toggleItemIconStyle(key: key)
-        } label: {
-            Group {
-                if current == .brandColor {
-                    Image(nsImage: FinderMenuIcons.brandLogoImage(size: 15))
-                        .renderingMode(.original)
-                } else {
-                    Image(systemName: symbol)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(.primary)
-                }
+    private func semanticIconBadge(symbol: String, muted: Bool) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(muted ? Color.secondary.opacity(0.6) : Color.primary.opacity(0.86))
+            .frame(width: 24, height: 24)
+            .background(Color.primary.opacity(scheme == .dark ? 0.065 : 0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(scheme == .dark ? 0.12 : 0.08), lineWidth: 0.65)
             }
-            .frame(width: 22, height: 22)
-            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
-        }
-        .buttonStyle(.plain)
-        .help("\(label)图标：当前为\(current.title)，点击切换为\((current == .brandColor ? FinderMenuIconStyle.monochrome : .brandColor).title)")
-        .accessibilityLabel("切换\(label)菜单图标样式")
+            .accessibilityHidden(true)
     }
 
-    private func group(_ title: String, caption: String? = nil, commands: [FinderCommand]) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline)
-                if let caption {
-                    Text(caption).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+    private func groupCard(_ title: String, caption: String? = nil, commands: [FinderCommand]) -> some View {
+        SettingsCard(title: title, caption: caption) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                 ForEach(commands) { command in
-                    HStack(spacing: 6) {
+                    let isHidden = disabled.contains(command.rawValue)
+                    HStack(spacing: 8) {
                         Toggle(isOn: Binding(
-                            get: { !disabled.contains(command.rawValue) },
+                            get: { !isHidden },
                             set: { _ in toggleCommand(command) }
                         )) { EmptyView() }
                         .toggleStyle(.checkbox)
                         .labelsHidden()
 
-                        iconToggleButton(key: command.rawValue, symbol: command.semanticSymbol, label: command.title)
+                        semanticIconBadge(symbol: command.semanticSymbol, muted: isHidden)
 
                         Text(command.title)
                             .font(.callout)
                             .lineLimit(1)
-                            .foregroundStyle(disabled.contains(command.rawValue) ? .secondary : .primary)
+                            .foregroundStyle(isHidden ? .secondary : .primary)
                             .onTapGesture { toggleCommand(command) }
                     }
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
         }
     }
 }

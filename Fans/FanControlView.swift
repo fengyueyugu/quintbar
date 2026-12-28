@@ -158,10 +158,11 @@ struct FanControlView: View {
                         }.fixedSize().disabled(controller.busy)
                         Spacer()
                         Button("恢复系统自动") { controller.automatic(index: selected) }
+                            .workbenchSecondaryButton()
                             .disabled(!controller.mayStop && (!authorization.canStart || !sample.fans.contains { (selected == -1 || $0.id == selected) && $0.mode == 1 }))
                         Button("增强散热") {
                             controller.boost(index: selected, rpm: requestedRPM, minutes: minutes)
-                        }.buttonStyle(.borderedProminent).disabled(!authorization.canStart || !controllable)
+                        }.workbenchActionButton(primary: true).disabled(!authorization.canStart || !controllable)
                     }
                     Text("到时、睡眠或退出 QuintBar 会交还系统控制。提前结束本次增强无需再次验证。")
                         .font(.caption).foregroundStyle(.secondary)
@@ -280,7 +281,7 @@ private struct FanAuthorizationView: View {
             if options.mode == .touchID && !options.touchIDAvailable {
                 Text("指纹暂不可用，无法开始调节。可撤销授权，改回每次由系统验证。")
             } else {
-                Text(options.mode.explanation + "QuintBar 不读取、保存或上传系统密码。")
+                Text(options.mode.explanation)
                     .font(.caption).workbenchSecondaryText()
             }
             if !controller.authorizationNote.isEmpty {

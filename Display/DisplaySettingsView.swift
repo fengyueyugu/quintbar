@@ -106,8 +106,8 @@ struct DisplaySettingsView: View {
         SettingsHero(
             symbol: "display.2",
             tint: accent,
-            title: "显示器与屏幕助手",
-            caption: "按显示器硬件指纹独立记忆亮度、暖色护眼、HiDPI 清晰缩放与刷新率；切换显示模式内置 15 秒超时自动回滚保护。"
+            title: "显示器",
+            caption: "按显示器独立记忆亮度、夜览、缩放与刷新率，切换模式支持自动回滚。"
         ) {
             Button(controller.nightShift.isEnabled ? "关闭夜览" : "开启夜览") {
                 _ = controller.toggleNightShift()
@@ -130,12 +130,8 @@ struct DisplaySettingsView: View {
                      : "已连接 \(controller.displays.count) 台显示器 · 状态栏菜单与扩展面板可直接快捷调光")
                     .font(.system(size: 12.5, weight: .medium))
                     .workbenchSecondaryText()
+                    .help(controller.selectedDisplay?.fingerprint.shortHexLabel ?? "")
                 Spacer()
-                if let active = controller.selectedDisplay {
-                    Text(active.fingerprint.shortHexLabel)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .workbenchTertiaryText()
-                }
             }
         }
     }
@@ -186,7 +182,7 @@ struct DisplaySettingsView: View {
     private var displaySelectorStrip: some View {
         SettingsCard(
             title: "选择要调节的显示器（\(controller.displays.count)）",
-            caption: "按硬件标识（Vendor + Product + Serial）独立保存设置，拔插或切换主副屏后自动归位。"
+            caption: "按显示器独立记忆设置，拔插或切换主副屏后自动归位。"
         ) {
             if controller.displays.isEmpty {
                 Text("当前没有读取到在线显示器。")
@@ -654,25 +650,7 @@ struct DisplaySettingsView: View {
     }
 
     private func pillButton(label: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 11.5, weight: selected ? .semibold : .medium, design: .rounded).monospacedDigit())
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(selected ? accent : .primary.opacity(0.78))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(
-                    Capsule()
-                        .fill(selected ? accent.opacity(scheme == .dark ? 0.18 : 0.11) : Color.primary.opacity(0.045))
-                )
-                .overlay {
-                    if selected {
-                        Capsule().strokeBorder(accent.opacity(0.34), lineWidth: 1)
-                    }
-                }
-        }
-        .buttonStyle(WorkbenchPress())
+        WorkbenchPillButton(title: label, selected: selected, tint: accent, action: action)
     }
 
     private func overrideTitle(_ state: DisplayModeController.OverrideState) -> String {

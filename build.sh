@@ -75,16 +75,20 @@ if [[ -f "Deploy/QuintBarSigning.cer" ]]; then
 fi
 
 if [[ "$QUINTBAR_ENABLE_GESTURES" == "1" ]]; then
+    echo '构建手势核心…'
     bash Gestures/build.sh "$app/Contents/Helpers"
     bash Scripts/sign-code.sh --identifier QuintBarTouch "$app/Contents/Helpers/QuintBarTouch"
 fi
 if [[ "$QUINTBAR_ENABLE_FINDER" == "1" ]]; then
+    echo '构建 Finder 扩展…'
     bash Finder/build.sh "$app" "${QUINTBAR_SWIFT_COMPAT_FLAGS[@]}"
 fi
 if [[ "$QUINTBAR_ENABLE_FANS" == "1" ]]; then
+    echo '构建风扇组件…'
     bash Fans/build.sh "$app"
 fi
 
+echo '编译 Swift 主程序…'
 quintbar_collect_all_sources
 jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 xcrun swiftc -j "$jobs" -O -swift-version 5 -target "$QUINTBAR_TARGET" \
@@ -94,6 +98,9 @@ xcrun swiftc -j "$jobs" -O -swift-version 5 -target "$QUINTBAR_TARGET" \
 
 bash Scripts/sign-code.sh --options runtime --entitlements App/QuintBar.entitlements "$app"
 codesign --verify --deep --strict "$app"
+if codesign -dvv "$app" 2>&1 | grep -qi '^Signature=adhoc'; then
+    printf '提示：当前使用临时签名。如需平滑覆盖升级并保留系统权限，请运行：python3 Scripts/local-signing.py setup\n'
+fi
 
 archive="$PWD/build/QuintBar.zip"
 [[ ! -d "$archive" ]] || { echo "目录占用了构建产物路径 $archive" >&2; exit 1; }

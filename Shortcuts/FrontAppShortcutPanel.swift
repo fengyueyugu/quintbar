@@ -100,6 +100,7 @@ final class FrontAppShortcutPanel: NSObject, NSWindowDelegate {
 
 private struct FrontAppShortcutPanelView: View {
     @ObservedObject var model: FrontAppShortcutModel
+    @Environment(\.colorScheme) private var scheme
     @State private var selectedID: String?
     let onCheckConflict: (ShortcutChord) -> Void
     let onClose: () -> Void
@@ -127,7 +128,7 @@ private struct FrontAppShortcutPanelView: View {
             if let app = model.targetApp, let note = model.report?.unavailable[app.id] {
                 Label(note, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(scheme == .dark ? Color(red: 0.98, green: 0.82, blue: 0.46) : Color(red: 0.60, green: 0.34, blue: 0.04))
             }
 
             TextField("按动作名称、菜单路径或组合键筛选…", text: $model.query)

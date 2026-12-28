@@ -1,32 +1,90 @@
 import AppKit
 import SwiftUI
 
+private struct WorkbenchSection: Identifiable {
+    let id: String
+    let title: String
+    let icon: String
+    let pages: [ToolPage]
+
+    static let all: [WorkbenchSection] = [
+        .init(id: "capture", title: "截图与录屏", icon: "camera.viewfinder", pages: [.screenshots, .recording, .ocr]),
+        .init(id: "media", title: "图片与 PDF", icon: "photo.on.rectangle.angled", pages: [.imageTools, .imageTranslation, .pdfTools]),
+        .init(id: "launch", title: "效率启动", icon: "magnifyingglass.circle", pages: [.quickTools, .keyLauncher, .clipboard]),
+        .init(id: "input", title: "输入与手势", icon: "keyboard", pages: [.keyboard, .gestures, .selection, .shortcuts]),
+        .init(id: "workspace", title: "窗口与显示", icon: "macwindow.on.rectangle", pages: [.windowGather, .display, .menuBar]),
+        .init(id: "files", title: "文件与应用", icon: "folder", pages: [.finder, .appUninstaller]),
+        .init(id: "device", title: "设备与电源", icon: "cpu", pages: [.fans, .power, .interconnect])
+    ]
+
+    static func containing(_ page: ToolPage) -> WorkbenchSection? {
+        all.first { $0.pages.contains(page) }
+    }
+}
+
 private extension ToolPage {
-    var summary: String {
+    var shortTitle: String {
+        switch self {
+        case .screenshots: "截图"
+        case .recording: "录屏"
+        case .ocr: "取字"
+        case .imageTools: "图片压缩"
+        case .imageTranslation: "图片翻译"
+        case .pdfTools: "PDF"
+        case .quickTools: "快捷工具"
+        case .keyLauncher: "键位直达"
+        case .clipboard: "剪贴板"
+        case .keyboard: "键盘"
+        case .gestures: "手势"
+        case .selection: "划词"
+        case .shortcuts: "快捷键查询"
+        case .windowGather: "窗口汇聚"
+        case .display: "显示器"
+        case .menuBar: "菜单栏"
+        case .finder: "Finder"
+        case .appUninstaller: "应用卸载"
+        case .fans: "监控与风扇"
+        case .power: "电源与休眠"
+        case .interconnect: "设备互联"
+        default: title
+        }
+    }
+
+    var hasSettingsHero: Bool {
+        switch self {
+        case .screenshots, .recording, .ocr, .imageTools, .imageTranslation, .pdfTools,
+             .clipboard, .keyLauncher, .display, .appUninstaller, .interconnect:
+            true
+        default:
+            false
+        }
+    }
+
+    var conciseSummary: String {
         switch self {
         case .overview: ""
-        case .settings: "快捷操作、启动选项、用户插件与可携带配置。"
-        case .quickTools: "搜索应用、文件和项目，或直接执行系统指令。"
-        case .keyLauncher: "在可视化物理键帽图上绑定常用应用与高频内置动作，支持呼出浮窗单键启动与修饰键免弹窗直达。"
-        case .clipboard: "在本机加密保留最近复制的文本、图片与文件引用，跳过密码管理器，支持搜索与可选自动粘贴。"
-        case .windowGather: "把应用汇聚到不同桌面，按布局平铺或在顶部浮动栏切换。"
-        case .display: "按显示器硬件指纹独立记忆亮度、夜晚护眼、HiDPI 清晰缩放与刷新率，切换显示模式内置 15 秒超时自动回滚。"
-        case .menuBar: "按显示器管理被遮挡的用户应用，自动过滤系统图标。"
-        case .gestures: "为触控板手势绑定快捷键，按应用分别生效。"
-        case .keyboard: "为不同键盘改键，或用一个按键执行多步操作。"
-        case .shortcuts: "查询任意组合键的归属与冲突，或打开当前应用速查。"
-        case .finder: "把文件操作放进 Finder 的上下文菜单。"
-        case .pdfTools: "纯离线流式压缩 PDF、自动克隆书签目录并预检数字签名风险，支持合并、按页提取与旋转。"
-        case .appUninstaller: "查看本机应用体积与最近使用时间，核对精确 Bundle ID 关联数据后安全移入废纸篓。"
-        case .selection: "选择划词方向、工具栏外观和文本操作。"
-        case .screenshots: "框选、标注与交付截图。"
-        case .recording: "区域录制视频，结束后拖拽剪辑。"
-        case .ocr: "框选屏幕区域，离线识别文字。"
-        case .imageTranslation: "识别图片上的外文段落，通过 Apple 原生离线翻译或本机 oMLX 将中文覆盖回原图版面。"
-        case .imageTools: "本机离线批量压缩图片与转换格式，默认剥离 GPS 并输出独立副本。"
-        case .fans: "查看网络、CPU、内存、磁盘与温度，管理风扇转速。"
-        case .power: "在出行休眠与服务器常驻间一键切换，体检阻止休眠应用并支持远程防偷窥黑屏与合盖常驻。"
-        case .interconnect: "基于系统原生「通用控制」的 BLE 防断联保活、雷雳自动发现亮屏联动，以及主控端一键断开/恢复（无钥匙串弹窗）。"
+        case .settings: "快捷键、启动项、插件与配置"
+        case .quickTools: "搜索应用、文件与系统指令"
+        case .keyLauncher: "按物理键位快速启动应用或动作"
+        case .clipboard: "本机加密保存近期复制记录"
+        case .windowGather: "跨桌面汇聚、平铺与工作区模板"
+        case .display: "多屏亮度、夜览、缩放与刷新率"
+        case .menuBar: "收纳并找回被遮挡的菜单栏应用"
+        case .gestures: "为触控板多指手势绑定快捷键"
+        case .keyboard: "按设备改键或编排多步按键"
+        case .shortcuts: "查询组合键归属与冲突"
+        case .finder: "定制 Finder 右键菜单与文件操作"
+        case .pdfTools: "离线压缩、合并、提取与旋转 PDF"
+        case .appUninstaller: "查看占用并安全移入废纸篓"
+        case .selection: "划词动作与浮层样式"
+        case .screenshots: "框选、标注与快速交付"
+        case .recording: "区域录屏与快速裁剪"
+        case .ocr: "框选屏幕区域离线识别文字"
+        case .imageTranslation: "识别图片外文并原位回填译文"
+        case .imageTools: "离线批量压缩图片与转换格式"
+        case .fans: "系统负载、温度与风扇转速"
+        case .power: "出行休眠与服务器常驻切换"
+        case .interconnect: "配合通用控制保持连接与联动亮屏"
         }
     }
 }
@@ -34,18 +92,15 @@ private extension ToolPage {
 struct ControlCenter: View {
     @ObservedObject var model: ToolModel
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var selectionRail
     @AppStorage("plugins.sidebar.collapsed") private var pluginsCollapsed = false
 
-    private let groups: [(String, [ToolPage])] = [
-        ("捕获与识别", [.screenshots, .recording, .ocr, .imageTranslation, .imageTools]),
-        ("输入", [.quickTools, .keyLauncher, .clipboard, .gestures, .keyboard, .shortcuts, .selection]),
-        ("窗口与桌面", [.windowGather, .display, .menuBar]),
-        ("文件与设备", [.interconnect, .finder, .pdfTools, .appUninstaller, .fans, .power])
-    ]
     private var accent: Color { WorkbenchColors.accent(for: scheme) }
+    private var activeSection: WorkbenchSection? {
+        guard model.activePlugin == nil else { return nil }
+        return WorkbenchSection.containing(model.page)
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -53,11 +108,12 @@ struct ControlCenter: View {
             VStack(spacing: 10) {
                 workspaceHeader
                 workspaceContent
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 12).padding(.top, 5).padding(.bottom, 12)
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 12)
         .background { WorkbenchBackdrop().ignoresSafeArea() }
-        .tint(WorkbenchColors.controlTint(for: scheme))
+        .tint(WorkbenchColors.accent(for: scheme))
         .environment(\.highlightedShortcut, model.highlightedShortcut)
         .sheet(isPresented: $model.showingPluginManager) { PluginManager(model: model) }
         .sheet(isPresented: $model.showingPermissions) { PermissionPanel(model: model) }
@@ -65,26 +121,76 @@ struct ControlCenter: View {
         .alert("QuintBar", isPresented: Binding(get: { model.feedback != nil }, set: { if !$0 { model.feedback = nil } })) {
             Button("好") { model.feedback = nil }
         } message: { Text(model.feedback ?? "") }
+        .background { navigationShortcuts }
+    }
+
+    private var navigationShortcuts: some View {
+        ZStack {
+            Button("") { model.navigate(.builtin(.overview)) }
+                .keyboardShortcut("0", modifiers: .command)
+            ForEach(Array(WorkbenchSection.all.enumerated()), id: \.element.id) { index, section in
+                if let digit = String(index + 1).first {
+                    Button("") {
+                        if !section.pages.contains(model.page) || model.activePlugin != nil {
+                            model.navigate(.builtin(section.pages[0]))
+                        }
+                    }
+                    .keyboardShortcut(KeyEquivalent(digit), modifiers: .command)
+                }
+            }
+            Button("") { model.navigate(.builtin(.settings)) }
+                .keyboardShortcut(",", modifiers: .command)
+            Button("") { stepSubTab(delta: -1) }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+            Button("") { stepSubTab(delta: 1) }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+        }
+        .labelsHidden()
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func stepSubTab(delta: Int) {
+        guard let section = activeSection, section.pages.count > 1,
+              let currentIndex = section.pages.firstIndex(of: model.page) else { return }
+        let nextIndex = (currentIndex + delta + section.pages.count) % section.pages.count
+        let target = section.pages[nextIndex]
+        if target == .shortcuts { model.query(nil) } else { model.navigate(.builtin(target)) }
     }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Image(nsImage: Brand.mark(size: 43)).accessibilityHidden(true)
-                Text("QuintBar").font(.system(size: 22, weight: .semibold, design: .rounded))
-            }.padding(.leading, 6).padding(.bottom, 10)
+                Image(nsImage: Brand.mark(size: 36)).accessibilityHidden(true)
+                Text("QuintBar").font(.system(size: 19, weight: .semibold, design: .rounded))
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 2)
+            .padding(.bottom, 14)
+
             ScrollViewReader { reader in
                 ScrollView {
-                    nav(.overview).id("builtin-overview")
-                    if !model.plugins.enabled.isEmpty { pluginGroup }
-                    ForEach(groups, id: \.0) { group in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(group.0).font(.system(size: 11.5, weight: .semibold)).workbenchSecondaryText()
-                                .padding(.leading, 12)
-                            ForEach(group.1) { nav($0) }
-                        }.padding(.top, 6)
+                    VStack(alignment: .leading, spacing: 3) {
+                        navButton(.builtin(.overview), title: "工作台", icon: "square.grid.2x2", isSelected: model.activePlugin == nil && model.page == .overview)
+                            .id("builtin-overview")
+
+                        ForEach(WorkbenchSection.all) { section in
+                            let selected = model.activePlugin == nil && section.pages.contains(model.page)
+                            navButton(.builtin(section.pages[0]), title: section.title, icon: section.icon, isSelected: selected, sectionID: section.id) {
+                                if !selected {
+                                    model.navigate(.builtin(section.pages[0]))
+                                }
+                            }
+                        }
+
+                        if !model.plugins.enabled.isEmpty {
+                            Divider().padding(.vertical, 6).padding(.horizontal, 8)
+                            pluginGroup
+                        }
                     }
-                }.scrollIndicators(.automatic)
+                }
+                .scrollIndicators(.hidden)
                 .quintbarOnChange(of: model.plugins.enabled.map(\.id)) { old, new in
                     if new.contains(where: { !old.contains($0) }) { reader.scrollTo("builtin-overview") }
                 }
@@ -95,97 +201,161 @@ struct ControlCenter: View {
                     }
                 }
             }
+
+            Spacer(minLength: 8)
             Divider().padding(.vertical, 8)
-            HStack(spacing: 2) {
-                nav(.settings)
+            HStack(spacing: 0) {
+                navButton(.builtin(.settings), title: "通用设置", icon: "gearshape", isSelected: model.activePlugin == nil && model.page == .settings)
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
                 WorkbenchVersionButton(version: model.version, updater: model.onlineUpdater) {
                     model.showingVersionHistory = true
                 }
             }
             HStack(spacing: 8) {
-                Text("外观").font(.callout)
+                Text("外观").font(.callout).workbenchSecondaryText()
                 Spacer(minLength: 4)
-                AppearancePicker().frame(width: 104)
+                AppearancePicker().frame(width: 102)
             }
-            .padding(.horizontal, 7).padding(.top, 10)
+            .padding(.horizontal, 8).padding(.top, 9)
         }
-        .padding(12).frame(width: 190)
-        .modifier(WorkbenchSurface(radius: 24, tint: accent.opacity(0.06)))
+        .padding(12)
+        .frame(width: 194)
+        .modifier(WorkbenchSurface(radius: 22, tint: accent.opacity(0.05)))
     }
 
     private var pluginGroup: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
-                Button {
-                    pluginsCollapsed.toggle()
-                } label: {
+                Button { pluginsCollapsed.toggle() } label: {
                     HStack(spacing: 5) {
                         Image(systemName: pluginsCollapsed ? "chevron.right" : "chevron.down")
                             .font(.system(size: 9, weight: .semibold)).frame(width: 10)
-                        Text("用户自定义").font(.system(size: 11.5, weight: .semibold))
+                        Text("插件").font(.system(size: 11.5, weight: .semibold))
                         Text(String(model.plugins.enabled.count)).font(.caption.monospacedDigit())
                         Spacer(minLength: 0)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).workbenchSecondaryText()
-                .help(pluginsCollapsed ? "展开用户自定义" : "收起用户自定义")
+                .help(pluginsCollapsed ? "展开插件" : "收起插件")
                 Button { model.showingPluginManager = true } label: {
                     Image(systemName: "ellipsis.circle").frame(width: 22, height: 20)
                 }
                 .buttonStyle(.plain).workbenchSecondaryText()
                 .accessibilityLabel("插件管理").help("管理全部插件")
-            }.padding(.horizontal, 8)
+            }
+            .padding(.horizontal, 8)
             if !pluginsCollapsed {
                 ForEach(model.plugins.sidebarItems(active: model.activePlugin)) { plugin in
-                    navButton(.plugin(plugin.id), title: plugin.manifest.name, icon: plugin.symbol)
+                    navButton(.plugin(plugin.id), title: plugin.manifest.name, icon: plugin.symbol, isSelected: model.route == .plugin(plugin.id))
                 }
             }
-        }.padding(.top, 6)
+        }
     }
 
     private var workspaceHeader: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(model.activePlugin?.manifest.name ?? model.page.title)
-                    .font(.system(size: 23, weight: .semibold, design: .rounded)).accessibilityAddTraits(.isHeader)
-                    .lineLimit(1)
-                if let plugin = model.activePlugin {
-                    Text("用户自定义 · " + plugin.id).font(.callout).workbenchSecondaryText().lineLimit(1)
-                } else if model.page != .overview { Text(model.page.summary).font(.callout).workbenchSecondaryText() }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.activePlugin?.manifest.name ?? activeSection?.title ?? model.page.title)
+                        .font(.system(size: 22, weight: .semibold, design: .rounded))
+                        .accessibilityAddTraits(.isHeader)
+                        .lineLimit(1)
+                    if let plugin = model.activePlugin {
+                        Text("自定义插件 · " + plugin.id).font(.callout).workbenchSecondaryText().lineLimit(1)
+                    } else if model.page != .overview && (activeSection?.pages.count ?? 0) <= 1 && !model.page.hasSettingsHero {
+                        Text(model.page.conciseSummary).font(.callout).workbenchSecondaryText().lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                headerTrailingControls
             }
-            Spacer()
-            if model.page == .keyboard {
+
+            if let section = activeSection, section.pages.count > 1 {
+                sectionTabBar(section)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 8)
+        .padding(.bottom, activeSection.map { $0.pages.count > 1 } == true ? 2 : 6)
+    }
+
+    @ViewBuilder
+    private var headerTrailingControls: some View {
+        if model.page == .keyboard && model.activePlugin == nil {
+            HStack(spacing: 6) {
+                Text(model.keyboard.enabled ? "已启用" : "已停用")
+                    .font(.caption.weight(.medium))
+                    .workbenchSecondaryText()
                 KeyboardEnableToggle(controller: model.keyboard)
-            } else if (model.page == .gestures && QuintBarCapabilities.isGesturesBuilt) || model.page == .selection {
-                let page = model.page
+            }
+        } else if model.activePlugin == nil && ((model.page == .gestures && QuintBarCapabilities.isGesturesBuilt) || model.page == .selection) {
+            let page = model.page
+            let enabled = page == .gestures ? model.wantsGestures : model.wantsSelection
+            HStack(spacing: 6) {
+                Text(enabled ? "已启用" : "已停用")
+                    .font(.caption.weight(.medium))
+                    .workbenchSecondaryText()
                 Toggle("启用" + page.title, isOn: Binding(
                     get: { page == .gestures ? model.wantsGestures : model.wantsSelection },
-                    set: { model.enable(page, $0) })).labelsHidden().toggleStyle(.switch)
-            } else if model.page == .overview {
-                Button {
-                    model.refresh()
-                    model.showingPermissions = true
-                } label: {
-                    HStack(spacing: 10) {
-                        permissionStatus(model.permissionStatus.capture, granted: model.screenAllowed)
-                        Divider().frame(height: 13)
-                        permissionStatus(model.permissionStatus.accessibility, granted: model.trusted)
-                    }
-                    .padding(.horizontal, 11).padding(.vertical, 6)
-                    .background(.primary.opacity(0.045), in: Capsule())
-                    .contentShape(Capsule())
+                    set: { model.enable(page, $0) }
+                ))
+                .labelsHidden().toggleStyle(.switch)
+            }
+        } else if model.activePlugin == nil && model.page == .overview {
+            Button {
+                model.refresh()
+                model.showingPermissions = true
+            } label: {
+                HStack(spacing: 10) {
+                    permissionStatus(model.permissionStatus.capture, granted: model.screenAllowed)
+                    Divider().frame(height: 12)
+                    permissionStatus(model.permissionStatus.accessibility, granted: model.trusted)
                 }
-                .buttonStyle(WorkbenchPress())
-                .help("权限与签名")
-                .accessibilityLabel("权限与签名，" + model.permissionStatus.capture + "，" + model.permissionStatus.accessibility)
+                .padding(.horizontal, 11).padding(.vertical, 5)
+                .background(.primary.opacity(0.05), in: Capsule())
+                .contentShape(Capsule())
             }
-            Button { model.showActions?() } label: {
-                Label("快捷操作", systemImage: "command").font(.callout.weight(.medium))
+            .buttonStyle(WorkbenchPress())
+            .help("权限与签名")
+            .accessibilityLabel("权限与签名，" + model.permissionStatus.capture + "，" + model.permissionStatus.accessibility)
+        }
+        Button { model.showActions?() } label: {
+            Label("快捷操作", systemImage: "command").font(.callout.weight(.medium))
+        }
+        .workbenchSecondaryButton()
+        .controlSize(.small)
+        .keyboardShortcut("k", modifiers: .command)
+        .help("搜索操作（⌘K）")
+    }
+
+    private func sectionTabBar(_ section: WorkbenchSection) -> some View {
+        HStack(spacing: 4) {
+            ForEach(section.pages) { page in
+                let selected = model.page == page
+                Button {
+                    if page == .shortcuts { model.query(nil) } else { model.navigate(.builtin(page)) }
+                } label: {
+                    Text(page.shortTitle)
+                        .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .foregroundStyle(selected ? accent : Color.primary.opacity(0.76))
+                        .background {
+                            if selected {
+                                Capsule().fill(accent.opacity(scheme == .dark ? 0.22 : 0.13))
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
             }
-            .keyboardShortcut("k", modifiers: .command)
-            .help("搜索和执行快捷操作（⌘K）")
-        }.padding(.horizontal, 19).padding(.vertical, 9)
+            Spacer(minLength: 0)
+        }
+        .padding(3)
+        .background(Color.primary.opacity(0.045), in: Capsule())
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func permissionStatus(_ text: String, granted: Bool) -> some View {
@@ -199,7 +369,7 @@ struct ControlCenter: View {
     }
 
     private var workspaceContent: some View {
-        let shape = RoundedRectangle(cornerRadius: 22)
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         return Group {
             if let plugin = model.activePlugin {
                 PluginPage(item: plugin, library: model.plugins).id(plugin.digest)
@@ -208,21 +378,23 @@ struct ControlCenter: View {
                     SettingsCard {
                         HStack(spacing: 0) {
                             ToolCommandHotKeyRow(hotKeys: model.toolCommandHotKeys, title: "当前应用速查",
-                                                 caption: "全局快捷键呼出前台应用的快捷键浮窗",
+                                                 caption: "呼出前台应用的快捷键浮窗",
                                                  symbol: "command.square", command: .showFrontAppShortcuts)
                             Button { model.onShowFrontAppShortcuts?() } label: { Label("打开", systemImage: "arrow.up.forward.app") }
-                                .controlSize(.small).padding(.trailing, 16)
+                                .workbenchSecondaryButton()
+                                .controlSize(.small)
+                                .padding(.trailing, 16)
                         }
                     }
                     ShortcutInspectorView(initialChord: model.querySeed, openLocalSettings: model.revealShortcut)
                         .id(model.querySeed)
                 }
-                .padding(17).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 ScrollViewReader { reader in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) { pageContents }
-                            .frame(maxWidth: 850, alignment: .leading)
+                            .frame(maxWidth: 880, alignment: .leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 20).padding(.vertical, 18)
                     }
@@ -234,36 +406,67 @@ struct ControlCenter: View {
                     }
                 }.id(model.page)
             }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background { shape.fill(Color(nsColor: .windowBackgroundColor)) }
-            .clipShape(shape)
-            .overlay { shape.strokeBorder(.primary.opacity(0.12)).allowsHitTesting(false) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { shape.fill(Color(nsColor: .windowBackgroundColor)) }
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(.primary.opacity(0.10)).allowsHitTesting(false) }
     }
 
-    private func nav(_ page: ToolPage) -> some View {
-        navButton(.builtin(page), title: page.title, icon: page.icon)
-    }
-
-    private func navButton(_ destination: WorkbenchRoute, title: String, icon: String) -> some View {
-        let selected = model.route == destination
-        return Button {
-            if destination == .builtin(.shortcuts) { model.query(nil) } else { model.navigate(destination) }
+    private func navButton(
+        _ destination: WorkbenchRoute,
+        title: String,
+        icon: String,
+        isSelected: Bool,
+        sectionID: String? = nil,
+        action: (() -> Void)? = nil
+    ) -> some View {
+        Button {
+            if let action {
+                action()
+            } else if destination == .builtin(.shortcuts) {
+                model.query(nil)
+            } else {
+                model.navigate(destination)
+            }
         } label: {
-            HStack(spacing: 11) {
-                Image(systemName: icon).font(.system(size: 14, weight: .medium)).frame(width: 20)
-                Text(title).font(.system(size: 13, weight: selected ? .semibold : .medium))
-                    .lineLimit(1)
-            }.padding(.leading, 11).padding(.trailing, 4)
-                .frame(maxWidth: .infinity, alignment: .leading).frame(height: 30)
-                .background {
-                    if selected {
-                        Capsule().fill(accent.opacity(scheme == .dark ? 0.22 : 0.12))
-                            .matchedGeometryEffect(id: "rail", in: selectionRail)
-                    }
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 13.5, weight: .medium)).frame(width: 20)
+                Text(title).font(.system(size: 13, weight: isSelected ? .semibold : .medium)).lineLimit(1)
+                if let sectionID {
+                    Spacer(minLength: 0)
+                    sectionActivityDot(for: sectionID)
                 }
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: model.route)
-                .foregroundStyle(selected ? accent : .primary).contentShape(Rectangle())
-        }.buttonStyle(WorkbenchPress()).help(title)
+            }
+            .padding(.leading, 10).padding(.trailing, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 32)
+            .background {
+                if isSelected {
+                    Capsule().fill(accent.opacity(scheme == .dark ? 0.22 : 0.12))
+                        .matchedGeometryEffect(id: "rail", in: selectionRail)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isSelected)
+            .foregroundStyle(isSelected ? accent : .primary.opacity(0.88))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(WorkbenchPress())
+        .help(title)
+    }
+
+    @ViewBuilder
+    private func sectionActivityDot(for sectionID: String) -> some View {
+        switch sectionID {
+        case "launch":
+            LaunchActivityDot(clipboard: model.clipboard)
+        case "input":
+            InputActivityDot(model: model, keyboard: model.keyboard)
+        case "device":
+            DeviceActivityDot(crossScreen: model.crossScreen, powerSleep: model.powerSleep)
+        default:
+            EmptyView()
+        }
     }
 
     @ViewBuilder private var pageContents: some View {
@@ -273,7 +476,7 @@ struct ControlCenter: View {
         case .quickTools:
             QuickToolsSettingsView(store: model.quickTools, show: { _ = model.dispatch(.quickTools, source: .menu) }) {
                 ToolCommandHotKeyRow(hotKeys: model.toolCommandHotKeys, title: "全局快捷键",
-                                     caption: "在任意应用中呼出或收起搜索框", symbol: "keyboard", command: .quickTools)
+                                     caption: "在任意应用中呼出搜索框", symbol: "keyboard", command: .quickTools)
             }
         case .keyLauncher:
             KeyLauncherSettingsView(
@@ -281,8 +484,8 @@ struct ControlCenter: View {
                 shortcutRow: AnyView(
                     ToolCommandHotKeyRow(
                         hotKeys: model.toolCommandHotKeys,
-                        title: "呼出键位直达浮窗",
-                        caption: "弹出居中物理键帽图，再按单键立即启动应用或执行内置动作（不向后台窗口泄漏字符）",
+                        title: "呼出键位直达",
+                        caption: "弹出键帽图，再按单键启动应用或动作",
                         symbol: "square.grid.3x2",
                         command: .keyLauncher
                     )
@@ -295,31 +498,31 @@ struct ControlCenter: View {
                 shortcutRow: AnyView(
                     ToolCommandHotKeyRow(
                         hotKeys: model.toolCommandHotKeys,
-                        title: "打开剪贴板历史面板",
-                        caption: "在任意应用中直接呼出或收起剪贴板历史浮窗",
+                        title: "打开剪贴板历史",
+                        caption: "在任意应用中呼出或收起历史浮窗",
                         symbol: "doc.on.clipboard",
                         command: .clipboardHistory
                     )
                 )
             )
         case .settings:
-            SettingsCard(title: "快捷操作", caption: "工作台中按 ⌘K 即可搜索。另设全局键，即可从其他应用直接呼出。") {
+            SettingsCard(title: "快捷操作", caption: "工作台内按 ⌘K 搜索；设置全局键后可从其他应用直接呼出。") {
                 SettingsRow(title: "全局快捷键", symbol: "command.square") {
-                    HStack {
-                        ShortcutRecorder(chord: Binding(get: { model.actionsKey }, set: model.setActionsKey)).frame(width: 170)
-                        if model.actionsKey != nil { Button("清除") { model.setActionsKey(nil) }.controlSize(.small) }
+                    HStack(spacing: 6) {
+                        if model.actionsKey != nil { Button("清除") { model.setActionsKey(nil) }.workbenchSecondaryButton().controlSize(.small) }
+                        ShortcutRecorder(chord: Binding(get: { model.actionsKey }, set: model.setActionsKey))
                     }
                 }.shortcutDestination("actions.shortcut")
-                if let issue = model.actionKeyError { SettingsNotice(text: issue, tone: .orange) }
+                if let issue = model.actionKeyError { SettingsNotice(text: issue, tone: WorkbenchColors.attention(for: scheme)) }
                 SettingsDivider()
-                SettingsRow(title: "晃动鼠标打开快捷菜单", caption: "松开鼠标按键，4 秒内连续往返 6 次，在指针旁选择截图、录屏等操作。",
+                SettingsRow(title: "晃动鼠标打开快捷菜单", caption: "松开按键后 4 秒内往返晃动 6 次呼出菜单。",
                             symbol: "computermouse") {
                     Toggle("晃动鼠标打开快捷菜单", isOn: $model.pointerShakeMenuEnabled)
                         .labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
                 SettingsDivider()
                 ToolCommandHotKeyRow(hotKeys: model.toolCommandHotKeys, title: "打开暂存架",
-                                     caption: "在任意应用中直接呼出或收起暂存架浮窗",
+                                     caption: "在任意应用中呼出或收起暂存架",
                                      symbol: "tray.full", command: .openShelf)
             }
             SettingsCard {
@@ -332,7 +535,6 @@ struct ControlCenter: View {
                 }
             }
             PluginSettings(model: model)
-            MenuIconSettingsCard()
             WorkbenchPreferences()
             ConfigurationMigrationView(model: model)
             BuildCompatibilityCard()
@@ -347,7 +549,7 @@ struct ControlCenter: View {
                         ToolCommandHotKeyRow(
                             hotKeys: model.toolCommandHotKeys,
                             title: "当前屏幕亮度 +",
-                            caption: "对当前鼠标指针所在的显示器提高约 6% 亮度",
+                            caption: "提高指针所在显示器亮度",
                             symbol: "sun.max.fill",
                             command: .displayBrightnessUp
                         )
@@ -355,15 +557,15 @@ struct ControlCenter: View {
                         ToolCommandHotKeyRow(
                             hotKeys: model.toolCommandHotKeys,
                             title: "当前屏幕亮度 -",
-                            caption: "对当前鼠标指针所在的显示器降低约 6% 亮度",
+                            caption: "降低指针所在显示器亮度",
                             symbol: "sun.min.fill",
                             command: .displayBrightnessDown
                         )
                         SettingsDivider()
                         ToolCommandHotKeyRow(
                             hotKeys: model.toolCommandHotKeys,
-                            title: "切换夜晚护眼",
-                            caption: "一键开启或关闭系统夜览（Night Shift）或暖色低蓝光护眼",
+                            title: "切换夜览",
+                            caption: "开关系统夜览或暖色护眼",
                             symbol: "moon.stars.fill",
                             command: .toggleNightShift
                         )
@@ -375,30 +577,34 @@ struct ControlCenter: View {
                                 authorize: model.requestAccessibility, preview: { model.previewMenuBar?($0) })
             SettingsCard(title: "全局快捷键") {
                 ToolCommandHotKeyRow(hotKeys: model.toolCommandHotKeys, title: MenuBarLabels.feature,
-                                     caption: "在任意应用中打开或收起图标面板", symbol: "menubar.rectangle",
+                                     caption: "在任意应用中展开或收起图标面板", symbol: "menubar.rectangle",
                                      command: .toggleMenuBar)
             }
         case .keyboard:
             if model.trusted && model.keyboard.enabled && model.hasDuplicateInstance {
                 SettingsNotice(
-                    text: "检测到有多个 QuintBar 同时运行，Option/Command 互换等改键可能被执行两次而相互抵消，请退出并删除多余副本。",
-                    tone: .orange,
+                    text: "检测到多个 QuintBar 同时运行，改键可能被执行两次。请退出多余副本。",
+                    tone: WorkbenchColors.attention(for: scheme),
                     symbol: "exclamationmark.triangle.fill"
                 )
             }
             KeyboardSettingsView(controller: model.keyboard, authorize: model.requestAccessibility)
         case .gestures:
             if QuintBarCapabilities.isGesturesBuilt {
-                HStack {
-                    Text(model.status(for: .gestures)).font(.callout).foregroundStyle(.secondary)
-                    Spacer()
-                    Button(action: model.showTest) { Label("测试手势", systemImage: "hand.tap") }
+                SettingsCard {
+                    SettingsRow(title: "触控板手势测试", caption: "实时检测多指轻点与滑动识别状态", symbol: "hand.tap") {
+                        Button(action: model.showTest) { Label("测试手势", systemImage: "hand.tap") }
+                            .workbenchSecondaryButton()
+                            .controlSize(.small)
+                    }
                 }
-                GestureBindingsView(adoption: $model.pendingGestureAdoption).padding(16)
+                SettingsCard {
+                    GestureBindingsView(adoption: $model.pendingGestureAdoption).padding(16)
+                }
                 if let last = model.lastGestureAction {
-                    LabeledContent("最近后台动作", value: last).font(.callout)
+                    LabeledContent("最近触发", value: last).font(.callout).workbenchSecondaryText()
                 }
-                permission
+                permissionBar
             } else {
                 QuintBarDisabledFeatureView(feature: .gestures)
             }
@@ -406,58 +612,54 @@ struct ControlCenter: View {
             if QuintBarCapabilities.isFinderBuilt {
                 if model.hasDuplicateInstance {
                     SettingsNotice(
-                        text: "检测到有多个 QuintBar 同时运行，可能导致 Finder 扩展冲突或改键相互抵消，请只保留一个安装位置。",
-                        tone: .orange,
+                        text: "检测到多个 QuintBar 同时运行，可能引起扩展冲突，请只保留一份安装。",
+                        tone: WorkbenchColors.attention(for: scheme),
                         symbol: "exclamationmark.triangle.fill"
                     )
                 }
-                if !model.finderEnabled {
-                    SettingsCard {
-                        HStack(spacing: 12) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.title3)
-                                .foregroundStyle(.orange)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Finder 右键扩展尚未启用").font(.callout.weight(.semibold))
-                                Text("启用后，下方勾选的新建文件与右键操作才会在 Finder 右键菜单中生效。")
-                                    .font(.caption).workbenchSecondaryText()
+                SettingsCard(title: "Finder 集成") {
+                    if !model.finderEnabled {
+                        SettingsRow(title: "Finder 右键扩展尚未启用", caption: "启用后即可在右键菜单使用下列操作。", symbol: "exclamationmark.triangle.fill") {
+                            HStack(spacing: 8) {
+                                Button("启用", action: model.enableFinderExtension)
+                                    .workbenchActionButton(primary: true)
+                                    .controlSize(.small)
+                                Button("扩展管理", action: model.openFinderSettings)
+                                    .workbenchSecondaryButton()
+                                    .controlSize(.small)
                             }
-                            Spacer()
-                            Button("一键启用扩展", action: model.enableFinderExtension)
-                                .buttonStyle(.borderedProminent)
-                            Button("系统扩展设置…", action: model.openFinderSettings)
                         }
-                        .padding(.horizontal, 14).padding(.vertical, 12)
-                    }
-                } else {
-                    HStack {
-                        LabeledContent("Finder 右键菜单", value: model.status(for: .finder))
-                        Button("管理扩展", action: model.openFinderSettings)
-                    }
-                    HStack {
-                        LabeledContent("Finder 工具栏按钮", value: model.finderToolbarPinned ? "已加入工具栏" : "未在工具栏中")
-                        if !model.finderToolbarPinned {
-                            Button("一键添加到工具栏") { model.addFinderToolbarButton(force: true) }
-                                .buttonStyle(.borderedProminent)
+                    } else {
+                        SettingsRow(title: "右键扩展", caption: model.status(for: .finder), symbol: "checkmark.circle.fill") {
+                            Button("管理扩展", action: model.openFinderSettings)
+                                .workbenchSecondaryButton()
                                 .controlSize(.small)
                         }
+                        SettingsDivider()
+                        SettingsRow(title: "工具栏按钮", caption: model.finderToolbarPinned ? "已加入工具栏" : "尚未加入工具栏", symbol: "menubar.arrow.up.rectangle") {
+                            if !model.finderToolbarPinned {
+                                Button("添加到工具栏") { model.addFinderToolbarButton(force: true) }
+                                    .workbenchSecondaryButton()
+                                    .controlSize(.small)
+                            }
+                        }
+                    }
+                    if let msg = model.finderActivationMessage {
+                        SettingsDivider()
+                        Text(msg).font(.caption).workbenchSecondaryText()
+                            .padding(.horizontal, 16).padding(.vertical, 8)
                     }
                 }
-                if let msg = model.finderActivationMessage {
-                    Text(msg).font(.caption).workbenchSecondaryText()
-                }
-                SettingsNotice(
-                    text: "启用扩展后会自动将「QuintBar」按钮写入 Finder 工具栏配置并刷新 Finder（仅自动添加一次，若手动移出不会反复塞回）。如未来系统版本忽略自动写入，也可在 Finder 的「显示 → 自定义工具栏…」中拖入。",
-                    tone: accent,
-                    symbol: "menubar.arrow.up.rectangle"
-                )
-                Divider()
                 FinderMenuSettingsView()
                 FinderTransferHistoryView()
             } else {
                 QuintBarDisabledFeatureView(feature: .finder)
             }
-        case .selection: SelectionSettingsView(lastResult: model.lastSelectionResult).padding(16); permission
+        case .selection:
+            SettingsCard {
+                SelectionSettingsView(lastResult: model.lastSelectionResult).padding(16)
+            }
+            permissionBar
         case .screenshots:
             ScreenshotSettingsView(tool: model.screenshots, inspect: model.query, openShelf: { model.onOpenShelf?() },
                                    extraShortcuts: AnyView(
@@ -479,7 +681,7 @@ struct ControlCenter: View {
                     ToolCommandHotKeyRow(
                         hotKeys: model.toolCommandHotKeys,
                         title: "框选图片翻译",
-                        caption: "在任意应用或 Finder 预览上方框选外文图片，立即弹出原位译文对照浮窗",
+                        caption: "在任意窗口上方框选外文图片并译为中文",
                         symbol: "character.bubble",
                         command: .translateImage
                     )
@@ -499,17 +701,16 @@ struct ControlCenter: View {
         }
     }
 
-    private var permission: some View {
-        HStack(spacing:10) {
+    private var permissionBar: some View {
+        HStack(spacing: 10) {
             Image(systemName: model.trusted ? "checkmark.shield" : "lock.shield").foregroundStyle(accent)
             Text(model.trusted ? "辅助功能已授权" : "辅助功能待授权").font(.callout)
-            if model.page == .overview {
-                Text("·").foregroundStyle(.tertiary)
-                Text(model.screenAllowed ? "屏幕录制已授权" : "屏幕录制待授权").font(.callout)
-            }
             Spacer()
             Button("查看权限") { model.refresh(); model.showingPermissions = true }
-        }.padding(.horizontal,12).padding(.vertical,8)
+                .workbenchSecondaryButton()
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
     }
 }
 
@@ -528,7 +729,7 @@ private struct WorkbenchVersionButton: View {
                     .monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.85)
                     .workbenchSecondaryText()
-                    .frame(width: 52, height: 32, alignment: .trailing)
+                    .frame(width: 48, height: 32, alignment: .trailing)
                     .offset(y: hasUpdate ? 6 : 0)
                 if hasUpdate {
                     Text("new")
@@ -548,14 +749,46 @@ private struct WorkbenchVersionButton: View {
     }
 }
 
+private struct LaunchActivityDot: View {
+    @ObservedObject var clipboard: ClipboardController
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        if clipboard.settings.enabled && !clipboard.isPaused {
+            Circle().fill(WorkbenchColors.success(for: scheme)).frame(width: 5, height: 5).accessibilityHidden(true)
+        }
+    }
+}
+
+private struct InputActivityDot: View {
+    @ObservedObject var model: ToolModel
+    @ObservedObject var keyboard: KeyboardController
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        if keyboard.running || model.wantsGestures || model.wantsSelection {
+            Circle().fill(WorkbenchColors.success(for: scheme)).frame(width: 5, height: 5).accessibilityHidden(true)
+        }
+    }
+}
+
+private struct DeviceActivityDot: View {
+    @ObservedObject var crossScreen: CrossScreenLinkController
+    @ObservedObject var powerSleep: PowerSleepController
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        if crossScreen.snapshot.enabled || powerSleep.mode == .serverAwake {
+            Circle().fill(WorkbenchColors.success(for: scheme)).frame(width: 5, height: 5).accessibilityHidden(true)
+        }
+    }
+}
+
 private struct BuildCompatibilityCard: View {
     @Environment(\.colorScheme) private var scheme
     @State private var expanded = false
 
     var body: some View {
         SettingsCard(
-            title: "系统兼容与构建能力",
-            caption: "\(QuintBarCapabilities.runtimeOSLabel) · 编译基线 \(QuintBarCapabilities.compiledSDKLabel) · 最低运行 \(QuintBarCapabilities.minimumSystemLabel)"
+            title: "诊断与运行环境",
+            caption: "\(QuintBarCapabilities.runtimeOSLabel) · 最低支持 \(QuintBarCapabilities.minimumSystemLabel)"
         ) {
             DisclosureGroup(isExpanded: $expanded) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -580,10 +813,10 @@ private struct BuildCompatibilityCard: View {
                 }
                 .padding(.top, 4)
             } label: {
-                Text(expanded ? "收起兼容矩阵详情" : "查看各模块与系统 API 兼容状态")
+                Text(expanded ? "收起模块状态" : "查看模块兼容状态")
                     .font(.callout)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
     }

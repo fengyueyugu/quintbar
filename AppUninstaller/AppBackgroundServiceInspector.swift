@@ -449,16 +449,36 @@ struct AppBackgroundServiceInspector: Sendable {
             return LaunchctlCommandResult(exitCode: -1, output: error.localizedDescription)
         }
 
-        let deadline = Date().addingTimeInterval(3.0)
-        while process.isRunning && Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.02)
+        // Drain stdout/stderr concurrently so output larger than the pipe buffer (~64 KB)
+        // cannot block the child process until timeout.
+        let readGroup = DispatchGroup()
+        let dataLock = NSLock()
+        var outputData = Data()
+        readGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+            dataLock.lock()
+            outputData = data
+            dataLock.unlock()
+            readGroup.leave()
         }
-        if process.isRunning {
+
+        let exitSemaphore = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exitSemaphore.signal() }
+        if !process.isRunning { exitSemaphore.signal() }
+
+        if exitSemaphore.wait(timeout: .now() + 3.0) == .timedOut {
             process.terminate()
+            _ = exitSemaphore.wait(timeout: .now() + 0.5)
+            try? outPipe.fileHandleForReading.close()
+            _ = readGroup.wait(timeout: .now() + 0.5)
             return LaunchctlCommandResult(exitCode: -2, output: "launchctl timed out")
         }
 
-        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+        _ = readGroup.wait(timeout: .now() + 1.0)
+        dataLock.lock()
+        let data = outputData
+        dataLock.unlock()
         let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return LaunchctlCommandResult(exitCode: process.terminationStatus, output: text)
     }

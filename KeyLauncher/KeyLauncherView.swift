@@ -210,7 +210,7 @@ struct KeyLauncherSettingsView: View {
             symbol: "keyboard",
             tint: accent,
             title: "键位直达",
-            caption: "点击下方任意物理键帽即可绑定常用应用或 QuintBar 高频动作；支持「呼出浮窗 → 单键秒开」与可选「修饰键 + 键位免弹窗直达」双模式。"
+            caption: "点选键帽绑定常用应用或动作，支持浮窗单键或修饰键直达。"
         ) {
             Button("弹出键帽浮窗预览") {
                 controller.showPanel()
@@ -245,8 +245,8 @@ struct KeyLauncherSettingsView: View {
 
     private var keymapEditorCard: some View {
         SettingsCard(
-            title: "物理键位映射图（点击任意键帽绑定或编辑）",
-            caption: "已绑定键帽显示应用/动作图标与简称；右键已绑定键帽可直接测试启动或一键清除。"
+            title: "物理键位映射",
+            caption: "已绑定键帽显示应用或动作简称；右键可测试启动或清除。"
         ) {
             PhysicalKeymapCanvasView(
                 controller: controller,
@@ -261,8 +261,8 @@ struct KeyLauncherSettingsView: View {
 
     private var triggerModeCard: some View {
         SettingsCard(
-            title: "双模式触发与安全策略",
-            caption: "锁屏、密码框安全输入（Secure Input）或录制快捷键期间，后台直达会自动暂停保护。"
+            title: "触发方式",
+            caption: "锁屏、密码框输入或录制快捷键时自动暂停直达。"
         ) {
             if let shortcutRow {
                 shortcutRow
@@ -442,7 +442,7 @@ private struct PhysicalKeycapCell: View {
 
                     bottomCaption(isBound: isBound, isMissing: isMissing)
                 }
-                .padding(.horizontal, 5)
+                .padding(.horizontal, 3)
                 .padding(.top, 4)
                 .padding(.bottom, 4)
 
@@ -531,6 +531,7 @@ private struct PhysicalKeycapCell: View {
                 .font(.system(size: 9.5, weight: .medium))
                 .foregroundStyle(isMissing ? WorkbenchColors.attention(for: scheme) : Color.primary.opacity(0.88))
                 .lineLimit(1)
+                .minimumScaleFactor(0.72)
                 .truncationMode(.tail)
         } else {
             Color.clear.frame(height: 11)

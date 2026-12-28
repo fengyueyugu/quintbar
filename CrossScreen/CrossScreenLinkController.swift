@@ -713,9 +713,10 @@ final class CrossScreenLinkController: NSObject, ObservableObject, @unchecked Se
 
     private func startStatusTimer() {
         statusTimer?.invalidate()
-        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 4, repeats: true) { [weak self] _ in
             self?.statusTick()
         }
+        timer.tolerance = 1.0
         RunLoop.main.add(timer, forMode: .common)
         statusTimer = timer
     }
@@ -726,23 +727,26 @@ final class CrossScreenLinkController: NSObject, ObservableObject, @unchecked Se
             snapshot.local = currentLocalInfo(identity: identity, role: settings.role)
         }
         snapshot.local.addresses = listener?.addresses ?? snapshot.local.addresses
-        snapshot.universalControl = universalControl.inspect()
+        let ucStatus = universalControl.inspect()
+        snapshot.universalControl = ucStatus
         snapshot.metrics = metrics.snapshot()
         displayMonitor.evaluate()
         if snapshot.phase == .connected {
-            sendPeerStatus(force: false)
+            sendPeerStatus(force: false, cachedUCEnabled: ucStatus.mainSwitch == .enabled, cachedLocalInfo: snapshot.local)
             updateConnectionStatusText()
         }
     }
 
-    private func sendPeerStatus(force: Bool) {
+    private func sendPeerStatus(force: Bool, cachedUCEnabled: Bool? = nil, cachedLocalInfo: CrossScreenLocalInfo? = nil) {
         guard let session else { return }
-        var info = snapshot.local
-        let state = localStateProvider()
-        info.screenOn = !state.screenAsleep
-        info.locked = state.locked
-        info.clamshell = CrossScreenRuntimeInspector.isClamshellClosed()
-        let ucEnabled = universalControl.inspect().mainSwitch == .enabled
+        var info = cachedLocalInfo ?? snapshot.local
+        if cachedLocalInfo == nil {
+            let state = localStateProvider()
+            info.screenOn = !state.screenAsleep
+            info.locked = state.locked
+            info.clamshell = CrossScreenRuntimeInspector.isClamshellClosed()
+        }
+        let ucEnabled = cachedUCEnabled ?? (universalControl.inspect().mainSwitch == .enabled)
         let status = CrossScreenPeerStatus(
             deviceID: info.deviceID, name: info.name, model: info.model, osVersion: info.osVersion,
             screenOn: info.screenOn, locked: info.locked, clamshell: info.clamshell,

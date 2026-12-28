@@ -29,8 +29,8 @@ struct MenuBarSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) {
                     Label("QuintBar 入口", systemImage: "menubar.rectangle").font(.headline)
                     Spacer()
                     if preferences.nativeEntry != .unknown || preferences.presence == .obscured || preferences.presence == .registered {
@@ -38,36 +38,59 @@ struct MenuBarSettingsView: View {
                             if let display = preferences.displays.first(where: { $0.id == preferences.selectedDisplay })
                                 ?? preferences.displays.first { preview(display) }
                         }
+                        .workbenchSecondaryButton()
+                        .controlSize(.small)
                     } else {
                         Button("恢复图标") { preferences.restoreEntry?() }
+                            .workbenchSecondaryButton()
+                            .controlSize(.small)
                     }
                     Button(MenuBarLabels.systemSettings) {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension") {
                             NSWorkspace.shared.open(url)
                         }
                     }
+                    .workbenchSecondaryButton()
+                    .controlSize(.small)
                 }
-                Toggle("在菜单栏的 QuintBar 图标内显示双箭头 «", isOn: Binding(
-                    get: { preferences.showChevrons }, set: preferences.setChevrons))
-                    .toggleStyle(.switch).controlSize(.small)
-                Toggle("仅在菜单栏入口不可用时显示顶部备用按钮 «", isOn: Binding(
-                    get: { preferences.showOverflowTab }, set: preferences.setOverflowTab))
-                    .toggleStyle(.switch).controlSize(.small)
-                Text(entryDescription).font(.callout).fixedSize(horizontal: false, vertical: true)
-                if preferences.showOverflowTab && (preferences.nativeEntry == .missing ||
-                    (ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27 && [.obscured, .unconfirmed].contains(preferences.presence))) {
-                    Text("拖动顶部按钮可调整位置，左键展开图标，右键打开工具菜单。")
-                        .font(.caption).workbenchSecondaryText()
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 10)
+                Divider().padding(.leading, 16)
+                toggleRow(
+                    title: "在菜单栏的 QuintBar 图标内显示双箭头 «",
+                    symbol: "chevron.left.2",
+                    isOn: Binding(get: { preferences.showChevrons }, set: preferences.setChevrons)
+                )
+                Divider().padding(.leading, 16)
+                toggleRow(
+                    title: "仅在菜单栏入口不可用时显示顶部备用按钮 «",
+                    symbol: "menubar.arrow.up.rectangle",
+                    isOn: Binding(get: { preferences.showOverflowTab }, set: preferences.setOverflowTab)
+                )
+                Divider().padding(.leading, 16)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(entryDescription).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    if preferences.showOverflowTab && (preferences.nativeEntry == .missing ||
+                        (ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27 && [.obscured, .unconfirmed].contains(preferences.presence))) {
+                        Text("拖动顶部按钮可调整位置，左键展开图标，右键打开工具菜单。")
+                            .font(.caption).workbenchSecondaryText()
+                    }
+                    if #available(macOS 26.0, *), preferences.presence == .hidden {
+                        Text("系统设置 → 菜单栏 → 允许在菜单栏中显示，确认已开启 QuintBar。")
+                            .font(.caption).workbenchSecondaryText()
+                    }
+                    Text("也可右键点击 Dock 中的 QuintBar，选择「\(MenuBarLabels.feature)」，或在下方设置全局快捷键。")
+                        .font(.caption).workbenchSecondaryText().fixedSize(horizontal: false, vertical: true)
                 }
-                if #available(macOS 26.0, *), preferences.presence == .hidden {
-                    Text("系统设置 → 菜单栏 → 允许在菜单栏中显示，确认已开启 QuintBar。")
-                        .font(.caption).workbenchSecondaryText()
-                }
-                Text("也可右键点击 Dock 中的 QuintBar，选择「\(MenuBarLabels.feature)」，或在下方设置全局快捷键。")
-                    .font(.caption).workbenchSecondaryText().fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
             }
-            .padding(15)
-            .background(.background, in: RoundedRectangle(cornerRadius: 14))
+            .background(.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.08))
+            }
             .onAppear { preferences.refreshEntry?() }
             Text("显示器").font(.headline)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), spacing: 9)], alignment: .leading, spacing: 9) {
@@ -81,6 +104,22 @@ struct MenuBarSettingsView: View {
                 Text("当前没有可配置的显示器。").foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func toggleRow(title: String, symbol: String, isOn: Binding<Bool>) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 18)
+            Text(title).font(.system(size: 13))
+            Spacer(minLength: 12)
+            Toggle(title, isOn: isOn)
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .frame(minHeight: 40)
     }
 
     private func screenButton(_ display: MenuBarDisplay) -> some View {

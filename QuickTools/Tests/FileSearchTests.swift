@@ -28,7 +28,21 @@ extension QuickToolsTests {
             check(reopened.preferences.filePrefix == "·", "之后主动选择的间隔号不会再次被替换")
             reopened.stop()
         }
-        print("PASS 默认反斜杠、已选目录迁移和自定义前缀")
+        // Empty folders saved before home-scope migration should migrate once to ~, then respect user clearing.
+        let suite = domain + ".home-migration"
+        let prefs = UserDefaults(suiteName: suite)!
+        defer { prefs.removePersistentDomain(forName: suite) }
+        var emptySaved = QuickPreferences()
+        emptySaved.folders = []
+        prefs.set(try JSONEncoder().encode(emptySaved), forKey: key)
+        let migrated = QuickToolsStore(defaults: prefs, workspace: workspace, cache: cache)
+        check(migrated.preferences.folders == QuickPreferences.defaultFolders, "旧空目录配置一次迁移为整个用户目录")
+        migrated.setFolders([])
+        migrated.stop()
+        let cleared = QuickToolsStore(defaults: prefs, workspace: workspace, cache: cache)
+        check(cleared.preferences.folders.isEmpty, "用户之后主动清空目录不再被覆盖")
+        cleared.stop()
+        print("PASS 默认反斜杠、默认用户目录迁移和自定义前缀")
     }
 
     static func fileTerms() throws {
@@ -38,14 +52,20 @@ extension QuickToolsTests {
             "xx.ppt", "XX 预算复盘.PPTX", "年度销售-xx-预算.pptm", "xx ppt.pdf", "xx.pptx.bak",
             "xx 预算.ppt.txt", "xx.pptx.zip", "季度汇报.PPTX", "市场部2026年预算.xlsx",
             "预算 2026 市场.docx", "2026市场报告.pdf", "My-report 2026-final.PDF",
-            "Café 「示例」_100%\".txt", "draft notes.swift", "2026 市场.doc", "a-xx.csv"
+            "Café 「示例」_100%\".txt", "draft notes.swift", "2026 市场.doc", "a-xx.csv",
+            "旅游攻略.md", "银行流水2026.xlsx", "产品演示视频.mp4"
         ]
         let urls = names.map { folder.appendingPathComponent($0) }
-        for url in urls { try Data().write(to: url) }
+        for (offset, url) in urls.enumerated() {
+            try Data().write(to: url)
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000 + Double(offset * 3600))],
+                                 ofItemAtPath: url.path)
+        }
         let index = QuickFileIndex(url: cache.appendingPathComponent("terms.sqlite"))
         var prefs = QuickPreferences()
         prefs.folders = [folder.path]
         let summary = try index.build(folders: prefs.folders)
+        check(summary.schemaVersion == QuickFileIndex.schemaVersion, "写入 v2 索引结构")
         let slides = ["xx.ppt", "XX 预算复盘.PPTX", "年度销售-xx-预算.pptm"]
         var shared = prefs
         shared.projectMode = .shared
@@ -88,8 +108,36 @@ extension QuickToolsTests {
             try verify("xx.ppt", ["xx.ppt", "xx.pptx.bak", "xx.pptx.zip"])
             try verify("xx pptx absent", [])
             try verify("xx\" OR ppt", [])
+            // 汉语拼音与新类型词检索
+            try verify("yusuan ppt", ["XX 预算复盘.PPTX", "年度销售-xx-预算.pptm"])
+            try verify("ysfp", ["XX 预算复盘.PPTX"])
+            try verify("shichang excel", ["市场部2026年预算.xlsx"])
+            try verify("lvyou", ["旅游攻略.md"])
+            try verify("luyou", ["旅游攻略.md"])
+            try verify("yinhang", ["银行流水2026.xlsx"])
+            try verify("shipin 视频", ["产品演示视频.mp4"])
+            try verify("notes 代码", ["draft notes.swift"])
+            try verify("ua", [])
             check(try index.search("xx ppt", folders: prefs.folders).first?.lastPathComponent == "xx.ppt", "名称完全匹配优先")
+            check(try index.search("", folders: prefs.folders).first?.lastPathComponent == "产品演示视频.mp4", "空文件查询按修改时间倒序")
         }
+        // Directory skip rules for home directory indexing
+        let home = "/Users/tester"
+        check(QuickFileIndex.shouldSkipDirectory(path: home + "/Library", name: "Library", root: home, home: home, cache: nil),
+              "索引整个用户目录时跳过 ~/Library")
+        check(!QuickFileIndex.shouldSkipDirectory(path: home + "/Library/Mobile Documents", name: "Mobile Documents",
+                                                  root: home + "/Library/Mobile Documents", home: home, cache: nil),
+              "显式选择 ~/Library 子目录时不跳过")
+        check(QuickFileIndex.shouldSkipDirectory(path: home + "/workspace/app/node_modules", name: "node_modules",
+                                                 root: home, home: home, cache: nil), "跳过 node_modules")
+        check(QuickFileIndex.shouldIgnoreEventPath(home + "/Library/Caches/foo", folders: [home], home: home, cache: nil),
+              "监听用户目录时忽略 ~/Library 变更")
+        check(!QuickFileIndex.shouldIgnoreEventPath(home + "/Documents/plan.md", folders: [home], home: home, cache: nil),
+              "监听用户目录时保留文档变更")
+        check(QuickFileIndex.shouldIgnoreEventPath(home + "/workspace/app/node_modules/a.js", folders: [home], home: home, cache: nil),
+              "监听用户目录时忽略 node_modules 变更")
+        check(QuickFileIndex.shouldIgnoreEventPath(home + "/workspace/.git/index", folders: [home], home: home, cache: nil),
+              "监听用户目录时忽略隐藏目录变更")
         let noisy = root.appendingPathComponent("many", isDirectory: true)
         try fm.createDirectory(at: noisy, withIntermediateDirectories: true)
         for i in 0..<200 {

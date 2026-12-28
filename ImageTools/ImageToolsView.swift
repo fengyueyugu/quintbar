@@ -87,7 +87,7 @@ struct ImageToolsView: View {
             symbol: "photo.on.rectangle.angled",
             tint: accent,
             title: "图片压缩与格式转换",
-            caption: "纯本机 ImageIO 离线编解码，默认剥离 GPS 拍摄定位并输出独立副本（原图字节 100% 不变），实时对比输出体积与画质。"
+            caption: "本地处理并导出副本，默认移除定位信息，保留原图不变。"
         ) {
             Button("添加图片或文件夹…") {
                 controller.openFilePicker()
@@ -183,11 +183,17 @@ struct ImageToolsView: View {
         if controller.items.isEmpty {
             emptyDropzoneCard
         } else {
-            HStack(alignment: .top, spacing: 14) {
-                queueListCard
-                    .frame(minWidth: 332, maxWidth: 376)
-                previewComparisonCard
-                    .frame(maxWidth: .infinity)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 14) {
+                    queueListCard
+                        .frame(minWidth: 280, maxWidth: 360)
+                    previewComparisonCard
+                        .frame(minWidth: 290, maxWidth: .infinity)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    queueListCard
+                    previewComparisonCard
+                }
             }
         }
     }
@@ -542,8 +548,8 @@ struct ImageToolsView: View {
 
     private var optionsCard: some View {
         SettingsCard(
-            title: "编码格式与输出参数",
-            caption: "格式矩阵按当前 macOS ImageIO 实际可用编码器动态生成。"
+            title: "格式与参数",
+            caption: "选项随当前系统支持的编码格式自动显示。"
         ) {
             SettingsRow(title: "目标格式", symbol: "doc.badge.gearshape") {
                 HStack(spacing: 5) {
@@ -561,8 +567,8 @@ struct ImageToolsView: View {
             SettingsRow(
                 title: "压缩质量 · \(Int((controller.options.clampedQuality * 100).rounded()))%",
                 caption: controller.supportsQualitySliderForCurrentSelection
-                    ? "适用于 JPEG / HEIC / WebP 等有损编码，均衡档（82%）兼顾肉眼无损与高压缩率。"
-                    : "当前目标为无损格式（如 PNG / TIFF），不适用有损质量系数。",
+                    ? "仅对有损格式生效，默认 82%"
+                    : "无损格式不使用质量参数",
                 symbol: "slider.horizontal.3"
             ) {
                 HStack(spacing: 10) {
@@ -572,15 +578,15 @@ struct ImageToolsView: View {
                         qualityPresetPill(label: "高画质 92%", target: 0.92)
                     }
                     Slider(value: $controller.options.quality, in: 0.15...1.00, step: 0.01)
-                        .frame(width: 136)
+                        .frame(width: 120)
                 }
                 .disabled(!controller.supportsQualitySliderForCurrentSelection)
                 .opacity(controller.supportsQualitySliderForCurrentSelection ? 1.0 : 0.45)
             }
             SettingsDivider()
             SettingsRow(
-                title: "限制最长边像素",
-                caption: "仅按比例缩小超大图，绝不放大原图。",
+                title: "限制最长边",
+                caption: "仅等比缩小超大图。",
                 symbol: "arrow.down.right.and.arrow.up.left"
             ) {
                 let currentEdge = controller.options.maxLongEdge ?? 0
@@ -629,8 +635,8 @@ struct ImageToolsView: View {
             }
             SettingsDivider()
             SettingsRow(
-                title: "拍摄隐私与动图保护",
-                caption: "默认剥离 GPS 经纬度与 IPTC 城市国家标签；多帧 GIF / APNG 默认拒绝压成静态图。",
+                title: "隐私与动图",
+                caption: "默认移除定位信息；动图默认跳过静帧转换。",
                 symbol: "location.slash"
             ) {
                 HStack(spacing: 14) {
@@ -660,31 +666,13 @@ struct ImageToolsView: View {
     }
 
     private func pillChoice(label: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 11.5, weight: selected ? .semibold : .medium, design: .rounded).monospacedDigit())
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(selected ? accent : .primary.opacity(0.78))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(
-                    Capsule()
-                        .fill(selected ? accent.opacity(scheme == .dark ? 0.18 : 0.11) : Color.primary.opacity(0.045))
-                )
-                .overlay {
-                    if selected {
-                        Capsule().strokeBorder(accent.opacity(0.34), lineWidth: 1)
-                    }
-                }
-        }
-        .buttonStyle(WorkbenchPress())
+        WorkbenchPillButton(title: label, selected: selected, tint: accent, action: action)
     }
 
     private var destinationCaption: String {
         switch controller.options.destination {
         case .sameDirectoryCopy:
-            return "透明图转 JPEG 时填充所选底色 · 输出至原图同目录独立副本（绝不覆盖原文件）"
+            return "在原图同目录生成新副本，不覆盖原文件"
         case .customDirectory(let path):
             let short = (path as NSString).abbreviatingWithTildeInPath
             return "统一输出至：\(short)"

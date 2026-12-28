@@ -53,10 +53,27 @@ enum QuintBarAppKitCompat {
         #endif
     }
 
+    /// Stretchable 9-part rounded-rect mask so `NSVisualEffectView(.behindWindow)` clips its blur
+    /// and window shadow cleanly with zero white rectangular corner bleed on macOS 13–15.
+    static func roundedMaskImage(cornerRadius: CGFloat) -> NSImage {
+        let radius = max(1, cornerRadius)
+        let dimension = ceil(radius * 2) + 3
+        let size = NSSize(width: dimension, height: dimension)
+        let image = NSImage(size: size, flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        let inset = radius + 1
+        image.capInsets = NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
+        image.resizingMode = .stretch
+        return image
+    }
+
     /// Creates a floating card backdrop surface:
     /// - Reduce Transparency -> opaque `NSBox`
     /// - macOS 26+ SDK & runtime -> `NSGlassEffectView`
-    /// - macOS 13–15 (or older SDKs) -> `NSVisualEffectView(.popover)`
+    /// - macOS 13–15 (or older SDKs) -> masked `NSVisualEffectView(.popover)`
     @MainActor
     static func makeSurfaceBackdrop(
         frame: NSRect,
@@ -81,11 +98,68 @@ enum QuintBarAppKitCompat {
         #endif
         let effect = NSVisualEffectView(frame: frame)
         effect.material = .popover
+        effect.blendingMode = .behindWindow
         effect.state = .active
-        effect.wantsLayer = true
-        effect.layer?.cornerRadius = cornerRadius
-        effect.layer?.masksToBounds = true
+        effect.maskImage = roundedMaskImage(cornerRadius: cornerRadius)
         return effect
+    }
+
+    /// Creates a translucent launcher backdrop with appearance-aware glass tinting and true rounded masking.
+    @MainActor
+    static func makeFloatingGlassBackdrop(
+        frame: NSRect,
+        cornerRadius: CGFloat,
+        tintColor: NSColor
+    ) -> NSView {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            let opaque = NSBox(frame: frame)
+            opaque.boxType = .custom
+            opaque.borderWidth = 0
+            opaque.fillColor = .windowBackgroundColor
+            opaque.cornerRadius = cornerRadius
+            return opaque
+        }
+        #if QUINTBAR_SDK_MACOS_26 || (!QUINTBAR_SDK_EXPLICIT && compiler(>=6.2))
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView(frame: frame)
+            glass.style = .regular
+            glass.cornerRadius = cornerRadius
+            glass.tintColor = tintColor
+            return glass
+        }
+        #endif
+        let effect = NSVisualEffectView(frame: frame)
+        effect.material = .hudWindow
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        effect.maskImage = roundedMaskImage(cornerRadius: cornerRadius)
+        return effect
+    }
+
+    /// Updates tint and material when appearance changes on a surface returned by `makeFloatingGlassBackdrop`.
+    @MainActor
+    static func updateFloatingGlassBackdrop(_ surface: NSView, tintColor: NSColor, isDark: Bool, cornerRadius: CGFloat) {
+        if let box = surface as? NSBox {
+            box.fillColor = isDark
+                ? NSColor(srgbRed: 0.12, green: 0.12, blue: 0.14, alpha: 1.0)
+                : NSColor(srgbRed: 0.97, green: 0.97, blue: 0.98, alpha: 1.0)
+            box.cornerRadius = cornerRadius
+            return
+        }
+        #if QUINTBAR_SDK_MACOS_26 || (!QUINTBAR_SDK_EXPLICIT && compiler(>=6.2))
+        if #available(macOS 26.0, *), let glass = surface as? NSGlassEffectView {
+            glass.style = .regular
+            glass.cornerRadius = cornerRadius
+            glass.tintColor = tintColor
+            return
+        }
+        #endif
+        if let effect = surface as? NSVisualEffectView {
+            effect.material = isDark ? .hudWindow : .popover
+            effect.blendingMode = .behindWindow
+            effect.state = .active
+            effect.maskImage = roundedMaskImage(cornerRadius: cornerRadius)
+        }
     }
 
     /// Attaches a content container to a surface created by `makeSurfaceBackdrop`.
@@ -201,29 +275,27 @@ enum QuintBarMenuSurface: String, CaseIterable, Identifiable, Sendable {
 enum QuintBarMenuIcons {
     static let didChangeNotification = Notification.Name("QuintBarMenuIconsDidChange")
     private static let cachedBrand16 = renderBrandLogo(size: 16)
+    private static let cachedBrand18 = renderBrandLogo(size: 18)
 
     static func style(for surface: QuintBarMenuSurface, defaults: UserDefaults = .standard) -> QuintBarMenuIconChoice {
-        guard let raw = defaults.string(forKey: surface.storageKey),
-              let choice = QuintBarMenuIconChoice(rawValue: raw) else {
-            return .brandColor
-        }
-        return choice
+        // Non-QuintBar menu entries always use their semantic business icon.
+        .monochrome
     }
 
     static func setStyle(_ choice: QuintBarMenuIconChoice, for surface: QuintBarMenuSurface, defaults: UserDefaults = .standard) {
-        defaults.set(choice.rawValue, forKey: surface.storageKey)
-        NotificationCenter.default.post(name: didChangeNotification, object: surface)
+        defaults.removeObject(forKey: surface.storageKey)
     }
 
     static func brandLogoImage(size: CGFloat = 16) -> NSImage {
         if size == 16 { return cachedBrand16 }
+        if size == 18 { return cachedBrand18 }
         return renderBrandLogo(size: size)
     }
 
     static func monochromeImage(symbol: String, fallback: String = "circle", size: CGFloat = 16) -> NSImage {
         let base = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             ?? NSImage(systemSymbolName: fallback, accessibilityDescription: nil)
-        let config = NSImage.SymbolConfiguration(pointSize: max(11, size * 0.78), weight: .medium)
+        let config = NSImage.SymbolConfiguration(pointSize: max(11, size * 0.78), weight: .regular)
         let img = ((base?.withSymbolConfiguration(config) ?? base)?.copy() as? NSImage)
             ?? NSImage(size: NSSize(width: size, height: size))
         img.isTemplate = true
@@ -231,12 +303,7 @@ enum QuintBarMenuIcons {
     }
 
     static func image(for surface: QuintBarMenuSurface, symbol: String, fallback: String = "circle", size: CGFloat = 16) -> NSImage {
-        switch style(for: surface) {
-        case .brandColor:
-            return brandLogoImage(size: size)
-        case .monochrome:
-            return monochromeImage(symbol: symbol, fallback: fallback, size: size)
-        }
+        monochromeImage(symbol: symbol, fallback: fallback, size: size)
     }
 
     @MainActor
@@ -255,7 +322,7 @@ enum QuintBarMenuIcons {
         let logical = NSSize(width: size, height: size)
         let image = NSImage(size: logical)
         let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        for scale in [1, 2] {
+        for scale in [1, 2, 3] {
             let pixels = max(1, Int((size * CGFloat(scale)).rounded()))
             guard let ctx = CGContext(
                 data: nil,
@@ -270,39 +337,49 @@ enum QuintBarMenuIcons {
             ctx.translateBy(x: 0, y: size)
             ctx.scaleBy(x: size / 20.0, y: -size / 20.0)
 
-            let cardRect = CGRect(x: 1.2, y: 1.2, width: 17.6, height: 17.6)
-            let cardPath = CGPath(roundedRect: cardRect, cornerWidth: 4.6, cornerHeight: 4.6, transform: nil)
+            let cardRect = CGRect(x: 1.0, y: 1.0, width: 18.0, height: 18.0)
+            let cardPath = CGPath(roundedRect: cardRect, cornerWidth: 4.8, cornerHeight: 4.8, transform: nil)
             if let bgGrad = CGGradient(
                 colorsSpace: space,
                 colors: [
-                    NSColor(srgbRed: 0.99, green: 0.99, blue: 1.00, alpha: 1.0).cgColor,
-                    NSColor(srgbRed: 0.91, green: 0.92, blue: 0.95, alpha: 1.0).cgColor,
+                    NSColor(srgbRed: 1.00, green: 1.00, blue: 1.00, alpha: 1.0).cgColor,
+                    NSColor(srgbRed: 0.925, green: 0.935, blue: 0.955, alpha: 1.0).cgColor,
                 ] as CFArray,
                 locations: [0.0, 1.0]
             ) {
                 ctx.saveGState()
                 ctx.addPath(cardPath)
                 ctx.clip()
-                ctx.drawLinearGradient(bgGrad, start: CGPoint(x: 10, y: 1.2), end: CGPoint(x: 10, y: 18.8), options: [])
+                ctx.drawLinearGradient(bgGrad, start: CGPoint(x: 10, y: 1.0), end: CGPoint(x: 10, y: 19.0), options: [])
+                // Single crisp hairline border inside the clipped edge (no double rim).
+                ctx.addPath(cardPath)
+                ctx.setStrokeColor(NSColor(srgbRed: 0.14, green: 0.16, blue: 0.20, alpha: 0.22).cgColor)
+                ctx.setLineWidth(1.0)
+                ctx.strokePath()
                 ctx.restoreGState()
             }
-            ctx.addPath(cardPath)
-            ctx.setStrokeColor(NSColor(srgbRed: 0.16, green: 0.18, blue: 0.22, alpha: 0.20).cgColor)
-            ctx.setLineWidth(0.85)
-            ctx.strokePath()
 
-            ctx.setStrokeColor(NSColor(srgbRed: 0.22, green: 0.24, blue: 0.28, alpha: 1.0).cgColor)
-            ctx.setLineWidth(2.45)
+            // Optically balanced charcoal Q ring with symmetric gap for the signature bar.
+            ctx.setStrokeColor(NSColor(srgbRed: 0.17, green: 0.19, blue: 0.23, alpha: 1.0).cgColor)
+            ctx.setLineWidth(2.3)
             ctx.setLineCap(.round)
             ctx.setLineJoin(.round)
-            ctx.addArc(center: CGPoint(x: 9.6, y: 9.6), radius: 5.05,
-                       startAngle: 0.44 * .pi, endAngle: 0.10 * .pi, clockwise: false)
+            ctx.addArc(center: CGPoint(x: 9.4, y: 9.4), radius: 4.8,
+                       startAngle: 0.39 * .pi, endAngle: 0.11 * .pi, clockwise: false)
             ctx.strokePath()
 
-            ctx.setStrokeColor(NSColor(srgbRed: 0.95, green: 0.35, blue: 0.10, alpha: 1.0).cgColor)
-            ctx.setLineWidth(2.7)
-            ctx.move(to: CGPoint(x: 11.9, y: 11.9))
-            ctx.addLine(to: CGPoint(x: 15.6, y: 15.6))
+            // Crisp knockout halo separating the orange bar cleanly from the Q ring at small sizes.
+            ctx.setStrokeColor(NSColor(srgbRed: 0.96, green: 0.965, blue: 0.975, alpha: 1.0).cgColor)
+            ctx.setLineWidth(3.6)
+            ctx.move(to: CGPoint(x: 11.7, y: 11.7))
+            ctx.addLine(to: CGPoint(x: 15.2, y: 15.2))
+            ctx.strokePath()
+
+            // Refined signature terracotta-orange 1/5 bar tail.
+            ctx.setStrokeColor(NSColor(srgbRed: 0.91, green: 0.34, blue: 0.13, alpha: 1.0).cgColor)
+            ctx.setLineWidth(2.45)
+            ctx.move(to: CGPoint(x: 11.7, y: 11.7))
+            ctx.addLine(to: CGPoint(x: 15.2, y: 15.2))
             ctx.strokePath()
 
             if let cg = ctx.makeImage() {

@@ -63,6 +63,23 @@ jobs:
           quintbar_configure_build --min-macos 13.0 --without-gestures --without-fans --without-finder
           xcrun swiftc -swift-version 5 -target "$QUINTBAR_TARGET" -warnings-as-errors -typecheck \
             "${QUINTBAR_SWIFT_COMPAT_FLAGS[@]}" "${QUINTBAR_SOURCES[@]}"
+      - name: Run core module unit tests
+        run: |
+          set -euo pipefail
+          bash Core/Tests/Compatibility/run.sh
+          bash Clipboard/Tests/run.sh
+          bash ImageTools/Tests/run.sh
+          bash ImageTranslation/Tests/run.sh
+          bash PDFTools/Tests/run.sh
+          bash AppUninstaller/Tests/run.sh
+          bash Display/Tests/run.sh
+          bash KeyLauncher/Tests/run.sh
+          bash Power/Tests/run.sh
+          bash CrossScreen/Tests/run.sh
+          bash Keyboard/Tests/run.sh
+          bash QuickTools/Tests/run.sh
+          bash Shortcuts/Tests/run.sh
+          bash Selection/Tests/run.sh
       - name: Build degraded bundle without Rust (--without-gestures)
         run: ./build.sh --min-macos 13.0 --without-gestures
       - name: Run full bundle build (auto-detect toolchain)

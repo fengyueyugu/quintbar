@@ -13,6 +13,8 @@ final class CrossScreenBLEKeepAlive: NSObject, CBCentralManagerDelegate, CBPerip
     private var central: CBCentralManager?
     private var peripheral: CBPeripheralManager?
     private var pulseTimer: DispatchSourceTimer?
+    private var powerObserver: NSObjectProtocol?
+    private var pausedForLowPower = false
     private var generation: UInt64 = 0
     private var scanRequested = false
     private var snapshot = CrossScreenBluetoothSnapshot()
@@ -42,13 +44,56 @@ final class CrossScreenBLEKeepAlive: NSObject, CBCentralManagerDelegate, CBPerip
                                                   options: [CBPeripheralManagerOptionShowPowerAlertKey: false])
             self.central = central
             self.peripheral = peripheral
+            if self.powerObserver == nil {
+                self.powerObserver = NotificationCenter.default.addObserver(
+                    forName: .NSProcessInfoPowerStateDidChange,
+                    object: nil,
+                    queue: nil
+                ) { [weak self] _ in
+                    self?.handlePowerStateChange()
+                }
+            }
+            self.pausedForLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             self.publish()
         }
+    }
+
+    private func handlePowerStateChange() {
+        queue.async { [weak self] in
+            guard let self, self.central != nil || self.peripheral != nil else { return }
+            let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+            guard lowPower != self.pausedForLowPower else { return }
+            self.pausedForLowPower = lowPower
+            if lowPower {
+                self.pauseForLowPower()
+            } else {
+                self.startPulseIfNeeded()
+                self.updateStateText()
+                self.publish()
+            }
+        }
+    }
+
+    private func pauseForLowPower() {
+        scanRequested = false
+        pulseTimer?.cancel()
+        pulseTimer = nil
+        central?.stopScan()
+        peripheral?.stopAdvertising()
+        snapshot.scanning = false
+        snapshot.advertising = false
+        snapshot.stateText = "低电量模式下已暂停蓝牙保活扫描"
+        publish()
     }
 
     func stop() {
         let work = { [weak self] in
             guard let self else { return }
+            if let observer = self.powerObserver {
+                NotificationCenter.default.removeObserver(observer)
+                self.powerObserver = nil
+            }
+            self.pausedForLowPower = false
             self.generation &+= 1
             self.scanRequested = false
             self.pulseTimer?.cancel()
@@ -153,6 +198,11 @@ final class CrossScreenBLEKeepAlive: NSObject, CBCentralManagerDelegate, CBPerip
     }
 
     private func startPulseIfNeeded() {
+        if ProcessInfo.processInfo.isLowPowerModeEnabled {
+            pausedForLowPower = true
+            pauseForLowPower()
+            return
+        }
         guard let central, central.state == .poweredOn, let peripheral, peripheral.state == .poweredOn else { return }
         if !scanRequested {
             scanRequested = true

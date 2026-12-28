@@ -159,10 +159,10 @@ run_up09() {
 
 run_up11() {
   [[ -f "$root/App/Tests/OnlineUpdate/LiveChecklist.md" ]]
-  [[ -f "$root/docs/acceptance/quintbar-online-update.md" ]]
+  [[ -f "$root/docs/release/quintbar-online-update.md" ]]
   bash -n "$root/Scripts/access-status.sh"
   python3 -m py_compile "$root/Scripts/signing-continuity.py" "$root/Scripts/verify-permission-upgrades.py"
-  echo "UP-11 passed: permission diagnostic scripts & acceptance matrix checklist verified."
+  echo "UP-11 passed: permission diagnostic scripts & release checklist verified."
 }
 
 run_up12() {

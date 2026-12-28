@@ -370,6 +370,67 @@ struct DefaultTranslationEngineRouter: ImageBatchTranslatorBackend {
 
     // MARK: - Tier 2 & 3: Local Loopback oMLX & Optional OpenAI-Compatible Endpoint
 
+    private static let cachedLoopbackLock = NSLock()
+    private static var lastHealthyLoopbackURL: URL?
+
+    private static func cachedLoopbackURL() -> URL? {
+        cachedLoopbackLock.lock()
+        defer { cachedLoopbackLock.unlock() }
+        return lastHealthyLoopbackURL
+    }
+
+    private static func storeCachedLoopbackURL(_ url: URL?) {
+        cachedLoopbackLock.lock()
+        defer { cachedLoopbackLock.unlock() }
+        lastHealthyLoopbackURL = url
+    }
+
+    private func probeHealthyLoopbackCandidates(
+        candidates: [URL],
+        apiKey: String?
+    ) async throws -> [URL] {
+        guard candidates.count > 1 else { return candidates }
+        let healthy = await withTaskGroup(of: (Int, Bool, Error?).self) { group in
+            for (idx, candidate) in candidates.enumerated() {
+                group.addTask {
+                    let session = self.makeGuardedSession(allowRemote: false)
+                    defer { session.finishTasksAndInvalidate() }
+                    let url = Self.appendEndpointPath(baseURL: candidate, suffix: "models")
+                    var req = URLRequest(url: url)
+                    req.httpMethod = "GET"
+                    req.timeoutInterval = 1.0
+                    if let apiKey, !apiKey.isEmpty {
+                        req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+                    }
+                    do {
+                        let (_, resp) = try await Self.performDataRequest(req, on: session, allowRemote: false)
+                        let ok = (resp as? HTTPURLResponse).map { (200...299).contains($0.statusCode) } ?? false
+                        return (idx, ok, nil)
+                    } catch let privacyErr as ImageTranslationError {
+                        if case .remoteEndpointBlockedByPrivacyGate = privacyErr {
+                            return (idx, false, privacyErr)
+                        }
+                        return (idx, false, nil)
+                    } catch {
+                        return (idx, false, nil)
+                    }
+                }
+            }
+            var flags = Array(repeating: false, count: candidates.count)
+            var privacyError: Error?
+            for await (idx, ok, err) in group {
+                if let err, privacyError == nil { privacyError = err }
+                flags[idx] = ok
+            }
+            if let privacyError {
+                return ([], privacyError) as ([URL], Error?)
+            }
+            return (candidates.enumerated().compactMap { flags[$0.offset] ? $0.element : nil }, nil) as ([URL], Error?)
+        }
+        if let err = healthy.1 { throw err }
+        return healthy.0.isEmpty ? candidates : healthy.0
+    }
+
     private func translateWithLocalOMLXCandidates(
         texts: [String],
         target: ImageTranslationTargetLanguage,
@@ -380,11 +441,25 @@ struct DefaultTranslationEngineRouter: ImageBatchTranslatorBackend {
         guard !hints.candidateLoopbackBaseURLs.isEmpty else {
             throw ImageTranslationError.invalidEndpointURL(settings.localEndpointBaseURL)
         }
+        let trimmedConfig = settings.localEndpointBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasExplicitCustom = !trimmedConfig.isEmpty && trimmedConfig != ImageTranslationSettings.defaultLocalEndpoint
+        var ordered: [URL] = []
+        if hasExplicitCustom, let first = hints.candidateLoopbackBaseURLs.first {
+            ordered.append(first)
+        }
+        if let cached = Self.cachedLoopbackURL(),
+           hints.candidateLoopbackBaseURLs.contains(cached),
+           !ordered.contains(cached) {
+            ordered.append(cached)
+        }
+        let remaining = hints.candidateLoopbackBaseURLs.filter { !ordered.contains($0) }
         var lastError: Error?
-        for candidateURL in hints.candidateLoopbackBaseURLs {
+
+        // Try explicit/cached URL directly first without spraying extra /models probes.
+        for candidateURL in ordered {
             try Task.checkCancellation()
             do {
-                return try await translateWithOpenAICompatibleEndpoint(
+                let outcome = try await translateWithOpenAICompatibleEndpoint(
                     texts: texts,
                     target: target,
                     baseURL: candidateURL,
@@ -395,6 +470,41 @@ struct DefaultTranslationEngineRouter: ImageBatchTranslatorBackend {
                     timeoutSeconds: timeoutSeconds,
                     runtimeHints: hints
                 )
+                Self.storeCachedLoopbackURL(candidateURL)
+                return outcome
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let privacyErr as ImageTranslationError {
+                if case .remoteEndpointBlockedByPrivacyGate = privacyErr {
+                    throw privacyErr
+                }
+                lastError = privacyErr
+            } catch {
+                lastError = error
+            }
+        }
+
+        // Probe fallback local ports concurrently.
+        let probedRemaining = try await probeHealthyLoopbackCandidates(
+            candidates: remaining,
+            apiKey: hints.localAPIKey
+        )
+        for candidateURL in probedRemaining {
+            try Task.checkCancellation()
+            do {
+                let outcome = try await translateWithOpenAICompatibleEndpoint(
+                    texts: texts,
+                    target: target,
+                    baseURL: candidateURL,
+                    modelID: settings.localModelID,
+                    apiKey: hints.localAPIKey,
+                    allowRemote: false,
+                    engineLabelPrefix: "本机 oMLX",
+                    timeoutSeconds: timeoutSeconds,
+                    runtimeHints: hints
+                )
+                Self.storeCachedLoopbackURL(candidateURL)
+                return outcome
             } catch is CancellationError {
                 throw CancellationError()
             } catch let privacyErr as ImageTranslationError {

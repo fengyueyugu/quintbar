@@ -45,6 +45,8 @@ final class AppUninstallerController: ObservableObject {
 
     private var scanTask: Task<Void, Never>?
     private var residualTask: Task<Void, Never>?
+    private var lastCompletedScanAt: Date?
+    nonisolated static let defaultScanCacheTTL: TimeInterval = 300
 
     init(
         inventoryScanner: AppInventoryScanner = AppInventoryScanner(),
@@ -131,6 +133,16 @@ final class AppUninstallerController: ObservableObject {
 
     // MARK: - Two-Stage Cancellable Scan
 
+    func startScanIfStale(maxAge: TimeInterval = defaultScanCacheTTL) {
+        guard !isScanningApps else { return }
+        if !apps.isEmpty,
+           let lastCompletedScanAt,
+           Date().timeIntervalSince(lastCompletedScanAt) < maxAge {
+            return
+        }
+        startScan()
+    }
+
     func startScan() {
         scanTask?.cancel()
         errorMessage = nil
@@ -169,6 +181,7 @@ final class AppUninstallerController: ObservableObject {
             }
 
             guard !Task.isCancelled else { return }
+            self.lastCompletedScanAt = Date()
             self.isScanningApps = false
             self.statusMessage = "扫描完成：共 \(self.apps.count) 款应用（其中 \(self.uninstallableCount) 款可移入废纸篓）"
         }

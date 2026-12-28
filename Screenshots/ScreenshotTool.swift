@@ -157,6 +157,7 @@ enum CaptureOutput {
     @Published private(set) var recordingHotKeyIsActive = false
     private let recordingHotKeyRegistration = CaptureHotKey(purpose: .recording)
     var externalHotKeyConflict: ((ShortcutChord) -> String?)?
+    var suggestFreeHotKey: ((ShortcutChord?) -> ShortcutChord?)?
     private let prefs: UserDefaults
     private let pasteboard: () -> NSPasteboard
     private let customSnapshot: ((CGRect) async throws -> CGImage)?
@@ -271,6 +272,14 @@ enum CaptureOutput {
             if let chord { prefs.set(try JSONEncoder().encode(chord), forKey: "capture.shortcut") }
             else { prefs.removeObject(forKey: "capture.shortcut") }
         } catch { hotKeyError = error.localizedDescription; rejectedShortcut = chord }
+    }
+
+    func useSuggestedFreeHotKey() {
+        guard let candidate = suggestFreeHotKey?(rejectedShortcut ?? hotKey) else {
+            hotKeyError = "未找到可用的预设组合键，请手动录入其他快捷键。"
+            return
+        }
+        setHotKey(candidate)
     }
 
     func setRecordingHotKey(_ chord: ShortcutChord?) {

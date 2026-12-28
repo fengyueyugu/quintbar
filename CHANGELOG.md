@@ -2,6 +2,73 @@
 
 All notable changes to QuintBar are documented in this file.
 
+## [0.3.1](https://github.com/fengyueyugu/quintbar/releases/tag/v0.3.1) - 2026-12-28
+
+- **快捷工具全面升级（Alfred 风格、Liquid Glass、拼音检索与智能排序）**：
+  - 浮窗重塑为 **700 × 80 pt** 宽松单层样式（单行 **56 pt**、最多 **8** 行），占位水印改为 **27 pt `.light`** 低透明度文字（`0.28` alpha）；行内新增命中字符高亮、右侧轻量分类标签与快捷键胶囊（`↩` / `⌘2`–`⌘8`），底部提示栏随选中项动态变化。
+  - 通过 `Core/Compatibility/AppKitCompatibility.swift` 封装浮窗玻璃材质：macOS 26+ 使用原生半透明 `NSGlassEffectView(.regular)` Liquid Glass，macOS 13–15 回退为带 9-slice 圆角 `maskImage` 的 `NSVisualEffectView(.hudWindow/.popover)`，彻底消除黑色浮窗四个圆角外边缘的白色矩形残影；修复确认视图上下颠倒、缺失 SF Symbol（`xmark.rectangle.stack` → `rectangle.stack.badge.minus`）及深浅色实时切换时文字色彩未刷新的问题。
+  - 新增零依赖离线拼音引擎 `QuickTools/QuickPinyin.swift`：支持全拼、简拼、混拼、英文词首字母、常见多音字词组修正（`重新`/`重启`、`调高`/`调低`、`音乐`、`银行`、`长度` 等）及 `ü`/`v` 双向容错（`lvyou`/`luyou`、`lvse`/`luse`），文件搜索关闭宽松模糊与无意义音节中部子串误命中。
+  - 支持系统指令前几个字母提示：输入 `qu` / `qui` / `quit` 默认将「退出全部应用 (`quitall`)」排在首位，下方列出运行中应用；输入 `quit ` 或 `quit wx` 进入纯应用筛选（支持拼音）；`eject` / `ejectall` 保持一致规则；新增 `Tab` 一键补全及中文自然同义词（保留英文关键词自定义改名语义）。
+  - 文件搜索默认范围迁移为整个用户目录 `~`（自动跳过 `~/Library`、隐藏项、符号链接、`.app` 及 `node_modules`/`DerivedData`/`Pods`/`Carthage`/`__pycache__`；显式添加 `~/Library` 子目录仍可索引），索引升级为 `files-v2.sqlite`（含 `name`/`pinyin`/`initials`/`mtime` 三列 FTS5 trigram 索引），`QuickFolderWatcher` 按相对路径过滤噪声事件；设置页补充「恢复用户目录」按钮。
+  - 扩充文件类型词（`视频`/`音频`/`文档`/`表格`/`演示`/`keynote`/`压缩`/`代码`/`markdown`），空文件查询 `\` 按修改时间倒序展示最近文件，普通模式未命中应用/指令/项目时自动回退文件索引；增加不保存文件搜索历史的轻度本机频次/最近使用权重（`quickTools.frecency.v1`）。
+  - 同步更新 `docs/designs/002-quick-tools.md` 并补充拼音、多音字、`quit → quitall`、目录跳过/监听过滤、四角透明像素及深浅双色截图测试。
+- 汇总并入工作区自 `0.2.70` 以来的全部重构、图标规则收口、配色与排版精修、导航快捷键、能效优化及后台服务检测修复（详见下方 `0.2.71`–`0.2.77` 记录）。
+
+## [0.2.77](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.77) - 2026-12-28
+
+- **侧栏与子标签顶栏微调**：
+  - 加宽侧栏（`186 pt → 194 pt`）并为「通用设置」固定水平尺寸与收紧版本号宽度，修复 `通用...` 截断。
+  - 在多子标签分组顶栏统一隐藏单页副标题，消除切换子标签时标签栏的垂直跳动。
+
+## [0.2.76](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.76) - 2026-12-28
+
+- **全页布局、交互与文案打磨**：
+  - 「应用卸载」修复双栏在默认宽度下被 `ViewThatFits` 垂直折叠的问题，改用 `GeometryReader` 等高双栏（≥620 pt 并排），补齐离页 `cancelScan()` 与 5 分钟扫描缓存，精简搜索占位符。
+  - 「快捷键查询」补齐「查询冲突」标签并统一按钮样式；「菜单栏」将悬浮开关收口为右对齐 `SettingsRow`；「PDF 处理」将模式切换移入英雄区底栏，精简「开始压缩」按钮及重复 DPI 标签与多余措辞；「图片翻译」确立主 CTA 按钮；「剪贴板」分隔开关与操作按钮；「键位直达」缩短卡片标题并适配长名称缩放；「显示器」隐藏页脚原始 `VID/PID` 至悬浮提示；「键盘管理」去除来源文本中的原始 `0x` 十六进制与 `sender 0`；「电源与休眠」统一暖色视觉并去除原始 `(0)`/`(1)`。
+  - 「截图」在快捷键冲突提示旁新增「改用空闲键」一键探测并绑定空闲预设组合键（`CarbonSlot.inspect`）。
+  - 工作台新增 `⌘0`（工作台）、`⌘1`–`⌘7`（七大分组）、`⌘,`（通用设置）与 `⌥⌘←`/`⌥⌘→`（切换子标签）导航快捷键；侧栏分组新增 `5 pt` 实时运行状态圆点；顶栏开关补齐「已启用 / 已停用」状态文字并去掉重复文案；已包含 `SettingsHero` 的页面隐藏重复副标题避免竖向裁切。
+- **能效与内存回收优化**：
+  - 「设备互联」将状态巡检定时器放宽至 4 s（`tolerance = 1.0`），BLE 近邻保活监听低电量模式并自动暂停持续扫描。
+  - 「图片翻译」改为并行探测本机 loopback `/models` 端点（1.0 s 超时）并缓存最近可用地址。
+  - 关窗释放工作台视图后，在后台 `utility` 队列异步执行 `malloc_zone_pressure_relief(nil, 0)` 回收空闲内存页。
+- **代码一致性收口**：
+  - 清理全部剩余 5 处 `.buttonStyle(.borderedProminent)` 以及 13+ 处裸 `.orange`/`.green`（统一使用 `WorkbenchColors` / `SettingsPalette` 语义色）。
+
+## [0.2.75](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.75) - 2026-12-28
+
+- **图标规则收口与品牌图标精致化**：
+  - 移除「通用设置 → 菜单图标样式」卡片（`MenuIconSettingsView.swift`）与 Finder 设置页的单项/批量改图标控件及 `QuintBarMenuLabel` 分支。
+  - 固定语义规则：仅 QuintBar 自身入口（Finder 合并根菜单「QuintBar」与工具栏图标）使用彩色品牌 Logo，其余全部菜单项统一使用各自业务语义的单色 SF Symbol（覆盖 `FinderSync`、`QuintBarMenuIcons`、`QuintBarMenuLabel`）。
+  - 精修 `FinderCommand.semanticSymbol`（修正 `apple.terminal` 的 macOS 13 兼容问题并区分 `link`/`doc.on.clipboard`/`arrow.forward.folder`/`play.rectangle`/`doc.zipper`/`character.cursor.ibeam`/`terminal.fill`），并将侧栏「效率启动」改为 `magnifyingglass.circle`；Finder 设置页统一改用 `SettingsCard` 与静态语义图标徽标。
+  - 精修 `renderBrandLogo`（`FinderMenuIcons` 与 `AppKitCompatibility`）及 `Brand.swift` 菜单栏模板比例：对称开口 Q 环、洁净间隙、单线裁切边框及 `@1x`/`@2x`/`@3x` Retina 位图。
+  - 同步更新 `Finder/Tests/Menu/main.swift` 契约测试与 `VersionUpdatePanel.swift` 更新记录。
+
+## [0.2.73](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.73) - 2026-12-28
+
+- **内容页视觉与可读性全面精修**：
+  - 修复暗色模式下全局 `.tint` 使用暗褐红 `rgb(0.56, 0.25, 0.16)` 导致次级按钮、链接与图标按钮低对比度发暗的根因：拆分 `accent`（高可读亮桃橙 `#FFB88A` / 深陶土 `#A3381C`）、`primaryFill`/`primaryInk`（主按钮显式深墨配亮桃 / 白字配深陶土）与 `attention`（高对比亮琥珀 `#FACC70` / 暖褐 `#99570A`），并统一替换全局裸 `.orange`/`.green` 与 `.borderedProminent` 按钮。
+  - 彻底重做 `SettingsHero`（左识别区 + 右操作区单行均衡排布，窄屏自动折行）与 `SymbolTile`（柔和微透底色 + 细描边，去除刺眼渐变方块与投影及图标/按钮撞色）。
+  - 修复「截图」页「暂存架」单独占行留白问题，移入英雄区右侧并列；统一 `ShortcutRecorder` 固定宽度与右沿垂直对齐（`重试`/`清除` 移至左侧）。
+  - 为禁用态主按钮改为中性微透底色与清晰灰字；为 `WorkbenchPillButton` 增加 `fixedSize` 并精简「图片压缩」质量行文案，消除 `精简...` 截断与残留 `ImageIO` 术语。
+
+## [0.2.71](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.71) - 2026-12-28
+
+- **精简与文档对齐**：
+  - 移除无引用的早期 Logo 探索稿 `Design/LogoOptions/`（8.23 MB）、已完成的 `docs/plan/` 与 `docs/advices/` 过程文件、历史风扇实测快照 `Fans/Tests/evidence/` 与闲置脚本 `Scripts/idle-sample.c`。
+  - 修复 `App/Tests/OnlineUpdate/run.sh` 缺失 `docs/acceptance/` 的断裂断言，对齐 `Scripts/Release/distribution.json` 最低系统版本为 `13.0`，在 `.github/workflows/ci.yml` 补充核心模块单元测试。
+  - 更新 `docs/ARCHITECTURE.md`、`docs/todo/README.md`、`README.md` 与 `docs/designs/SITEMAP.md`；将 `PermissionPanel` 迁出 `Core/DesignSystem/` 至 `App/Settings/PermissionPanel.swift`，删除冗余 `WorkbenchStyle.swift`，并将共享 `WorkbenchPillButton` 并入 `GlassAppearance.swift` 消除 6 处重复实现。
+- **可靠性、新机安装与性能优化**：
+  - 修复 `AppBackgroundServiceInspector.liveRunLaunchctl` 管道缓冲死锁（并发排空 stdout/stderr，避免输出超 64 KB 超时）。
+  - 修复 `CrossScreenTransport` 监听器与发现服务的 fd 复用竞态，降低空闲 `poll` 唤醒频率，消除 `CrossScreenLinkController.statusTick` 重复探测系统与通用控制开关。
+  - 优化 `WindowShakeMonitor`：普通内容区点击不再启动 50 Hz AX 轮询，仅标题栏按下或实际拖拽时启用，并降至 30 Hz 采样。
+  - 修复 `ToolModel.ensureFinderExtensionSessionIfNeeded` 触发 `pluginkit -e ignore` 后未清除工具栏一次性注册标记导致按钮消失的问题；为 `resetPermissions` 的 `tccutil` 调用补充 5 秒超时保护；补充 `menuIconObserver` 释放与 `NSLocalNetworkUsageDescription`。
+  - 改善全新 Mac 安装与更新体验：`build-config.sh` 缺失 SDK 时明确提示 `xcode-select --install` 并修正 shim 路径；`SourceUpdate.swift` 先行检测命令行工具避免触发系统 Python shim 弹窗；`source_update.py` 扩展工具链 PATH、透传签名初始化错误并修复进度匹配；`install.sh` 补齐不可写目录与缺工具提示。
+- **GUI 与文案重构**：
+  - 侧栏从平铺 23 项收敛为 9 个清晰入口（配合页面顶部紧凑子标签栏），在 `808×568` 最小窗口高度下无需滚动即可完整展示，且保留全部既有路由与快捷键。
+  - 修复 `QuickToolsWindow` 强锁浅色外观与深紫配色，改为跟随系统浅/深色主题与统一陶橙强调色、16 pt 圆角。
+  - 重整 `VersionUpdatePanel` 发布记录（补齐至 `0.2.71`、修复倒序与重复项）。
+  - 精简各功能页冗余与防御式/底层术语表达，为 `AppUninstaller`、`ImageTools`、`PDFTools` 双栏工作区补充 `ViewThatFits` 窄窗自适应。
+
 ## [0.2.70](https://github.com/fengyueyugu/quintbar/releases/tag/v0.2.70) - 2026-12-28
 
 - 强化「文件与设备 → 应用卸载」（`AppUninstaller`）后台服务残留检测与卸载前自动停用保护：

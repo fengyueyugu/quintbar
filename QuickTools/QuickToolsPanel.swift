@@ -11,6 +11,7 @@ import Combine
     private var search: Task<Void, Never>?
     private var waiting = false
     private var resolvingDisks = false
+    private var showingFallbackFiles = false
     private enum PendingKey { case enter, space, preview, menu }
     private var pending: PendingKey?
     private var movedSelection = false
@@ -81,6 +82,7 @@ import Combine
         results = []
         selected = 0
         waiting = false
+        showingFallbackFiles = false
         movedSelection = false
         pending = nil
         openSettings = nil
@@ -108,7 +110,7 @@ import Combine
         let query = QuickQuery(window.input.stringValue, preferences: store.preferences)
         switch change {
         case .settings: break
-        case .files: guard query.searchesFiles else { return }
+        case .files: guard query.searchesFiles || showingFallbackFiles else { return }
         case .applications: guard query.scope == .general, !query.empty else { return }
         case .projects: guard query.scope != .files, !query.empty else { return }
         }
@@ -122,12 +124,14 @@ import Combine
         let prefs = store.preferences
         let query = QuickQuery(window.input.stringValue, preferences: prefs)
         store.setSearchingFiles(query.searchesFiles)
-        let placeholder = prefs.projectMode == .direct ? "搜索应用、项目，\(prefs.filePrefix) 搜文件" : "搜索应用，\(prefs.filePrefix) 搜文件"
-        window.input.placeholderAttributedString = NSAttributedString(string: placeholder,
-            attributes: [.font: NSFont.systemFont(ofSize: 26, weight: .light), .foregroundColor: NSColor.placeholderTextColor])
+        let placeholder = prefs.projectMode == .direct
+            ? "搜索应用、项目、指令，或 \(prefs.filePrefix) 搜文件"
+            : "搜索应用、指令，或 \(prefs.filePrefix) 搜文件"
+        window.setPlaceholder(placeholder)
         search?.cancel()
         search = nil
         waiting = false
+        showingFallbackFiles = false
         confirmation = nil
         if !keepingSelection {
             pending = nil
@@ -140,12 +144,48 @@ import Combine
             window.showResults(count: 0, message: "")
             return
         }
-        let target = QuickSearch.targetRequest(query, preferences: prefs)?.command
-        let running = target != nil && target != .eject ? QuickCatalog.runningApplications() : []
-        let apps = store.applications, projects = store.projects
+        let targetRequest = QuickSearch.targetRequest(query, preferences: prefs)
+        let needsRunning = QuickSearch.needsRunningApps(query, preferences: prefs)
+        let needsVolumes = QuickSearch.needsVolumes(query, preferences: prefs)
+        let running = needsRunning ? QuickCatalog.runningApplications() : []
+        let apps = store.applications, projects = store.projects, frecency = store.frecency
         let index = query.searchesFiles && store.summary != nil ? store.index : nil
-        if index == nil && target != .eject {
-            let values = QuickSearch.results(query, preferences: prefs, applications: apps, projects: projects, running: running)
+
+        if index == nil && !needsVolumes {
+            var values = QuickSearch.results(query, preferences: prefs, applications: apps,
+                                             projects: projects, running: running, frecency: frecency)
+            // Smart empty-miss fallback: when general search yields nothing (or explicit file type hint)
+            // and isn't a command target filter, seamlessly search indexed files or offer quick jump.
+            let shouldTryFallback = query.scope == .general
+                && targetRequest == nil
+                && !prefs.folders.isEmpty
+                && (values.isEmpty || (query.hasFileTypeHint && values.allSatisfy { $0.category == "文件" }))
+                && !store.catalogLoading
+
+            if shouldTryFallback && store.summary != nil {
+                let fallbackIndex = store.index
+                waiting = true
+                if !keepingSelection { window.beginLookup() }
+                search = Task.detached(priority: .userInitiated) { [weak self] in
+                    do {
+                        try await Task.sleep(for: .milliseconds(20))
+                        let fileHits = try fallbackIndex.searchHits(query.term, folders: prefs.folders)
+                        try Task.checkCancellation()
+                        let fileQuery = QuickQuery(prefs.filePrefix + query.term, preferences: prefs)
+                        let fileResults = QuickSearch.results(fileQuery, preferences: prefs, fileHits: fileHits)
+                        await self?.publish(fileResults, query: query, error: nil, fallbackFiles: !fileResults.isEmpty)
+                    } catch {
+                        if !Task.isCancelled { await self?.publish([], query: query, error: nil) }
+                    }
+                }
+                return
+            }
+            if shouldTryFallback && store.summary == nil && values.isEmpty && query.term.count >= 2 {
+                values = [QuickResult(title: "在用户目录文件中搜索「\(query.term)」",
+                                      subtitle: "按回车建立或刷新索引，切换至 \(prefs.filePrefix)\(query.term)",
+                                      icon: "doc.text.magnifyingglass",
+                                      operation: .complete(prefs.filePrefix + query.term))]
+            }
             publish(values, query: query, error: nil)
             return
         }
@@ -155,11 +195,12 @@ import Combine
         search = Task.detached(priority: .userInitiated) { [weak self] in
             do {
                 if index != nil { try await Task.sleep(for: .milliseconds(15)) }
-                let files = try index?.search(query.term, folders: prefs.folders) ?? []
-                let volumes = target == .eject ? QuickCatalog.volumes() : []
+                let fileHits = try index?.searchHits(query.term, folders: prefs.folders) ?? []
+                let volumes = needsVolumes ? QuickCatalog.volumes() : []
                 try Task.checkCancellation()
                 let values = QuickSearch.results(query, preferences: prefs, applications: apps, projects: projects,
-                                                 files: files, running: running, volumes: volumes)
+                                                 fileHits: fileHits, running: running, volumes: volumes,
+                                                 frecency: frecency)
                 await self?.publish(values, query: query, error: nil)
             } catch {
                 if !Task.isCancelled { await self?.publish([], query: query, error: error.localizedDescription) }
@@ -167,11 +208,12 @@ import Combine
         }
     }
 
-    private func publish(_ values: [QuickResult], query: QuickQuery, error: String?) {
+    private func publish(_ values: [QuickResult], query: QuickQuery, error: String?, fallbackFiles: Bool = false) {
         guard !Task.isCancelled, let window, let store, confirmation == nil, !window.previewing, menu == nil,
               query == QuickQuery(window.input.stringValue, preferences: store.preferences) else { return }
         let old = movedSelection && results.indices.contains(selected) ? results[selected].operation : nil
         results = values
+        showingFallbackFiles = fallbackFiles
         selected = old.flatMap { previous in values.firstIndex(where: { $0.operation == previous }) } ?? 0
         waiting = false
         var message = "没有匹配的结果"
@@ -179,7 +221,11 @@ import Combine
             message = error
         } else if query.searchesFiles && store.building {
             waiting = true
-            message = "正在建立文件索引…"
+            if let count = store.indexedCount, count > 0 {
+                message = "正在建立文件索引 · 已扫描 \(count.formatted()) 项…"
+            } else {
+                message = "正在建立文件索引…"
+            }
         } else if query.searchesFiles && store.summary == nil {
             message = store.indexIssue ?? "未建立文件索引，按 ⌘R 重建或点击右上角图标设置。"
         } else if let target = QuickSearch.targetRequest(query, preferences: store.preferences)?.command {
@@ -193,11 +239,13 @@ import Combine
         } else if query.searchesFiles, let issue = store.indexIssue {
             message = issue
         }
-        window.showResults(count: results.count, message: message, fileQuery: query.fileQuery)
+        let fallbackNote = fallbackFiles ? "已自动从文件索引匹配 \(values.count) 项" : nil
+        window.showResults(count: results.count, message: message, fileQuery: query.fileQuery, fallbackNote: fallbackNote)
         if !values.isEmpty {
             window.table.selectRowIndexes(IndexSet(integer: selected), byExtendingSelection: false)
             window.table.scrollRowToVisible(selected)
-            window.showFileKeys(for: results[selected].operation, navigating: movedSelection)
+            window.showFileKeys(for: results[selected].operation, navigating: movedSelection,
+                                searchingFiles: query.searchesFiles)
         }
         // A fast key belongs to this exact query only. Never queue a system command.
         if let key = pending, let first = results.first {
@@ -231,12 +279,13 @@ import Combine
     }
 
     private func select(_ index: Int) {
-        guard let window, results.indices.contains(index) else { return }
+        guard let window, let store, results.indices.contains(index) else { return }
         let previous = selected
         selected = index
         movedSelection = true
         pending = nil
-        window.showFileKeys(for: results[index].operation, navigating: true)
+        let query = QuickQuery(window.input.stringValue, preferences: store.preferences)
+        window.showFileKeys(for: results[index].operation, navigating: true, searchingFiles: query.searchesFiles)
         window.table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
         window.table.scrollRowToVisible(index)
         for row in [previous, index] {
@@ -247,6 +296,34 @@ import Combine
             if case .preview(let url) = results[index].operation.space { preview(url) }
             else { dismissPreview() }
         }
+    }
+
+    private func autocompleteSelected() -> Bool {
+        guard let window, let store, results.indices.contains(selected) else { return false }
+        let op = results[selected].operation
+        let replacement: String?
+        switch op {
+        case .complete(let text):
+            replacement = text
+        case .system(let cmd):
+            replacement = store.preferences.keyword(cmd)
+        case .running(let cmd, _), .eject(let cmd, _):
+            replacement = store.preferences.keyword(cmd) + " "
+        case .project(let url):
+            let prefix = store.preferences.projectMode == .shared
+                ? store.preferences.filePrefix
+                : (store.preferences.projectMode == .custom ? store.preferences.projectPrefix : "")
+            replacement = prefix + url.lastPathComponent
+        case .reveal(let url):
+            replacement = store.preferences.filePrefix + url.lastPathComponent
+        default:
+            replacement = nil
+        }
+        guard let replacement else { return false }
+        window.input.stringValue = replacement
+        window.input.currentEditor()?.selectedRange = NSRange(location: (replacement as NSString).length, length: 0)
+        refresh()
+        return true
     }
 
     private func handle(_ event: NSEvent) -> Bool {
@@ -276,7 +353,8 @@ import Combine
                 }
             }
             if key == "," { settingsPressed(); return true }
-            if key == "y", QuickQuery(window.input.stringValue, preferences: store.preferences).searchesFiles {
+            if key == "y",
+               QuickQuery(window.input.stringValue, preferences: store.preferences).searchesFiles || showingFallbackFiles {
                 if event.isARepeat { return true }
                 if window.previewing { dismissPreview() }
                 else if results.isEmpty && waiting { pending = .preview }
@@ -288,7 +366,7 @@ import Combine
             if key == "r" {
                 if !event.isARepeat {
                     store.refreshCatalog(force: true)
-                    if QuickQuery(window.input.stringValue, preferences: store.preferences).searchesFiles {
+                    if QuickQuery(window.input.stringValue, preferences: store.preferences).searchesFiles || showingFallbackFiles {
                         store.rebuild()
                     }
                     refresh()
@@ -302,6 +380,10 @@ import Combine
         }
         guard modifiers.isEmpty else { return false }
         switch event.keyCode {
+        case 48:
+            // Tab autocompletes the selected command/item like Alfred.
+            if !event.isARepeat, !window.previewing { return autocompleteSelected() }
+            return false
         case 42:
             // Chinese input sources can turn the initial backslash into a punctuation mark.
             guard window.input.stringValue.isEmpty, store.preferences.filePrefix == QuickPreferences.defaultFilePrefix,
@@ -321,7 +403,7 @@ import Combine
             let query = QuickQuery(window.input.stringValue, preferences: store.preferences)
             // While typing, even an already highlighted file or shared-prefix project must
             // leave Space to the field editor. Arrow navigation explicitly selects a result.
-            if query.searchesFiles && (!movedSelection || results.isEmpty) { return false }
+            if (query.searchesFiles || showingFallbackFiles) && (!movedSelection || results.isEmpty) { return false }
             if waiting && results.isEmpty && query.scope != .general && !query.term.isEmpty {
                 if !event.isARepeat { pending = .space }
                 return true
@@ -435,10 +517,12 @@ import Combine
         let end = (window.input.stringValue as NSString).length
         window.input.currentEditor()?.selectedRange = NSRange(location: end, length: 0)
         let query = QuickQuery(window.input.stringValue, preferences: store.preferences)
-        window.showResults(count: results.count, message: "", fileQuery: query.fileQuery)
+        let fallbackNote = showingFallbackFiles ? "已自动从文件索引匹配 \(results.count) 项" : nil
+        window.showResults(count: results.count, message: "", fileQuery: query.fileQuery, fallbackNote: fallbackNote)
         if results.indices.contains(selected) {
             window.table.scrollRowToVisible(selected)
-            window.showFileKeys(for: results[selected].operation, navigating: movedSelection)
+            window.showFileKeys(for: results[selected].operation, navigating: movedSelection,
+                                searchingFiles: query.searchesFiles)
         }
         refresh(keepingSelection: true)
     }
@@ -534,6 +618,7 @@ import Combine
 
     private func perform(_ operation: QuickOperation) {
         guard let store else { return }
+        store.recordUse(for: operation)
         let prefs = store.preferences, failed = failure, run = execute
         close()
         Task {

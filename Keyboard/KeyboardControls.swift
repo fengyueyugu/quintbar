@@ -91,6 +91,7 @@ struct KeyboardMappingEditor: View {
     @State private var reverse = false
     @State private var errorMessage: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -110,17 +111,17 @@ struct KeyboardMappingEditor: View {
                 }
             }
             Toggle("同时添加反向映射，互换这两个键", isOn: $reverse)
-            if let errorMessage { SettingsNotice(text: errorMessage, tone: .orange) }
+            if let errorMessage { SettingsNotice(text: errorMessage, tone: WorkbenchColors.attention(for: scheme)) }
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction).workbenchSecondaryButton()
                 Button("添加") {
                     do {
                         try controller.save(mapping, reverse: reverse)
                         dismiss()
                     } catch { errorMessage = error.localizedDescription }
                 }
-                .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction).workbenchActionButton(primary: true)
             }
         }
         .padding(24).frame(width: 464)

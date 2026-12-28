@@ -178,7 +178,7 @@ struct CaptureBackgroundView: View {
                 Spacer()
                 Button("另存") { output(.file) }.disabled(currentPreview == nil)
                 Button("翻译") { output(.translate) }.disabled(currentPreview == nil)
-                Button("复制") { output(.clipboard) }.buttonStyle(.borderedProminent).disabled(currentPreview == nil)
+                Button("复制") { output(.clipboard) }.buttonStyle(SettingsPrimaryButtonStyle()).disabled(currentPreview == nil)
             }
         }
         .padding(18)

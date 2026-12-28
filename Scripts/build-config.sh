@@ -76,7 +76,10 @@ quintbar_configure_build() {
 
     # 1. Detect active macOS SDK version (allow simulation for matrix verification).
     local real_sdk
-    real_sdk=$(xcrun --show-sdk-version --sdk macosx 2>/dev/null || echo "14.0")
+    if ! real_sdk=$(xcrun --show-sdk-version --sdk macosx 2>/dev/null) || [[ -z "$real_sdk" ]]; then
+        echo "错误：未检测到 macOS SDK。请先运行 xcode-select --install 安装命令行工具（或安装 Xcode）。" >&2
+        return 1
+    fi
     local effective_sdk="$real_sdk"
     if [[ -n "${QUINTBAR_SIMULATE_SDK_MAJOR:-}" ]]; then
         effective_sdk="${QUINTBAR_SIMULATE_SDK_MAJOR}.0"
@@ -186,7 +189,9 @@ quintbar_configure_build() {
             sdk_parent=$(dirname "${sdk_path:-/nonexistent}")
             sibling_26=$(ls -d "$sdk_parent"/MacOSX26*.sdk 2>/dev/null | sort -V | tail -n 1 || true)
             if [[ -d "$sibling_26/System/Library/Frameworks/SwiftUI.framework" && -d "$sibling_26/System/Library/Frameworks/SwiftUICore.framework" ]]; then
-                local shim_dir="$PWD/build/.swiftui-clt-shim"
+                local repo_root
+                repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+                local shim_dir="$repo_root/build/.swiftui-clt-shim"
                 mkdir -p "$shim_dir"
                 ln -sfn "$sibling_26/System/Library/Frameworks/SwiftUI.framework" "$shim_dir/SwiftUI.framework"
                 ln -sfn "$sibling_26/System/Library/Frameworks/SwiftUICore.framework" "$shim_dir/SwiftUICore.framework"

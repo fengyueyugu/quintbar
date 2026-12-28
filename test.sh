@@ -8,12 +8,12 @@ export CARGO_TARGET_DIR="$PWD/build/gesture-core-macos-${QUINTBAR_MIN_MACOS}"
 mkdir -p build
 jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 
-if [[ "$QUINTBAR_ENABLE_GESTURES" == "1" ]]; then
+if [[ "$QUINTBAR_ENABLE_GESTURES" == "1" && "$QUINTBAR_RUST_OK" == "1" ]]; then
     "${CARGO:-cargo}" fmt --manifest-path Gestures/Core/Cargo.toml -- --check
     "${CARGO:-cargo}" test --locked --manifest-path Gestures/Core/Cargo.toml
     "${CARGO:-cargo}" clippy --all-targets --locked --manifest-path Gestures/Core/Cargo.toml -- -D warnings
 else
-    printf '跳过 Rust 手势核心检查：%s\n' "$QUINTBAR_GESTURES_REASON"
+    printf '跳过 Rust 手势核心检查：%s\n' "${QUINTBAR_GESTURES_REASON:-未检测到可用 Rust/Cargo 工具链（当前仅使用预编译缓存）}"
 fi
 
 # 1. Compatibility matrix typecheck across simulated macOS 13–27 SDKs + feature toggles.
@@ -55,11 +55,11 @@ build/check-finder-menu
 bash Finder/Tests/bridge-smoke.sh
 
 xcrun swiftc -swift-version 5 -target "$QUINTBAR_TARGET" -warnings-as-errors "${QUINTBAR_SWIFT_COMPAT_FLAGS[@]}" \
-    Core/Compatibility/*.swift Core/DesignSystem/GlassAppearance.swift \
+    Core/Compatibility/*.swift Core/DesignSystem/GlassAppearance.swift Screenshots/SettingsDesign.swift \
     Finder/Shared/*.swift Finder/Host/*.swift Finder/Tests/Destinations/main.swift -o build/check-finder-destinations
 build/check-finder-destinations
 
-if [[ "$QUINTBAR_ENABLE_GESTURES" == "1" ]]; then
+if [[ "$QUINTBAR_ENABLE_GESTURES" == "1" && "$QUINTBAR_RUST_OK" == "1" ]]; then
     bash Gestures/Tests/run.sh
 fi
 bash Selection/Tests/run.sh

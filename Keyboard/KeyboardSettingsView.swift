@@ -80,7 +80,7 @@ struct KeyboardSettingsView: View {
         }
         if scope.isExternal {
             if controller.running, let recent = controller.lastSource, controller.sourceMatches(recent, scope: .external) {
-                return "最近使用 · " + controller.sourceDescription(recent)
+                return "最近使用 · " + controller.displaySourceDescription(recent)
             }
             return "外接、通用控制及雷雳跨屏键盘 · 不影响内建键盘"
         }
@@ -88,7 +88,7 @@ struct KeyboardSettingsView: View {
             if case .device(let device) = recent {
                 return "最近使用 · " + device.displayName + " · " + device.detail
             }
-            return "最近使用 · " + controller.sourceDescription(recent)
+            return "最近使用 · " + controller.displaySourceDescription(recent)
         }
         if !scope.isAll { return "未连接 · 重新连接后自动生效" }
         let physical = controller.devices.filter { !$0.isVirtual }
@@ -195,12 +195,13 @@ struct KeyboardSettingsView: View {
         }
         if let recent = controller.lastSource, controller.running {
             if !controller.sourceMatches(recent, scope: scope) {
-                let name = controller.sourceDescription(recent)
+                let name = controller.displaySourceDescription(recent)
                 let target = scope.isExternal ? "「非内建键盘」" : "此键盘的专属"
                 Label("最近的按键来自\(name)，不会使用\(target)规则。", systemImage: "keyboard")
                     .font(.callout).foregroundStyle(attention)
+                    .help(controller.sourceDescription(recent))
             } else if scope.isExternal && recent == .noSender && controller.devices.contains(where: \.isBuiltIn) {
-                Label("最近的按键未携带来源 ID（sender 0），当前按「非内建键盘」处理。若该按键来自内建键盘，请改用具体设备范围。",
+                Label("最近的按键未携带设备来源信息，当前按「非内建键盘」处理。若来自内建键盘，请改用具体设备范围。",
                       systemImage: "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(attention).fixedSize(horizontal: false, vertical: true)
             }
@@ -227,13 +228,13 @@ struct KeyboardSettingsView: View {
             Spacer()
             if tab == .simple {
                 Button { addMapping() } label: { Label("添加映射", systemImage: "plus") }
-                    .buttonStyle(.borderedProminent)
+                    .workbenchActionButton(primary: true)
             } else {
                 Menu {
                     Button { addMacro(.shortcut) } label: { Label("执行组合键", systemImage: "command") }
                     Button { addMacro(.text) } label: { Label("输入文字", systemImage: "lock") }
                 } label: { Label("新建规则", systemImage: "plus") }
-                .menuStyle(.button).buttonStyle(.borderedProminent).fixedSize()
+                .menuStyle(.button).buttonStyle(.bordered).fixedSize()
             }
         }
     }

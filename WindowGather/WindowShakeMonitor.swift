@@ -75,23 +75,30 @@ import ApplicationServices
             var next = Drag(window: source, app: app, fromTitle: fromTitle, size: source.frame.size)
             _ = next.gesture.observe(origin: source.frame.origin, time: ProcessInfo.processInfo.systemUptime)
             drag = next
-            // WindowServer can coalesce the entire drag. Start sampling on
-            // press, including when no leftMouseDragged event reaches us.
-            let t = Timer(timeInterval: 1.0 / 50, repeats: true) { [weak self] timer in
-                MainActor.assumeIsolated {
-                    guard let self else { timer.invalidate(); return }
-                    if NSEvent.pressedMouseButtons & 1 == 0 { self.end() }
-                    else { self.sample() }
-                }
-            }
-            timer = t
-            RunLoop.main.add(t, forMode: .common)
+            // WindowServer can coalesce title-bar drags without delivering
+            // leftMouseDragged, so start polling immediately only for title-bar presses.
+            // Content clicks wait for leftMouseDragged before spinning up AX polling.
+            if fromTitle { startSamplingTimer() }
         case .leftMouseDragged:
+            if drag != nil && timer == nil { startSamplingTimer() }
             sample()
         case .leftMouseUp:
             if drag != nil { end() }
         default: break
         }
+    }
+
+    private func startSamplingTimer() {
+        guard timer == nil else { return }
+        let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                if NSEvent.pressedMouseButtons & 1 == 0 { self.end() }
+                else { self.sample() }
+            }
+        }
+        timer = t
+        RunLoop.main.add(t, forMode: .common)
     }
 
     private func sample() {

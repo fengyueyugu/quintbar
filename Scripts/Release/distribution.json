@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "minimumMacOS": "14.0",
+  "minimumMacOS": "13.0",
   "channels": {
     "developer": {
       "bundleID": "com.dockerun.quintbar.dev",

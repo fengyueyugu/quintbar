@@ -158,7 +158,7 @@ struct SelectionCompatibilityView: View {
     @ObservedObject private var check = SelectionCompatibility.shared
     @State private var surface: SelectionSurface = .textEdit
     var body: some View {
-        DisclosureGroup("真实应用兼容性验证") {
+        DisclosureGroup("应用兼容性自检") {
             VStack(alignment: .leading, spacing: 9) {
                 ForEach(SelectionSurface.allCases) { target in
                     HStack {

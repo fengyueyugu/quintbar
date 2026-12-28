@@ -5,6 +5,7 @@ struct PowerSleepView: View {
     @ObservedObject var controller: PowerSleepController
     @ObservedObject private var blackout: DisplayBlackoutController
     @ObservedObject private var clamshell: ClamshellLeaseController
+    @Environment(\.colorScheme) private var scheme
     @State private var showSystemBlockers = false
     @State private var exitTargets: [SleepBlockerItem] = []
     @State private var forceExit = false
@@ -22,7 +23,7 @@ struct PowerSleepView: View {
                 modeCard(
                     mode: .travelSleep,
                     symbol: "moon.stars.fill",
-                    tint: FeatureTint.window,
+                    tint: SettingsPalette.accent(for: scheme),
                     title: "出行休眠模式",
                     detail: "带回家或出差时使用。自动体检并一键退出阻止休眠的应用，防止合盖装包发热。"
                 )
@@ -38,7 +39,7 @@ struct PowerSleepView: View {
             if let banner = controller.statusBanner, !banner.isEmpty {
                 SettingsNotice(
                     text: banner,
-                    tone: controller.statusIsWarning ? .orange : FeatureTint.window,
+                    tone: controller.statusIsWarning ? SettingsPalette.attention(for: scheme) : SettingsPalette.success(for: scheme),
                     symbol: controller.statusIsWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
                 )
             }
@@ -81,18 +82,17 @@ struct PowerSleepView: View {
                         .foregroundStyle(.secondary)
                 }
                 SettingsDivider()
-                SettingsRow(title: "系统休眠开关（SleepDisabled）", symbol: "bed.double") {
+                SettingsRow(title: "系统休眠开关", symbol: "bed.double") {
                     HStack(spacing: 8) {
-                        Text(controller.powerSnapshot.sleepDisabled == true ? "已禁用休眠 (1)" : (controller.powerSnapshot.sleepDisabled == false ? "允许正常休眠 (0)" : "读取失败"))
+                        Text(controller.powerSnapshot.sleepDisabled == true ? "已禁用休眠" : (controller.powerSnapshot.sleepDisabled == false ? "允许正常休眠" : "读取失败"))
                             .font(.callout.monospacedDigit())
-                            .foregroundStyle(controller.powerSnapshot.sleepDisabled != false ? Color.orange : Color.secondary)
+                            .foregroundStyle(controller.powerSnapshot.sleepDisabled != false ? SettingsPalette.attention(for: scheme) : Color.secondary)
                         if controller.needsSystemSleepRecovery {
                             Button("恢复系统休眠…") {
                                 controller.recoverStrandedSystemSleep()
                             }
                             .controlSize(.small)
-                            .buttonStyle(.borderedProminent)
-                            .tint(.orange)
+                            .buttonStyle(SettingsPrimaryButtonStyle())
                             .disabled(clamshell.isBusy)
                         }
                     }
@@ -175,7 +175,7 @@ struct PowerSleepView: View {
         let ready = empty && controller.sleepIssue == nil
         return SettingsCard(
             title: empty ? "休眠阻碍体检" : "休眠阻碍体检 · 发现 \(controller.blockerCount) 个应用",
-            caption: "实时读取 IOKit 电源断言（pmset assertions），仅允许退出用户应用，避免误杀系统守护进程。"
+            caption: "列出阻止休眠的进程；仅允许退出用户应用。"
         ) {
             HStack(spacing: 8) {
                 Button {
@@ -193,8 +193,7 @@ struct PowerSleepView: View {
                     } label: {
                         Label("一键全部退出 (\(controller.userBlockers.count))", systemImage: "xmark.circle.fill")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
+                    .buttonStyle(SettingsPrimaryButtonStyle(fillOverride: Color(red: 0.78, green: 0.22, blue: 0.20), inkOverride: .white))
                     .controlSize(.small)
                 } else if ready {
                     Button {
@@ -202,8 +201,7 @@ struct PowerSleepView: View {
                     } label: {
                         Label("立即休眠", systemImage: "moon.zzz.fill")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(FeatureTint.window)
+                    .buttonStyle(SettingsPrimaryButtonStyle())
                     .controlSize(.small)
                 }
                 Spacer()
@@ -214,7 +212,7 @@ struct PowerSleepView: View {
             SettingsDivider()
 
             if let issue = controller.sleepIssue {
-                SettingsNotice(text: issue, tone: .orange, symbol: "exclamationmark.triangle.fill")
+                SettingsNotice(text: issue, tone: SettingsPalette.attention(for: scheme), symbol: "exclamationmark.triangle.fill")
             }
             if ready {
                 SettingsRow(
@@ -224,10 +222,10 @@ struct PowerSleepView: View {
                 ) {
                     Text("未发现应用阻止")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(FeatureTint.window)
+                        .foregroundStyle(SettingsPalette.success(for: scheme))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(FeatureTint.window.opacity(0.14), in: Capsule())
+                        .background(SettingsPalette.success(for: scheme).opacity(0.14), in: Capsule())
                 }
             } else {
                 ForEach(Array(controller.userBlockers.enumerated()), id: \.element.id) { idx, item in
@@ -309,8 +307,8 @@ struct PowerSleepView: View {
                             .font(.caption2)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(Color.orange.opacity(0.14), in: Capsule())
-                            .foregroundStyle(.orange)
+                            .background(SettingsPalette.attention(for: scheme).opacity(0.14), in: Capsule())
+                            .foregroundStyle(SettingsPalette.attention(for: scheme))
                     }
                 }
                 Text(item.assertionName.isEmpty ? item.friendlyReason : "\(item.friendlyReason) · \(item.assertionName)")
@@ -326,8 +324,7 @@ struct PowerSleepView: View {
                     exitTargets = [item]
                 }
                 .controlSize(.small)
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
+                .buttonStyle(SettingsPrimaryButtonStyle(fillOverride: Color(red: 0.78, green: 0.22, blue: 0.20), inkOverride: .white))
             } else {
                 Button(item.relatedPIDCount > 1 || item.launchAgentLabel != nil ? "退出整组" : "退出") {
                     forceExit = false
@@ -356,7 +353,7 @@ struct PowerSleepView: View {
     private var serverPolicyCard: some View {
         SettingsCard(
             title: "常驻运行与屏幕隐私",
-            caption: "基础防休眠采用零权限 IOKit 断言，退出 QuintBar 自动释放。"
+            caption: "基础防休眠无需额外权限，退出 QuintBar 后自动恢复。"
         ) {
             SettingsRow(
                 title: "允许显示器自动熄灭",
@@ -385,8 +382,7 @@ struct PowerSleepView: View {
                         controller.togglePrivacyBlackoutNow()
                     }
                     .controlSize(.small)
-                    .buttonStyle(.borderedProminent)
-                    .tint(blackout.isBlackedOut ? FeatureTint.window : FeatureTint.input)
+                    .buttonStyle(SettingsPrimaryButtonStyle())
                     .disabled(!blackout.isSupported)
 
                     Toggle("", isOn: $controller.privacyBlackoutEnabled)

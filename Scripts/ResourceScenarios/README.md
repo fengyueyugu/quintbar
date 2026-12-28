@@ -56,6 +56,4 @@ python3 -B Scripts/ResourceScenarios/test-thresholds.py
 
 本次固定负载三对吞吐均较高；第三对增强时的中位温度反而高 0.62 °C。室温和噪声 dBA 未测，背景应用负载存在波动，三组数据不宜外推到其他编译、推理、机器或全天收益。每轮时限结束时也会关闭 keeper，真实结果不区分二者谁先触发恢复。实际睡眠后还权、单独触发的主动停止及宿主退出需在另行同意的真机时段单独测量。模拟控制器 SIGKILL、恢复失败与读回保护由 `bash Fans/Tests/run.sh` 覆盖。
 
-[180 个读数样本](../../Fans/Tests/evidence/2026-12-08-Mac17_7.csv) · [每轮初始/最终双读、编译数量及源码/组件哈希](../../Fans/Tests/evidence/2026-12-08-summary.json)
-
 经本人确认设备、负载、噪声与时长后，可执行 `Fans/Tests/run-fan-trial.py --run-approved-trial --output build/performance/new-trial.json`。程序通过安装包校验和系统管理员确认，仅使用现有的限时控制后端，若发现其他手动会话、未读回目标或未确认恢复便停止。此试验不包含在日常测试命令中。
